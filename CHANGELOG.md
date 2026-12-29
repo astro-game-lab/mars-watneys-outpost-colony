@@ -1,3 +1,12 @@
+# 1.3.0 — Ascendancy
+
+- Add Ascendancy as a standalone game type for 3–6 players, with solo bots and live multiplayer, using the shared rules engine and interface.
+- Upgrade Habitats to Outposts and specialist Bases; deploy, ready, promote and move Guardians, and build Perimeters.
+- Collect and trade Data, Money and Credentials; advance Research, Commerce and Security development tracks, unlock abilities and use progress cards.
+- Roll an event die and defend the colony against Marauders; the compact route uses seven equal advances along hex edges and an arrival triangle.
+- Use dynamic Development references beside the board, updated building costs, new artwork, a Trade Envoy and familiar contextual selection panels.
+- Keep Base and Frontier games, existing ledger keys and validated multiplayer state compatible. The accepted RC4 behaviour is unchanged.
+
 # 1.2.1
 
 - Pan left for Building costs and right for Mission, or jump to either card from the game menu. Costs show each required resource separately. Mission explains your scenario and victory conditions. Both cards hide independently, with their reopen buttons aligned across the board.

@@ -1,6 +1,6 @@
 # Mars: Watney’s Outpost – Colony
 
-Build a settlement on Mars, connect habitats and trade for the resources you need. Play Base or one of nine Frontier scenarios with 3–6 seats. Try solo play against bots or host a live game on your computer.
+Build a settlement on Mars, connect habitats and trade for the resources you need. Play Base, one of nine Frontier scenarios, or Ascendancy with 3–6 seats. Try solo play against bots or host a live game on your computer.
 
 ## Run locally
 
@@ -17,9 +17,9 @@ For solo play without the multiplayer service, install Python 3 and run `npm sta
 
 ## Playing
 
-Use the in-game menu to jump to Building costs or Mission. You can also pan beyond either side of the board to find these cards. Close each independently and use its square icon to reopen it.
+Use the in-game menu to jump to Building costs or Mission, plus Development in Ascendancy. You can also pan beyond either side of the board to find these cards. Close each independently and use its square icon to reopen it.
 
-Select the player count, difficulty and game type. Frontier adds Rovers, exploration, Research Stations, Pirate Outposts and Great Projects. The scenario determines available board layouts. With five or six seats, watch the prompt for your part of the paired turn.
+Select the player count, difficulty and game type. Frontier adds Rovers, exploration, Research Stations, Pirate Outposts and Great Projects. The scenario determines available board layouts. Ascendancy adds Data, Money and Credentials, development tracks, Guardians and Perimeters, specialist Bases, progress cards, the Trade Envoy and a shared defence against Marauders. With five or six seats, watch the prompt for your part of the paired turn.
 
 Drag or use the arrow keys to pan. On phones, pinch between normal and overview scale. Tap a special marker for an explanation. Tab moves between controls and Enter or Space selects. The menu includes building costs and the option to leave.
 

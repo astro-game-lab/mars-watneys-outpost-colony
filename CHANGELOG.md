@@ -23,3 +23,5 @@ Restricted testing candidate; not a stable release.
 - Give the Marauder track a compact S-shaped route; space the map-side references evenly.
 - Keep the desktop Development guide full-height during transient notices; enlarge the Commerce button graphic.
 - Give commodity cards opaque dark-grey gradient faces, light inset margins and smaller artwork for clean stacking.
+- Render the Trade Envoy above the resource artwork without obscuring the number.
+- Scale map Guardian chits slightly below Habitat size and inset the helmet artwork inside the ring while retaining rank and readiness.

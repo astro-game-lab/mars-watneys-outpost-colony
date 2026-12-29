@@ -11,6 +11,8 @@ window.rc2Fixture=(kind)=>{
   s.players[0].tracks={research:2,commerce:4,security:3};
   Object.assign(s.players[0].hand,{P:3,M:2,O:1,F:1,W:1,electronics:3,lifeSupport:3,fuel:3});
   s.actions=[{type:"end"},{type:"offer"}]; previousMap="";
+  const tile=s.tiles.find(t=>t.number);s.envoy={owner:0,tile:tile.id,resource:tile.resource};
+  const vs=[...boardFor(s.config.seats).graph.vertices.keys()];s.buildings={[vs[0]]:{owner:0,kind:"habitat"}};s.units=Object.fromEntries([1,2,3].map((rank,i)=>[vs[i+1],{owner:0,rank,ready:rank%2===1}]));
   if(kind==="notice")message="Marauders arrived · Attack 4 · Defence 5 · Colony defended successfully";
   if(kind==="clear"){currentNotice="";clearTimeout(noticeTimer);}
   if(kind==="trade")mode="trade";
@@ -55,6 +57,18 @@ try{
       const routeCenters=[...route.querySelectorAll("g")].map(t=>{let [,x,y]=t.getAttribute("transform").match(/translate\(([^ ]+) ([^)]+)\)/);return [Number(x),Number(y)]});
       return {gaps:[bounds[2].left-bounds[0].right,transform(r.x)-bounds[2].right,bounds[1].left-transform(picture.x+picture.width)],height:c.clientHeight,scroll:c.scrollHeight,face,routeCenters,view:map.getAttribute("viewBox"),scale:m.a,button:document.querySelector('button[title^="Commerce"] svg')?.getAttribute("viewBox")};
     });
+    const above=await p.evaluate(()=>{
+      const envoy=document.querySelector(".trade-envoy");
+      const tile=document.querySelector("#map .token");
+      return envoy&&tile&&!!(tile.compareDocumentPosition(envoy)&Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    assert.ok(above,"Trade Envoy should follow resource artwork in SVG paint order");
+    const smaller=await p.evaluate(()=>{
+      const habitat=document.querySelector('image[data-art="assets/habitat.svg"]').getBoundingClientRect().width;
+      const guards=[...document.querySelectorAll(".guardian-chit")];
+      return guards.length===3 && guards.every(g=>g.getBoundingClientRect().width<habitat);
+    });
+    assert.ok(smaller,"Guardian chits should be smaller than Habitat artwork");
     const a=await geometry();a.gaps.forEach(v=>close(v,28,"guide spacing")); assert.equal(a.routeCenters.length,8);
     for(let i=1;i<8;i++)close(Math.hypot(a.routeCenters[i][0]-a.routeCenters[i-1][0],a.routeCenters[i][1]-a.routeCenters[i-1][1]),90*Math.sqrt(3),"adjacent stops");
     assert.equal(a.button,"9 10 46 46");

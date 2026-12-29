@@ -197,7 +197,6 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
     const [terrain, , color] = terrains[k] ?? frontierTerrain[k];
     const poly = '<polygon points="' + points + '" ';
     const blocked = s.pirate === id || s.travel===id;
-    if(s.envoy?.tile===id)art+=group(offset(coords(t),41,-29),'<circle r="16" fill="#162636" stroke="'+crew[s.envoy.owner].color+'" stroke-width="3"/>'+stamp("assets/trading-cargo-packages.webp",26));
     if(k==="hub")inspectTarget(coords(t),"hub","Resource hub · Choose the resource you receive when this tile produces.",24);
     const name = [terrain, number, blocked ? "Space Pirate" : ""]
       .filter(Boolean)
@@ -225,6 +224,8 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
     fills += poly + `class="terrain" fill="${color}" fill-opacity=".5"/>`;
     if(k==="unknown") fog.add(id);
     art += group(coords(t), token);
+    // Layer the Trade Envoy over the resource artwork, beside the number.
+    if(s.envoy?.tile===id)art+=group(offset(coords(t),41,-29),'<g class="trade-envoy" role="img" aria-label="Trade Envoy"><circle r="16" fill="#162636" stroke="'+crew[s.envoy.owner].color+'" stroke-width="3"/>'+stamp("assets/trading-cargo-packages.webp",26)+'</g>');
     if(fixture && k!=="unknown" && previous?.profile===s.config.profileId && previous.revision<s.revision && previous.fog.has(id))
       art+=poly+'class="fog-reveal" fill="white"/>';
     hits +=
@@ -297,7 +298,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
           : stamp("assets/habitat.svg", 43));
     }
     const unit=s.units?.[v];
-    if(unit)shape=helmet(unit.rank,unit.ready,crew[unit.owner].color);
+    if(unit)shape='<g class="guardian-chit" transform="scale(.82)">'+helmet(unit.rank,unit.ready,crew[unit.owner].color)+'</g>';
     if(piece?.baseTrack)shape=baseArt(piece.baseTrack,crew[piece.owner].color);
     if(piece?.perimeter)shape+=wall(crew[piece.owner].color);
     if(s.fleet&&!piece){

@@ -46,7 +46,7 @@ export function reference(s,id){
 }
 const stamp=(file,size,y)=>'<image href="'+sprite("assets/"+file+".webp")+'" x="'+(-size/2)+'" y="'+y+'" width="'+size+'" height="'+size+'"/>';
 export function helmet(rank,ready,color){
-  return '<circle r="23" fill="#152432" stroke="'+color+'" stroke-width="4"/>'+stamp("guardian-"+rank+"-"+(ready?"ready":"standby"),42,-25)+
+  return '<circle r="23" fill="#152432" stroke="'+color+'" stroke-width="4"/>'+stamp("guardian-"+rank+"-"+(ready?"ready":"standby"),34,-20)+
     Array.from({length:rank},(_,i)=>'<circle cy="16" cx="'+(i-(rank-1)/2)*8+'" r="2.6" fill="white"/>').join("");
 }
 export function marauderArt(){

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 120 120">
+<title>Food: hydroponic crop</title>
+<defs>
+ <radialGradient id="food-shadow" cx=".5" cy=".5" r=".5"><stop stop-color="#000" stop-opacity=".48"/><stop offset=".65" stop-color="#000" stop-opacity=".2"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+ <linearGradient id="food-left" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#b9c3a0"/><stop offset=".48" stop-color="#879969"/><stop offset="1" stop-color="#435a43"/></linearGradient>
+ <linearGradient id="food-right" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#cbd5ad"/><stop offset=".44" stop-color="#92a278"/><stop offset="1" stop-color="#4b624a"/></linearGradient>
+ <linearGradient id="food-center" x1="0" y1="0" x2=".5" y2="1"><stop stop-color="#d3d9ba"/><stop offset=".47" stop-color="#99ad76"/><stop offset="1" stop-color="#566b45"/></linearGradient>
+ <linearGradient id="food-tray" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#d9e0e2"/><stop offset=".42" stop-color="#afb8bc"/><stop offset="1" stop-color="#657079"/></linearGradient>
+</defs>
+<ellipse cx="61" cy="104" rx="49" ry="11" fill="url(#food-shadow)"/>
+<path d="M59 77Q60 44 60 20" stroke="#526d45" stroke-width="5" fill="none" stroke-linecap="round"/>
+<!-- three distinct thick crop leaves -->
+<path d="M59 75C31 70 13 52 9 28C43 25 67 44 59 75Z" fill="url(#food-left)" stroke="#4b5c44" stroke-width="2.2"/>
+<path d="M61 73C93 68 109 48 111 26C82 26 56 45 61 73Z" fill="url(#food-right)" stroke="#4b5c44" stroke-width="2.2"/>
+<path d="M60 65C43 49 42 28 60 8C79 26 78 48 60 65Z" fill="url(#food-center)" stroke="#536749" stroke-width="2"/>
+<path d="M60 76L23 39M60 75L99 37M60 64V19" fill="none" stroke="#e1e4ce" stroke-width="2.7" stroke-linecap="round" opacity=".7"/>
+<path d="M36 53L28 52M45 62L43 47M83 53L94 52M74 61L77 45" fill="none" stroke="#70815a" stroke-width="2" opacity=".72" stroke-linecap="round"/>
+<!-- tray, steel front and moistened grow medium -->
+<path d="M15 77L28 71H91L105 77V95L93 106H27L15 95Z" fill="#5d6871" stroke="#344047" stroke-width="2.5" stroke-linejoin="round"/>
+<ellipse cx="60" cy="78" rx="45" ry="9.5" fill="#bec5c8" stroke="#e4e9e8" stroke-width="1.8"/>
+<ellipse cx="60" cy="78" rx="34" ry="6" fill="#435145"/>
+<path d="M15 80Q60 94 105 80L99 95Q60 111 21 95Z" fill="url(#food-tray)"/>
+<path d="M27 94Q60 102 93 94" fill="none" stroke="#778887" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="54" y="95" width="12" height="4" rx="2" fill="#879b77"/>
+</svg>

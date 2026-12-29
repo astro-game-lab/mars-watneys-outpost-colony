@@ -1,0 +1,1534 @@
+import {projects} from "./rules/projects.js";
+import { geometry, roverCost } from "./rules/frontier.js";
+import { roads } from "./rules/actions.js";
+import { online, layoutField } from "./online.js";
+import { soloHome } from "./solo-home.js";
+import { camera } from "./camera.js";
+import { renderMap } from "./map.js";
+import {
+  label,
+  sprite,
+  image,
+  colors,
+  colorNames,
+  cards,
+  stack,
+  retainSprites,
+} from "./art.js";
+import {
+  boardFor,
+  types,
+  count,
+  costs,
+  buildingPoints,
+} from "./rules/world.js";
+import { botDelay } from "./schedule.js";
+import { local, decision } from "./local.js";
+
+const $ = (q) => document.querySelector(q);
+const map = $("#map"),
+  home = $("#home"),
+  tools = $("#tools");
+let chitTimer;
+const crop = camera(map, (el) => {
+  if(!el?.dataset.chit)return inspect(el?.dataset.id);
+  if(!map.contains(el))return;
+  const info=$("#info");
+  info.querySelector(".chit-note")?.remove();
+  const note=document.createElement("span");
+  note.className="chit-note";
+  note.textContent=el.getAttribute("aria-label");
+  info.append(note);
+  clearTimeout(chitTimer);
+  chitTimer=setTimeout(()=>note.remove(),5000);
+});
+const names = ["Vega", "Atlas", "Nova", "Luna"];
+let controller,
+  crew = [],
+  s,
+  seat,
+  locked = false,
+  mode = "",
+  selection = "",
+  viewedPlayer,
+  give = {},
+  want = {},
+  expanded = false,
+  message = "",
+  landing = "",
+  menu = "",
+  handlers = [];
+const mine = () => s.players[seat];
+const legal = (type, match = () => true) =>
+  s.actions.find((a) => a.type === type && match(a));
+const has = (type) => !!legal(type);
+const caption = {
+  road: "Road",
+  rover: "Rover",
+  base: "Base",
+  habitat: "Habitat",
+  buy: "Development card",
+};
+const award = { get route(){return s?.version===2?"Longest route":"Longest Road";}, army: "Largest Army" };
+const handoff = () => crew[seat].name;
+const avatar = (id) => playerIcon(crew[id].color);
+const bin = (bundle, hand) =>
+  Object.entries(bundle)
+    .map(
+      ([k, n]) =>
+        `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${stack(k, n, hand?.[k])}</span>`,
+    )
+    .join("");
+const glyphs = {
+  "Move Rover": "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
+  "Leave game": "M10 3H3v18h7M8 12h13m-5-5 5 5-5 5",
+  "Building costs": "M3 3h18v18H3zM7 8h1m4 0h5M7 12h1m4 0h5M7 16h1m4 0h5",
+  "Return home": "M2 12 12 3l10 9M5 10v11h5v-7h4v7h5V10",
+  "Retry opponent": "M4 10a8 8 0 1 1 1 7M4 4v6h6",
+  "Reveal hand":
+    "M2 12Q12 -2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  "End Turn": "M4 4v16l12-8ZM20 4v16",
+  Trade: "M3 8h18l-5-5m5 13H3l5 5",
+  Supply: "M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 5l10 5",
+  Counteroffer: "M9 4 2 11l7 7v-5q9 0 13 7Q22 8 9 8Z",
+  Play: "M6 3v18l15-9Z",
+  Back: "M10 4l-8 8 8 8M2 12h20",
+  Discard: "M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7",
+  confirm: "M3 12l6 6L21 5",
+  cancel: "M5 5l14 14M19 5 5 19",
+};
+function symbol(name) {
+  if (name === "Buy card")
+    return '<svg class="deckArt" aria-hidden="true" viewBox="0 0 32 32" stroke-linejoin="round"><g stroke="#ffdfab" stroke-width="1.5"><rect x="3" y="6" width="18" height="23" rx="3" fill="#774529" transform="rotate(-10 12 17)"/><rect x="10" y="2" width="19" height="25" rx="3" fill="#25425b"/></g><circle cx="19.5" cy="14.5" r="7.5" fill="#be5030"/><path fill="#fff2c9" d="M19.5 7l2 5 5 .5-4 3.5 1.2 5-4.2-2.8-4.2 2.8 1.2-5-4-3.5 5-.5z"/></svg>';
+  if (name === "Station")
+    return `<img alt="" src="${sprite("assets/trading-cargo-packages.webp")}">`;
+  if (name === "Reject")
+    return '<svg class="stop" aria-hidden="true" viewBox="0 0 24 24"><polygon points="8,1 16,1 23,8 23,16 16,23 8,23 1,16 1,8" fill="#bd302b" stroke="#fff3e7" stroke-width="1.5"/><path stroke="white" stroke-width="3" d="M6 12h12"/></svg>';
+  const key = /Cancel/.test(name)
+    ? "cancel"
+    : /^Discard/.test(name)
+      ? "Discard"
+      : name;
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${glyphs[key] ?? glyphs.confirm}"/></svg>`;
+}
+function costArt(type) {
+  if(type==="rover") return `<img alt="" src="${sprite("assets/rover.svg")}">`;
+  if (type === "road")
+    return '<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="2" y="13" width="28" height="6" rx="2" fill="#f58732" stroke="#ffd6a0" transform="rotate(-22 16 16)"/></svg>';
+  if (type === "buy") return symbol("Buy card");
+  return `<img alt="" src="${sprite(type === "base" ? "assets/base.webp" : "assets/habitat.svg")}">`;
+}
+function showCosts() {
+  const dialog = $("#reference");
+  dialog.innerHTML =
+    `<form method="dialog"><h2 id="costTitle">Building costs</h2><button aria-label="Close building costs" title="Close building costs">${symbol("cancel")}</button></form>` +
+    Object.entries(s?.version===2?{...costs,rover:roverCost}:costs)
+      .map(
+        ([type, price]) =>
+          `<div class="costRow">${costArt(type)}<div>${caption[type]}<br>${type === "buy" ? "?" : (buildingPoints[type] ?? 0)} VP</div><div>${bin(price)}</div></div>`,
+      )
+      .join("");
+  dialog.innerHTML += `<div class="costNotes">A Base replaces an existing Habitat.<br>Play at most one development card per turn. Cards bought this turn must wait.<br>Victory point cards count automatically and can win the game immediately on purchase.</div>`;
+  if(s?.version===2) dialog.querySelector(".costNotes").prepend(s.research?"Each pair of Research data earns 1 VP. No Longest route. ":"Rovers count toward Longest route. Switch between Roads and Rovers at your own building. ");
+  if(s?.fleet)dialog.querySelector(".costNotes").textContent="A Guardian converts the first ordinary Rover on your outpost route. No route or army awards. Reclaim your outpost and reach 10 VP.";
+  dialog.showModal();
+}
+function btn(title, fn, disabled = false, style = "", aria = "") {
+  const key = handlers.push(fn) - 1;
+
+  if (s && !aria) {
+    aria = title;
+    title = symbol(title);
+  }
+  return (
+    '<button type="button" data-key="' +
+    key +
+    '" class="' +
+    style +
+    '" ' +
+    (aria && style !== "identity" ? 'title="' + aria + '" ' : "") +
+    (aria ? 'aria-label="' + aria + '" ' : "") +
+    (disabled ? "disabled" : "") +
+    ">" +
+    title +
+    "</button>"
+  );
+}
+// The scroll strip has one keyboard stop per badge. Ignore drag-generated clicks.
+const crewStrip = $("#crew");
+let badgePress;
+crewStrip.addEventListener("pointerdown", (e) => {
+  badgePress = { x: e.clientX, y: e.clientY, left: crewStrip.scrollLeft };
+});
+crewStrip.addEventListener("pointercancel", () => {
+  badgePress = null;
+});
+crewStrip.addEventListener("pointermove", (e) => {
+  if (
+    badgePress &&
+    Math.hypot(e.clientX - badgePress.x, e.clientY - badgePress.y) > 7
+  )
+    badgePress = null;
+});
+// WebKit dispatches taps on non-button descendants when their strip
+// has its own click listener. Keep one native button per keyboard stop.
+crewStrip.addEventListener("click", (e) => {
+  const badge = e.target.closest(".badge");
+  if (!badge) return;
+  if (
+    e.detail &&
+    (!badgePress || Math.abs(crewStrip.scrollLeft - badgePress.left) > 2)
+  ) {
+    e.stopPropagation();
+    return;
+  }
+  if (!e.target.closest("button")) badge.querySelector("button")?.click();
+});
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("[data-key]");
+  if (button && !button.disabled) handlers[button.dataset.key]?.();
+});
+function put(q, html = "") {
+  $(q).innerHTML = html;
+}
+let alertText = "",
+  currentNotice = "",
+  noticeTimer;
+function showNotice() {
+  if (message) {
+    currentNotice = message;
+    message = "";
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      currentNotice = "";
+      put("#notice", controller.warning || botFailure || alertText || "");
+      crop(false);
+    }, 5000);
+  }
+  put(
+    "#notice",
+    controller.warning || botFailure || alertText || currentNotice,
+  );
+}
+function clear() {
+  alertText = mode = selection = message = menu = landing = "";
+  expanded = false;
+  give = {};
+  want = {};
+}
+function choose(next = "") {
+  clear();
+  mode = next;
+  render();
+}
+function homeScreen(setup = false) {
+  handlers = [];
+  $("#menu").removeAttribute("aria-expanded");
+  $("#menu").onclick = () => homeScreen();
+  put("#crew", "<span>Local test table</span>");
+  if (!setup) {
+    put("#crew", "<span>Single player</span>");
+    soloHome(home, beginSolo, (intent) =>
+      online(
+        home,
+        () => homeScreen(),
+        (adapter) => {
+          controller = adapter;
+          crew = adapter.crew;
+          enter();
+          adapter.watch((changed, sameOffer, expired, command) => {
+            if (controller !== adapter) return;
+            const next = adapter.view();
+            if (changed) {
+              const preserve = menu;
+              const simultaneous =
+                s.phase === next.phase &&
+                (next.phase === "trade"
+                  ? sameOffer
+                  : next.turn === s.turn && (next.phase==="discard" ||
+                    (next.phase==="hub"&&s.choicesDue===next.choicesDue))) &&
+                next.actions.length &&
+                s.active === next.active;
+              if (!simultaneous) clear();
+              menu = preserve;
+              if(next.fleet&&(next.fleet.battle?.turn===s.turn||
+                  next.lastRoll?.revision!==s.lastRoll?.revision&&!next.lastRoll?.opening))
+                message=fleetReport(next);
+              if(next.research?.data[seat]>s.research?.data[seat])
+                message="Research data · +"+(next.research.data[seat]-s.research.data[seat]);
+              if(next.projects?.[seat]&&next.projects[seat].level!==s.projects[seat]?.level)
+                message=projects[next.projects[seat].id].name+" · Level "+next.projects[seat].level+" / 4";
+              if (expired) message = "Offer expired";
+              else if ((s.offer || command === "offer") && !next.offer)
+                message =
+                  command === "cancel" ? "Offer cancelled" : "No trade agreed";
+              const t = next.lastTrade;
+              if (t?.revision === next.revision)
+                message =
+                  crew[t.actor].name +
+                  " gave " +
+                  bin(t.give) +
+                  " to " +
+                  crew[t.partner].name +
+                  " for " +
+                  bin(t.receive);
+              if (next.lastAward?.revision === next.revision) {
+                const { holder, award: key } = next.lastAward;
+                message =
+                  award[key] +
+                  (holder === null ? " unclaimed" : " · " + crew[holder].name);
+              }
+            }
+            s = next;
+            render();
+          });
+        },
+        intent,
+      ),
+    );
+    return;
+  }
+  const options =
+    '<h2>Local test table</h2><p>Pass this device between seats. Each seat reveals its own hand. No saves.</p><label>Seats <select id="seats"><option>3</option><option>4</option></select></label>' +
+    layoutField("board") +
+    '<div class="toggle">Fair Space Pirate<input aria-label="Fair Space Pirate" id="fair" type="checkbox"></div>' +
+    names
+      .map(
+        (n, i) =>
+          '<label class="identity" style="--team:' +
+          colors[i] +
+          '"><b>' +
+          (i + 1) +
+          '</b><input aria-label="Seat ' +
+          (i + 1) +
+          ' name" required maxlength="12" value="' +
+          n +
+          '"><select aria-label="Seat ' +
+          (i + 1) +
+          ' colour">' +
+          colors
+            .slice(0, 4)
+            .map(
+              (c, j) =>
+                "<option " +
+                (i === j ? "selected" : "") +
+                ' value="' +
+                c +
+                '">' +
+                colorNames[j] +
+                "</option>",
+            )
+            .join("") +
+          "</select></label>",
+      )
+      .join("") +
+    '<p role="alert"></p><button class="primary">Begin game</button> ' +
+    btn("Back", () => homeScreen());
+  home.innerHTML = "<form>" + options + "</form>";
+  const rows = [...document.querySelectorAll(".identity")];
+  $("#seats").onchange = () => {
+    rows[3].hidden = $("#seats").value === "3";
+    rows[3].querySelector("input").disabled = rows[3].hidden;
+  };
+  $("#seats").onchange();
+  rows.forEach(
+    (row) =>
+      (row.querySelector("select").onchange = (e) =>
+        row.style.setProperty("--team", e.target.value)),
+  );
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    crew = rows
+      .filter((r) => !r.hidden)
+      .map((row) => ({
+        name: row
+          .querySelector("input")
+          .value.trim()
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;"),
+        color: row.querySelector("select").value,
+      }));
+    if (
+      crew.some((p) => !p.name) ||
+      new Set(crew.map((p) => p.name.toLowerCase())).size !== crew.length ||
+      new Set(crew.map((p) => p.color)).size !== crew.length
+    ) {
+      $("[role=alert]").textContent =
+        "Use unique names and colours for each seat.";
+      return;
+    }
+    controller = local({
+      seats: crew.length,
+      mode: $("#board").value,
+      fair: $("#fair").checked,
+    });
+    enter();
+  };
+}
+let difficulty = "",
+  timer,
+  botFailure = "";
+function waiting() {
+  if (controller?.remote) return controller.paused || !s.actions.length;
+  return !!difficulty && s.phase !== "finished" && decision(s) !== 0;
+}
+function beginSolo(adapter, players, level) {
+  controller = adapter;
+  crew = players.map((p, i) => ({ ...p, bot: i !== 0 }));
+  difficulty = level;
+  enter();
+}
+function enter() {
+  home.hidden = true;
+  home.replaceChildren();
+  $("main").hidden = false;
+  $("#menu").onclick = () => {
+    menu = menu ? "" : "main";
+    render();
+  };
+  seat = controller.remote
+    ? controller.seat
+    : difficulty
+      ? 0
+      : decision(controller.view(null));
+  s = controller.view(seat);
+  render();
+  crop(true);
+}
+function leave() {
+  $("#reference").close();
+  controller?.close?.();
+  clearTimeout(timer);
+  clearTimeout(noticeTimer);
+  currentNotice = "";
+  clear();
+  s = controller = null;
+  crew = [];
+  difficulty = botFailure = previousMap = "";
+  locked = false;
+  map.replaceChildren();
+  map.removeAttribute("inert");
+  $("header").removeAttribute("inert");
+  $("#results").hidden = tools.hidden = $("main").hidden = true;
+  for (const q of [
+    "#tools",
+    "#info",
+    "#notice",
+
+    "#selector",
+    "#panel",
+    "footer",
+    "#results",
+  ])
+    put(q);
+  $("#crew").classList.remove("large");
+  delete document.body.dataset.phase;
+  delete document.body.dataset.frontier;
+  home.hidden = false;
+  homeScreen();
+}
+function schedule() {
+  clearTimeout(timer);
+  if (
+    controller.remote ||
+    !waiting() ||
+    menu ||
+    controller.paused ||
+    botFailure
+  )
+    return;
+  const revision = s.revision;
+  timer = setTimeout(function botTick() {
+    if (!s || s.revision !== revision || !waiting() || menu) return;
+    try {
+      const before=s;
+      const { view, actor, report } = controller.tick();
+      clear();
+      s = view;
+      message = crew[actor].name + " " + report;
+      if(s.fleet&&(s.fleet.battle?.turn===before.turn||before.lastRoll?.revision!==s.lastRoll?.revision&&!s.lastRoll?.opening))message+=" · "+fleetReport(s);
+      if(s.expedition){
+        const edge=Object.keys(before.expedition.rewards).find(k=>!s.expedition.rewards[k]);
+        if(edge)message+=" · "+before.expedition.rewards[edge].kind+" recovered";
+      }
+      if(s.research&&s.research.data[seat]>before.research.data[seat])message+=" · +"+(s.research.data[seat]-before.research.data[seat])+" Research data";
+      if (s.lastAward?.revision === s.revision)
+        message +=
+          " · " +
+          award[s.lastAward.award] +
+          (s.lastAward.holder === null
+            ? " unclaimed"
+            : " · " + crew[s.lastAward.holder].name);
+      if (s.lastTrade?.revision === s.revision) {
+        const t = s.lastTrade;
+        message =
+          crew[t.actor].name +
+          " gave " +
+          bin(t.give) +
+          " to " +
+          crew[t.partner].name +
+          " for " +
+          bin(t.receive);
+      }
+      render();
+    } catch {
+      botFailure = "Opponent paused. Retry or leave via Menu.";
+      render();
+    }
+  }, botDelay(s.phase));
+}
+function send(action,remaining=[]) {
+  if (
+    !action ||
+    locked ||
+    waiting() ||
+    controller.paused ||
+    s.phase === "finished"
+  )
+    return;
+  if (controller.remote)
+    return controller.send({
+      version: s.version,
+      actor: seat,
+      revision: s.revision,
+      action,
+    },remaining);
+  const old = s;
+  try {
+    const result = controller.submit({
+      version: s.version,
+      actor: seat,
+      id: "local-" + s.revision,
+      revision: s.revision,
+      action,
+    });
+    clear();
+    const next = decision(result);
+    if (
+      (action.type === "habitat" && old.phase === "initialHabitat") ||
+      (action.type === "roll" && result.phase === "action")
+    ) {
+      const gain = types.filter(
+        (k) => result.players[seat].hand[k] > old.players[seat].hand[k],
+      );
+      if (gain.length)
+        message =
+          (action.type === "roll" ? "Produced · " : "Starting resources · ") +
+          bin(
+            Object.fromEntries(
+              gain.map((k) => [
+                k,
+                result.players[seat].hand[k] - old.players[seat].hand[k],
+              ]),
+            ),
+          );
+    }
+    if(result.version===2){
+      if(result.fleet&&(action.type==="roll"||action.type==="end"&&result.fleet.battle?.turn===old.turn))message=fleetReport(result);
+      if(action.type==="reserve"||action.type==="construct")message=projects[action.project].name+" · Level "+result.projects[seat].level+" / 4";
+      const reward=old.expedition?.rewards[action.edge];
+      if(reward&&!result.expedition.rewards[action.edge])message=reward.kind==="point"?"Expedition · +1 VP":reward.kind==="card"?"Development card recovered":"Trading Station recovered";
+      if(result.research&&result.research.data[seat]>old.research.data[seat])message="Research data · +"+(result.research.data[seat]-old.research.data[seat]);
+      const points=result.territories[seat].bonus.length-old.territories[seat].bonus.length;
+      const revealed=result.tiles.find((t,i)=>t.resource!=="unknown" && old.tiles[i].resource==="unknown");
+      if(points) message="New territory · +"+points*result.bonusValue+" VP";
+      if(revealed) message="Discovered "+({open:"Open terrain",hub:"Resource hub",barren:"Barren ground"}[revealed.resource]??label(revealed.resource));
+    }
+    if (action.type === "pirate")
+      message =
+        action.victim === null
+          ? (result.fleet?"Theft skipped":action.tile==="frame"?"Travel Pirate on frame · No theft":"Pirate moved · No theft")
+          : (action.takeData?"Pirate took Research data from ":"Pirate took one card from ") + crew[action.victim].name;
+    if (result.lastAward?.revision === result.revision)
+      message =
+        award[result.lastAward.award] +
+        " · " +
+        (result.lastAward.holder === null
+          ? "Unclaimed"
+          : crew[result.lastAward.holder].name);
+    if (result.lastTrade?.revision === result.revision) {
+      const t = result.lastTrade;
+      message =
+        crew[t.actor].name +
+        " gave " +
+        bin(t.give) +
+        " to " +
+        crew[t.partner].name +
+        " for " +
+        bin(t.receive);
+    } else if ((old.offer || action.type === "offer") && !result.offer)
+      message =
+        action.type === "cancel" ? "Offer cancelled" : "No trade agreed";
+    if (["batch", "exchange"].includes(action.type)) {
+      const plan = action.type === "exchange" ? [action] : controllerPlan;
+      const unit = plan.find((u) => u.rate < 4);
+      if (unit)
+        landing = result.stations.find(
+          (t) =>
+            t.resource === (unit.rate === 3 ? "any" : unit.give) &&
+            (result.version===2?geometry(result).edges[t.edge]:boardFor(result.config.seats).graph.edges.get(t.edge))
+              .ends.some((v) => result.buildings[v]?.owner === seat),
+        )?.edge;
+      message = unit ? "Station exchange complete" : "Supply exchange complete";
+    }
+    locked = !difficulty && next !== seat && result.phase !== "finished";
+    seat = difficulty ? 0 : next;
+    s = locked ? controller.view(null) : result;
+    render();
+  } catch (err) {
+    clear();
+    const publicState = controller.view(null);
+    const next = decision(publicState);
+    locked = !difficulty && (locked || next !== seat);
+    seat = difficulty ? 0 : next;
+    s = locked ? publicState : controller.view(seat);
+    alertText = err.message.includes("Stale")
+      ? "State changed. Review the current choices."
+      : err.message;
+    if (old.offer && !s.offer) alertText = "Offer closed or expired.";
+    render();
+  }
+}
+function reveal() {
+  s = controller.view(seat);
+  locked = false;
+  render();
+}
+function inspect(id) {
+  if (!s || locked || waiting() || s.phase === "finished") return;
+  if(s.version===2) {
+    if(s.phase==="recover"){
+      const choices=s.actions.filter(a=>a.edge===id);
+      if(choices.length===1)send(choices[0]);
+      else if(choices.length){selection=id;mode="recover";render();}
+      return;
+    }
+    if(s.phase==="station"){
+      const place=legal("station",a=>a.edge===id);
+      if(place) send(place);
+      return;
+    }
+    if(mode==="relocate"){
+      const move=legal("moveRover",a=>a.from===selection && a.edge===id);
+      if(move) send(move);
+      return;
+    }
+    if(id?.startsWith("e") && ["initialRoad","freeRoad","action","roll"].includes(s.phase)){
+      if(selection===id) return choose();
+      if(!s.actions.some(a=>a.from===id || (a.edge===id && a.type!=="moveRover")) &&
+         s.rovers[id]!==seat && s.roads[id]!==seat) return;
+      clear();
+      mode="route";
+      selection=id;
+      return render();
+    }
+  }
+  if (["initialHabitat", "initialRoad", "freeRoad"].includes(s.phase)) {
+    const a = s.actions.find((a) => a.vertex === id || a.edge === id);
+    if (id && a) send(a);
+    return;
+  }
+  if (s.phase === "pirate") {
+    if (s.actions.some((a) => a.tile === id && (!mode.startsWith("piece-") || mode==="piece-"+a.piece))) {
+      mode = "";
+      selection = id;
+      render();
+    }
+    return;
+  }
+  if (id?.startsWith("t") || !["action", "roll"].includes(s.phase)) return;
+  const owner = s.buildings[id]?.owner ?? s.roads[id];
+  if (
+    s.buildings[id]?.owner === null ||
+    (owner !== undefined && owner !== seat)
+  )
+    return;
+  if (
+    id?.startsWith("e") &&
+    owner === undefined &&
+    !roads(s, seat).some((a) => a.edge === id)
+  )
+    return;
+  if (!id || selection === id) return choose();
+  clear();
+  selection = id;
+  mode = "inspect";
+  render();
+}
+function displayPlayer(id) {
+  if (mode === "player" && viewedPlayer === id) return dismissDetails();
+  if (s.phase !== "pirate") clear();
+  mode = "player";
+  viewedPlayer = id;
+  render();
+}
+function dismissDetails() {
+  if (s.phase !== "pirate") return choose();
+  mode = "";
+  render();
+}
+// Fixed tilted faces on the button are decorative.
+function die(n, rolled = false) {
+  const pattern = ["", "4", "08", "048", "0268", "02468", "023568"][n];
+  const dots = [...pattern]
+    .map(
+      (i) =>
+        `<circle cx="${5 + (i % 3) * 7}" cy="${5 + Math.floor(i / 3) * 7}" r="2.35"/>`,
+    )
+    .join("");
+  if (rolled)
+    return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="white"><rect x=".75" y=".75" width="22.5" height="22.5" rx="4" stroke="white" stroke-width="1.5" fill="none"/>${dots}</svg>`;
+  return `<svg class="die" aria-hidden="true" viewBox="0 0 24 24" fill="#172531"><rect width="24" height="24" rx="5" fill="currentColor"/>${dots}</svg>`;
+}
+const playerIcon = (
+  color,
+) => `<svg class="player-icon" viewBox="0 0 20 20" aria-hidden="true" fill="${color}">
+  <circle cx="10" cy="5.5" r="4.5"/><path d="M1.5 19v-1.5a8.5 6.5 0 0 1 17 0V19Z"/>
+</svg>`;
+const trophy = `<svg class="trophy" viewBox="0 0 20 20" aria-hidden="true">
+  <path fill="currentColor" d="M5 2h10v5c0 3-2 5-4 6v3h4v2H5v-2h4v-3c-2-1-4-3-4-6Z"/>
+  <path d="M5 4H1.5q0 6 6 6M15 4h3.5q0 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7"/>
+</svg>`;
+function header() {
+  put(
+    "#crew",
+    [seat, ...s.players.map((p) => p.id).filter((id) => id !== seat)]
+      .map((id) => {
+        const p = s.players[id];
+        return (
+          `<div data-seat="${id}" class="badge ${id === s.active ? "active" : ""}">` +
+          btn(
+            avatar(id),
+            () => displayPlayer(id),
+            locked ||
+              controller.paused ||
+              !!botFailure ||
+              !["roll", "action", "pirate"].includes(s.phase),
+            "identity",
+            crew[id].name +
+              ", " +
+              p.points +
+              " VP" +
+              (crew[id].bot ? ", bot" : "") +
+              (id === s.active ? ", active" : ""),
+          ) +
+          `<span>${crew[id].name}</span><b class="score">${trophy}${p.points}</b></div>`
+        );
+      })
+      .join(""),
+  );
+  tools.hidden = !menu;
+  $("#menu").setAttribute("aria-expanded", String(!!menu));
+  let content = btn("Leave game", () => {
+    menu = "leave";
+    render();
+  });
+  content += btn("Building costs", showCosts);
+  if (menu === "leave")
+    content = "Leave this game? " + btn("Leave game", leave, false, "danger");
+  put("#tools", menu ? content : "");
+}
+function cost(type, action) {
+  const price = costs[type],
+    hand = mine().hand,
+    stock = mine().inventory[type];
+  const reason =
+    s.phase !== "action"
+      ? "Roll first"
+      : stock === 0
+        ? "No pieces left"
+        : type === "buy" && !s.deckSize
+          ? "Deck empty"
+          : types.some((k) => hand[k] < price[k])
+            ? "Missing resources"
+            : !action
+              ? "Check distance and road connection"
+              : "";
+  return (
+    '<span class="cost-caption">' +
+    caption[type] +
+    (stock !== undefined ? " · " + stock + " left" : "") +
+    "</span>" +
+    bin(price, hand) +
+    btn(
+      costArt(type),
+      () => send(action),
+      !action,
+      "primary",
+      type === "base" ? "Upgrade" : type === "buy" ? "Buy" : "Build",
+    ) +
+    reason +
+    close()
+  );
+}
+const close = (dismiss = () => choose()) =>
+  btn(
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5"/></svg>',
+    dismiss,
+    false,
+    "dismiss",
+    "Close panel",
+  );
+function inspection() {
+  const id = selection;
+  const b = s.buildings[id],
+    owner = b?.owner ?? s.roads[id];
+  if (owner !== undefined && (owner !== seat || b?.kind !== "habitat"))
+    return crew[owner].name + " · " + caption[b?.kind || "road"] + close();
+  const kind = id.startsWith("e") ? "road" : b ? "base" : "habitat";
+  return cost(
+    kind,
+    legal(kind, (a) => a.vertex === id || a.edge === id),
+  );
+}
+function routePanel(){
+  if(mode==="relocate") return "Move Rover · Choose a highlighted edge"+close();
+  if(s.rovers[selection]===seat) return costArt("rover")+(s.fleet?.lanes[seat].armour.includes(selection)?"Armoured Rover":"Rover")+
+    (legal("moveRover",a=>a.from===selection)?
+      btn("Move Rover",()=>{mode="relocate";render();},false,"primary"):" · Cannot move")+close();
+  if(s.roads[selection]===seat) return costArt("road")+"Road"+close();
+  return s.actions.filter(a=>a.edge===selection && ["road","rover"].includes(a.type))
+    .map(a=>'<span class="route-price">'+
+      (s.phase==="action"?bin(a.type==="road"?costs.road:roverCost,mine().hand):"")+
+      btn(costArt(a.type),()=>send(a),false,"primary","Build "+caption[a.type])+"</span>").join("")+close();
+}
+function piratePanel(){
+  const icons=["land","travel"].filter(piece=>s.actions.some(a=>a.piece===piece))
+    .map(piece=>btn(`<img alt="" src="${sprite(piece==="land"?"assets/pirate-a-helmet.svg":"assets/travel.svg")}">`,
+      ()=>choose("piece-"+piece),false,mode==="piece-"+piece?"primary":"","Move "+piece+" Pirate")).join("");
+  const park=mode==="piece-travel" && legal("pirate",a=>a.tile==="frame")
+    ?btn('<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="26" height="26" rx="4"/><path d="M10 22 26 6M15 6h11v11"/></svg>',
+      ()=>{selection="frame";render();},false,"","Move to frame"):"";
+  return icons+park+(s.travel==="frame"?"Travel Pirate on frame · ":"")+(mode.startsWith("piece-")?"Choose a highlighted tile":"Space Pirate · Choose helmet or tile");
+}
+const projectArt=id=>'<img alt="" src="'+sprite("assets/project-"+id+".svg")+'">';
+function projectDock(){
+  const own=s.projects[seat];
+  const list=own?[projects[own.id]]:s.actions.filter(a=>a.type==="reserve").map(a=>projects[a.project]);
+  return list.map(p=>{
+    const a=s.actions.find(a=>a.project===p.id);
+    const state=own?"Level "+own.level+" → "+(own.level+1):p.need;
+    return btn(projectArt(p.id),()=>send(a),!a,a?"primary":"",(own?"Construct ":"Reserve ")+p.name)+
+      "<span>"+p.name+"<br>"+state+"</span>"+bin(p.cost);
+  }).join("")+close();
+}
+function fleetReport(s){
+  const f=s.fleet,b=f.battle,r=f.raid;
+  if(b&&(b.turn===s.turn-1||s.phase==="finished"&&b.turn===s.turn))
+    return crew[b.id].name+" · Armour "+b.power+" vs "+b.die+" · "+(b.lost?b.lost+" lost":f.lanes[b.id].lairs+" defences left");
+  if(!r)return "";
+  return "Convoy "+r.power+(r.safe?" · Safe":r.results.map(a=>" · "+crew[a.id].name+" "+(a.result>0?"+1":a.result<0?"−"+a.lost:"tie")).join(""));
+}
+function instructions() {
+  if(mode==="projects"&&s.projects)return projectDock();
+  if (mode === "player" && !controller.paused && !botFailure) {
+    const p = s.players[viewedPlayer],
+      i = p.inventory;
+    return (
+      avatar(p.id) +
+      crew[p.id].name +
+      " · " +
+      p.points +
+      " VP · " +
+      (s.projects?.[p.id]?projects[s.projects[p.id].id].name+" · Level "+s.projects[p.id].level+" / 4 · ":"")+
+      (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences · ":"")+
+      (s.research?s.research.data[p.id]+" Research data · "+s.research.reserve+" reserve · ":"")+
+      (s.expedition?s.expedition.points[p.id]+" reward VP · "+s.expedition.pending[p.id].length+" pending stations · ":"")+
+      p.resources +
+      " resources · " +
+      p.development +
+      " cards · " +
+      (5 - i.habitat - Number(!!s.fleet?.lanes[p.id].lairs)) +
+      " Habitats · " +
+      (4 - i.base) +
+      " Bases · " +
+      (15 - i.road) +
+      " Roads · " + (s.version===2?(15-i.rover)+" Rovers · ":"") +
+      p.played.filter((c) => c === "guardian").length +
+      " Guardians" +
+      (s.route === p.id ? " · "+award.route : "") +
+      (s.army === p.id ? " · Largest Army" : "") +
+      close(dismissDetails)
+    );
+  }
+
+  if (controller.remote && waiting())
+    return controller.paused
+      ? "Live game · " + crew[seat].name
+      : s.role === "secondary"
+        ? crew[decision(s)].name + "’s turn"
+        : "Waiting for " + crew[decision(s)].name;
+
+  if (botFailure)
+    return btn(
+      "Retry opponent",
+      () => {
+        if (!botFailure || controller.paused) return;
+        botFailure = "";
+        render();
+      },
+      false,
+      "primary",
+    );
+  if (waiting()) {
+    const actor = decision(s);
+    return (
+      avatar(actor) +
+      crew[actor].name +
+      (s.phase === "trade" && s.active === 0
+        ? " · " +
+          s.players
+            .slice(1)
+            .map(
+              (p) =>
+                avatar(p.id) +
+                ({ accept: "✓", reject: symbol("Reject"), counter: "↔" }[
+                  s.offer.responses[p.id]?.type
+                ] || "…"),
+            )
+            .join("")
+        : s.role === "secondary"
+          ? "’s turn"
+          : " · Thinking…")
+    );
+  }
+  if (locked)
+    return (
+      (s.offer
+        ? s.players
+            .filter((p) => p.id !== s.active)
+            .map(
+              (p) =>
+                avatar(p.id) +
+                ({ accept: "✓", reject: symbol("Reject"), counter: "↔" }[
+                  s.offer.responses[p.id]?.type
+                ] || "…"),
+            )
+            .join("")
+        : "") +
+      "Pass to " +
+      avatar(seat) +
+      handoff() +
+      btn("Reveal hand", reveal, false, "primary")
+    );
+  if(s.version===2){
+    if(mode==="route"||mode==="relocate") return routePanel();
+    if(s.phase==="hub") return s.fleet?"Choose resource · "+s.choicesDue:"Resource hub · Choose "+s.choicesDue;
+    if(s.phase==="recover"){
+      if(mode==="recover")return "Place station"+s.actions.filter(a=>a.edge===selection).map(a=>
+        btn(a.resource==="any"?symbol("Station"):stack(a.resource,1),()=>send(a),false,"primary","Recover "+a.resource)).join("")+close();
+      return "Place recovered station · "+s.expedition.pending[seat].map(k=>k==="any"?"3:1":label(k)+" 2:1").join(" · ");
+    }
+    if(s.phase==="station") return "Place Trading Station · "+(s.station==="any"?"3:1":label(s.station)+" 2:1");
+    if(s.fleet&&s.phase==="pirate")return "Take a card"+s.actions.map(a=>a.victim===null?
+      btn(symbol("cancel"),()=>send(a),false,"","Skip theft"):btn(avatar(a.victim),()=>send(a),false,"primary","Steal from "+crew[a.victim].name)).join("");
+    if(s.phase==="pirate"&&!selection) return piratePanel();
+    if(s.phase==="initialRoad"||s.phase==="freeRoad")
+      return (s.phase==="freeRoad"?"Free route · "+s.remaining+" left · ":"")+
+        (has("rover")&&has("road")?"Place a Road or Rover":has("rover")?"Place a Rover":"Place a Road");
+  }
+  if (s.phase === "initialHabitat")
+    return (
+      "Place your " +
+      (mine().inventory.habitat === (s.fleet?3:5) ? "first" : s.research&&mine().inventory.habitat===3?"third":"second") +
+      " Habitat"
+    );
+  if (s.phase === "initialRoad")
+    return "Place your Road next to the new Habitat";
+  if (s.phase === "freeRoad")
+    return "Road Building · Place a free Road (" + s.remaining + " left)";
+  if (s.phase === "start")
+    return "Roll for first player · Highest total starts";
+  if (s.phase === "discard")
+    return "Discard " + s.owed[seat] + " cards · Tap your hand";
+  if (s.phase === "pirate") {
+    if (!selection)
+      return (
+        (s.config.fair ? "Fair " : "") +
+        "Space Pirate · Choose a highlighted tile"
+      );
+    return (
+      (selection==="frame"?"Move to frame":"Move Pirate") +
+      s.actions
+        .filter((a) => a.tile === selection)
+        .map((a) =>
+          a.victim === null
+            ? btn("No theft", () => send(a), false, "primary")
+            : s.research?btn(avatar(a.victim)+'<img alt="" src="'+sprite(a.takeData?"assets/data.svg":"assets/trading-cargo-packages.webp")+'">',
+              ()=>send(a),false,"primary theft-choice","Take "+(a.takeData?"data":"card")+" from "+crew[a.victim].name)
+            : crew[a.victim].name +
+              btn(
+                avatar(a.victim),
+                () => send(a),
+                false,
+                "primary",
+                crew[a.victim].name,
+              ),
+        )
+        .join("") +
+      btn("Back", () => choose())
+    );
+  }
+  if (s.phase === "trade") return responses();
+  if (mode === "inspect") return inspection();
+  if (mode === "trade")
+    return s.role === "secondary"
+      ? "Your turn · Trade with supply or trading stations"
+      : "Tap your hand to offer · Tap a selection to undo";
+  if (mode === "plenty" || mode === "monopoly")
+    return (
+      label(mode) +
+      " · Choose " +
+      (mode === "plenty" ? "two cards" : "one type")
+    );
+  if (mode === "card") return cardInfo();
+  return s.role === "secondary"
+    ? "Your turn · Build, play cards or trade with supply or trading stations"
+    : "";
+}
+let controllerPlan = [];
+function responses() {
+  if (seat !== s.active)
+    return mode === "counter"
+      ? "Choose what you want in return"
+      : "Incoming offer from " + crew[s.active].name;
+  return (
+    s.players
+      .filter((p) => p.id !== seat)
+      .map(({ id }) => {
+        const reply = s.offer.responses[id];
+        const accept = legal("settle", (a) => a.partner === id);
+        const name = avatar(id) + crew[id].name;
+        if (
+          reply?.type === "counter" &&
+          legal("decline", (a) => a.partner === id)
+        )
+          return (
+            name +
+            " asks for " +
+            bin(reply.request, mine().hand) +
+            btn("Accept", () => send(accept), !accept, "primary") +
+            btn("Reject", () => send({ type: "decline", partner: id }))
+          );
+        const status =
+          { accept: "Accepted", counter: "Countered", reject: "Rejected" }[
+            reply?.type
+          ] || "Pending";
+        return (
+          name +
+          " · " +
+          status +
+          (accept
+            ? btn(
+                symbol("confirm"),
+                () => send(accept),
+                false,
+                "primary",
+                "Trade with " + crew[id].name,
+              )
+            : "")
+        );
+      })
+      .join("") + btn("Cancel offer", () => send({ type: "cancel" }))
+  );
+}
+function add(bundle, k) {
+  bundle[k] = (bundle[k] || 0) + 1;
+  render();
+}
+function removable(bundle) {
+  return Object.entries(bundle)
+    .map(([k, n]) =>
+      btn(
+        stack(k, n),
+        () => {
+          if (!--bundle[k]) delete bundle[k];
+          render();
+        },
+        false,
+        "unit",
+        "Remove " + label(k) + " · " + n + " selected",
+      ),
+    )
+    .join("");
+}
+function selector(filter) {
+  return types
+    .map((k) =>
+      btn(
+        stack(k, 1),
+        () => add(want, k),
+        !filter(k),
+        "unit",
+        "Request " + label(k),
+      ),
+    )
+    .join("");
+}
+const unknownCard = `<span class="stack unknown" aria-hidden="true"><span class="face">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.8">
+    <path d="M6.5 8a5.5 5.5 0 1 1 8 4.9Q12 14 12 16M12 20v.2"/>
+  </svg>
+</span></span>`;
+// Both arrows describe the current viewer's side of the exchange.
+function bundles(given, requested) {
+  const group = (
+    name,
+    content,
+  ) => `<div class="deal" role="group" aria-label="${name}">
+ <svg class="direction" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+ <path d="${name === "Give" ? "M10 21V3M3 10l7-7 7 7" : "M10 3v18M3 14l7 7 7-7"}"/>
+ </svg><div class="bundle">${content}</div></div>`;
+  return group("Give", given) + group("Ask", requested);
+}
+function outgoing() {
+  const valid =
+    count(give) > 0 &&
+    count(want) > 0 &&
+    !types.some((k) => give[k] && want[k]);
+  const plan = valid ? controller.quote(seat, give, want) : null;
+  controllerPlan = plan || [];
+  const station = plan?.some((u) => u.rate < 4);
+  const submit = () =>
+    send(
+      plan
+        ? plan.length === 1
+          ? plan[0]
+          : { type: "batch", give, want }
+        : has("offer")
+          ? { type: "offer", give, want }
+          : null,
+    );
+  if (expanded)
+    put(
+      "#selector",
+      selector((k) => !give[k] && !(want[k] >= boardFor(s.config.seats).bank)),
+    );
+  return (
+    bundles(
+      removable(give) ||
+        `<span class="unit" role="img" aria-label="Give from your hand">${unknownCard}</span>`,
+      removable(want) ||
+        btn(
+          unknownCard,
+          () => {
+            expanded = !expanded;
+            render();
+          },
+          false,
+          "unit ask",
+          "Request",
+        ),
+    ) +
+    (!plan && !has("offer")
+      ? ""
+      : btn(
+          station ? "Station" : plan ? "Supply" : "Trade",
+          submit,
+          !valid,
+          station ? "station" : plan ? "supply" : "primary",
+        )) +
+    close()
+  );
+}
+function incoming() {
+  const offer = s.offer;
+  if (seat === s.active) return bundles(bin(offer.give), bin(offer.want));
+  if (mode === "counter") {
+    put(
+      "#selector",
+      selector(
+        (k) => !offer.want[k] && !(want[k] >= boardFor(s.config.seats).bank),
+      ),
+    );
+    return (
+      bundles(bin(offer.want), removable(want) || unknownCard) +
+      btn(
+        "OK",
+        () => send({ type: "counter", request: want }),
+        !count(want) || types.every((k) => want[k] === offer.give[k]),
+        "primary",
+      ) +
+      btn("Cancel", () => choose())
+    );
+  }
+  return (
+    bundles(bin(offer.want, mine().hand), bin(offer.give)) +
+    btn("✓ Accept", () => send({ type: "accept" }), !has("accept"), "primary") +
+    btn("Reject", () => send({ type: "reject" })) +
+    btn("Counteroffer", () => choose("counter"), !has("counter"))
+  );
+}
+function cardInfo() {
+  const k = selection;
+  const help = {
+    guardian: s.fleet?"Convert the nearest ordinary Rover on your route":"Move the Pirate and try to steal",
+    roads: s.version===2?"Build two free Roads or Rovers":"Build up to two free Roads",
+    plenty: "Take two supply cards",
+    monopoly: "Collect one type from all opponents",
+    point: "Counts automatically on a winning turn",
+  };
+  const reason =
+    k === "point"
+      ? ""
+      : s.used
+        ? " · Card already played"
+        : !mine().cards.some((c) => c.kind === k && c.turn < s.turn)
+          ? " · Wait until next turn"
+          : !has(k)
+            ? " · No legal target"
+            : "";
+  return (
+    image(k) +
+    label(k) +
+    " · " +
+    help[k] +
+    reason +
+    (k === "point"
+      ? ""
+      : btn(
+          "Play",
+          () =>
+            ["plenty", "monopoly"].includes(k) ? choose(k) : send(legal(k)),
+          !has(k),
+          "primary",
+        )) +
+    close()
+  );
+}
+function cardChoice() {
+  const plenty = mode === "plenty";
+  const available = s.actions.filter((a) => a.type === mode);
+  const possible = (k) =>
+    available.some((a) =>
+      plenty
+        ? types.every(
+            (t) => (want[t] || 0) + Number(t === k) <= (a.take[t] || 0),
+          )
+        : a.resource === k,
+    );
+  const action = available.find((a) =>
+    plenty ? types.every((k) => a.take[k] === want[k]) : want[a.resource],
+  );
+  put(
+    "#selector",
+    selector((k) => count(want) < (plenty ? 2 : 1) && possible(k)),
+  );
+  return (
+    removable(want) +
+    btn("Confirm", () => send(action), !action, "primary") +
+    close()
+  );
+}
+function bottom() {
+  const roll = legal("roll") || legal("start");
+  const scroll = $("#hand")?.scrollLeft || 0;
+  put("#selector");
+  put("#panel");
+  put("footer");
+
+  if (locked || s.phase === "finished") return;
+  const p = mine(),
+    discard = !waiting() && s.phase === "discard",
+    incomingOffer = !waiting() && s.phase === "trade";
+  const picking = discard || mode === "trade";
+  const limit = discard ? s.owed[seat] : Infinity;
+  const panel = discard
+    ? count(give) +
+      " / " +
+      limit +
+      removable(give) +
+      btn(
+        "Discard " + count(give) + " / " + limit,
+        () => send({ type: "discard", pay: give }),
+        count(give) !== limit,
+        "danger",
+      )
+    : incomingOffer
+      ? incoming()
+      : mode === "trade"
+        ? outgoing()
+        : mode === "buy"
+          ? cost("buy", legal("buy"))
+          : ["plenty", "monopoly"].includes(mode)
+            ? cardChoice()
+            : "";
+  if(!waiting() && s.phase==="hub"){
+    const due=s.choicesDue;
+    put("#selector",selector(k=>count(want)<due && !!legal("hub",a=>a.resource===k)));
+    put("#panel",removable(want)+btn("Confirm",()=>{
+      const choices=Object.entries(want).flatMap(([resource,n])=>Array(n).fill(resource));
+      if(controller.remote)return send({type:"hub",resource:choices[0]},choices.slice(1));
+      for(const resource of choices) send({type:"hub",resource});
+    },count(want)!==due,"primary"));
+  } else put("#panel", panel);
+  const resources = types
+    .map((k) => {
+      const n = p.hand[k] - (give[k] || 0);
+      return btn(
+        stack(k, n),
+        () => add(give, k),
+        !picking || !!want[k] || !n || count(give) >= limit,
+        !n ? "resource empty" : picking ? "resource" : "resource idle",
+        label(k) + " " + n,
+      );
+    })
+    .join("");
+  let dev = Object.keys(cards)
+    .filter((k) => p.cards.some((c) => c.kind === k))
+    .map(
+      (k) =>
+        '<span class="holding">' +
+        btn(
+          image(k),
+          () => {
+            clear();
+            mode = "card";
+            selection = k;
+            render();
+          },
+          !["roll", "action"].includes(s.phase),
+          "dev",
+          label(k),
+        ) +
+        "<small>" +
+        p.cards.filter((c) => c.kind === k).length +
+        "</small></span>",
+    )
+    .join("");
+  const own=s.projects?.[seat];
+  const showProjects=()=>choose(mode==="projects"?"":"projects");
+  if(own)dev+=btn(projectArt(own.id).repeat(Math.max(1,own.level)),showProjects,false,
+    "project-stack"+(own.level?"":" reserved"),projects[own.id].name+" level "+own.level);
+  put(
+    "footer",
+    '<div id="market">' +
+      btn(
+        "Trade",
+        () => choose(mode === "trade" ? "" : "trade"),
+        !has("offer") && !has("exchange"),
+        "trade",
+      ) +
+      btn(
+        "Buy card",
+        () => choose(mode === "buy" ? "" : "buy"),
+        !has("buy"),
+        "buy",
+      ) +
+      ((has("reserve")||has("construct"))?btn(projectArt(own?.id??0),()=>choose("projects"),
+        false,has("construct")?"primary":"",has("construct")?"Construct level":"Projects"):"")+
+      "</div><div id='hand'>" +
+      resources +
+      (dev ? '<div id="dev">' + dev + "</div>" : "") +
+      "</div><div id='actions'>" +
+      btn(
+        "End Turn",
+        () => send({ type: "end" }),
+        waiting() || !has("end"),
+        "end",
+      ) +
+      (!waiting() && roll
+        ? btn(
+            die(3) + die(5),
+            () => send(roll),
+            false,
+            "primary throw",
+            "Roll dice",
+          )
+        : "") +
+      "</div>",
+  );
+  $("#hand").scrollLeft = scroll;
+  if (waiting() || controller.paused) {
+    $("footer")
+      .querySelectorAll("button:not(.project-stack)")
+      .forEach((b) => (b.disabled = true));
+    return;
+  }
+}
+function results() {
+  $("#reference").close();
+  $("#results").hidden = false;
+  $("header").setAttribute("inert", "");
+  tools.hidden = true;
+  put(
+    "#results",
+    "<div><small>COLONY COMPLETE</small><h2>" +
+      (s.winners?.length>1?"Joint winners · "+s.winners.map(id=>crew[id].name).join(", "):crew[s.winner].name+" wins") +
+      "</h2>"+(s.projects?.[s.winner]?'<div class="project-complete">'+projects[s.projects[s.winner].id].name+
+        '<span class="project-stack">'+projectArt(s.projects[s.winner].id).repeat(Math.max(1,s.projects[s.winner].level))+'</span></div>':"")+
+      "<table><tr><th>Player</th><th>VP</th>"+(s.research?"<th>Data</th>":"")+"<th>Habitats</th><th>Bases</th><th>Roads</th>" + (s.version===2?"<th>Rovers</th>":"") + "</tr>" +
+      s.players
+        .slice()
+        .sort((a, b) => b.points - a.points || (s.research?s.research.data[b.id]-s.research.data[a.id]:0))
+        .map(
+          (p) =>
+            "<tr><td>" +
+            avatar(p.id) +
+            " " +
+            crew[p.id].name +
+            "</td><td>" +
+            p.points +
+            (s.research?"</td><td>"+s.research.data[p.id]:"") +
+            "</td><td>" +
+            (5 - p.inventory.habitat - Number(!!s.fleet?.lanes[p.id].lairs)) +
+            "</td><td>" +
+            (4 - p.inventory.base) +
+            "</td><td>" +
+            (15 - p.inventory.road) +
+            (s.version===2?"</td><td>"+(15-p.inventory.rover):"") +
+            "</td></tr>",
+        )
+        .join("") +
+      "</table>" +
+      btn("Return home", leave, false, "primary") +
+      "</div>",
+  );
+  map.setAttribute("inert", "");
+  $("#results button").focus();
+}
+let previousMap = "";
+// A turn always passes to a different seat, even before its first roll.
+// Rebuild from the projection so a refresh or a changed dock keeps the marks.
+function showProduction() {
+  const roll = s.lastRoll;
+  const total =
+    roll && !roll.opening && roll.actor === (s.primary ?? s.active)
+      ? count(roll.dice)
+      : 0;
+  const display = $("#turn-roll");
+  display.hidden = !total || s.phase === "finished";
+  if (!display.hidden) {
+    display.setAttribute("aria-label", "Dice: " + roll.dice.join(" and "));
+    display.innerHTML = roll.dice.map((n) => die(n, true)).join("");
+  }
+  const blocked = roll?.blockedTile ?? s.pirate;
+  for (const token of map.querySelectorAll(".token")) {
+    const match =
+      token.dataset.tile !== s.pirate &&
+      total !== 7 &&
+      +token.dataset.number === total;
+    token.classList.toggle(
+      "producing",
+      match && token.dataset.tile !== blocked,
+    );
+    token.classList.toggle("blocked", match && token.dataset.tile === blocked);
+  }
+}
+
+function fitCrew() {
+  const strip = $("#crew");
+  if (!s || s.players.length <= 4 || !strip.firstElementChild) return;
+  const [self, ...others] = Array.from(
+    strip.children,
+    (b) => b.getBoundingClientRect().width,
+  );
+  const space = self / 2 + others.reduce((sum, w) => sum + w + 6, 16);
+  strip.classList.toggle(
+    "compact",
+    innerWidth < 1000 || space > innerWidth / 2,
+  );
+}
+window.addEventListener("resize", fitCrew);
+function render() {
+  document.body.toggleAttribute("data-frontier",s.version===2);
+  handlers = [];
+  const active = document.activeElement;
+  const focus = active?.getAttribute("aria-label");
+  const wasMap = map.contains(active);
+  const focusedSeat = active?.closest("#crew [data-seat]")?.dataset.seat;
+  const strip = $("#crew"),
+    scroll = strip.scrollLeft;
+  strip.classList.toggle("large", s.players.length > 4);
+  header();
+  fitCrew();
+  strip.scrollLeft = scroll;
+  const info = $("#info");
+  let notice = info.querySelector(".takeover");
+  const left = controller.takeDepartures?.();
+  if (left?.length) {
+    notice ??= document.createElement("span");
+    notice.className = "takeover";
+    notice.textContent += left
+      .map((name) => name + " left the game. A bot has taken over. ")
+      .join("");
+    clearTimeout(notice.timer);
+    notice.timer = setTimeout(() => {
+      if (!notice.isConnected) return;
+      notice.remove();
+      // The only timed change to the dock height outside render().
+      crop(false);
+    }, 6500);
+  }
+  // Preserve one live-region node across all ordinary turn redraws.
+  for (const child of [...info.childNodes])
+    if (child !== notice) child.remove();
+  if (notice && !notice.isConnected) info.prepend(notice);
+  info.insertAdjacentHTML("beforeend", instructions());
+  showNotice();
+  bottom();
+  // The cost panel identifies a site even before rolling or when short of cards.
+  const marked =
+    s.phase === "pirate" || mode==="route" || mode==="relocate" || mode==="recover" ||
+    (mode === "inspect" && info.querySelector(".cost-caption"))
+      ? selection
+      : "";
+  const key = [s.revision, marked, locked, landing, seat, s.version===2?mode:""].join("|");
+  let bounds;
+  if (previousMap !== key) {
+    bounds = renderMap(map, s, crew, marked, landing, seat, mode);
+    const ship = map.querySelector(".rocket");
+    if (ship) {
+      const finish = () => {
+        if (!ship.isConnected) return;
+        ship.remove();
+        landing = "";
+      };
+      ship.addEventListener("animationend", finish, { once: true });
+      // Reduced motion disables CSS animations, so no end event fires.
+      setTimeout(finish, 2100);
+    }
+    previousMap = key;
+  }
+  showProduction();
+  document.body.dataset.phase = s.phase;
+  if (s.phase === "finished") results();
+  crop(false, bounds);
+  schedule();
+  if (s.phase === "finished") return;
+  if (wasMap && !active.isConnected) map.focus({ preventScroll: true });
+  else if (focusedSeat !== undefined) {
+    strip
+      .querySelector('[data-seat="' + focusedSeat + '"] button:enabled')
+      ?.focus({ preventScroll: true });
+    strip.scrollLeft = scroll;
+  } else if (focus && !active.isConnected)
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.getAttribute("aria-label") === focus)
+      ?.focus({ preventScroll: true });
+}
+document.addEventListener("keydown", (e) => {
+  if (
+    !$("#reference").open &&
+    e.key === "Escape" &&
+    s &&
+    !locked &&
+    s.phase !== "finished"
+  )
+    choose();
+});
+const testTable =
+  ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) &&
+  location.search === "?test-table";
+// Bound the startup wait, but keep late sprites for future offline redraws.
+let deadline;
+await Promise.race([
+  retainSprites(),
+  new Promise((resolve) => {
+    deadline = setTimeout(resolve, 1500);
+  }),
+]);
+clearTimeout(deadline);
+homeScreen(testTable);

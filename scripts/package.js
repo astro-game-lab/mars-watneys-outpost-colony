@@ -1,0 +1,31 @@
+import { mkdir, copyFile, rm } from "node:fs/promises";
+import { dirname } from "node:path";
+const files = [
+  "index.html",
+  "style.css",
+  "ATTRIBUTIONS.md",
+  "assets/chryse.webp",
+  "assets/habitat.svg",
+  "assets/ship.svg",
+  "assets/pad.svg",
+  "assets/base.webp",
+  "assets/trading-cargo-packages.webp",
+  "assets/pirate-a-helmet.svg",
+  "assets/power.svg",
+  "assets/materials.svg",
+  "assets/oxygen.svg",
+  "assets/food.svg",
+  "assets/water.svg",
+  ...["armour","cache","convoy","data","hub","outpost","research","rover","travel",
+      "project-0","project-1","project-2","project-3","project-4","project-5","project-6"]
+    .map(name => "assets/" + name + ".svg"),
+  ..."channel atlas spatial board art bot preview selection camera local map schedule solo solo-home view online rules/actions rules/engine rules/exchange rules/world rules/frontier rules/research rules/territory rules/projects candidates profiles setup inventory"
+    .split(" ")
+    .map((x) => "src/" + x + ".js"),
+];
+await rm("public", { recursive: true, force: true });
+for (const file of files) {
+  const dest = "public/" + file;
+  await mkdir(dirname(dest), { recursive: true });
+  await copyFile(file, dest);
+}

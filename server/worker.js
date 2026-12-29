@@ -1,0 +1,678 @@
+import { DurableObject } from "cloudflare:workers";
+import { assignSeats, create, step, project } from "../src/rules/engine.js";
+import { uniform } from "../src/rules/world.js";
+import { levels, chooseBot, botNames } from "../src/bot.js";
+import { advance, emptyTurn, decision, botDelay } from "../src/schedule.js";
+
+import {restrictedFrontier} from "../src/channel.js";
+import {resolveProfile} from "../src/profiles.js";
+import {spatial} from "../src/spatial.js";
+import {installSpatial} from "../src/rules/frontier.js";
+installSpatial(spatial);
+const minute = 60000,
+  day = 1440 * minute;
+const fail = (status, error) => ({ status, error });
+const invalid = fail(400, "Invalid request"),
+  missing = fail(404, "Unavailable"),
+  busy = fail(409, "Room changed. Refresh and try again.");
+const response = (data, cookie) =>
+  Response.json(data, {
+    status: data.status || 200,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      ...(cookie ? { "Set-Cookie": cookie } : {}),
+    },
+  });
+const uuid = () => crypto.randomUUID();
+async function digest(value) {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/v1/")) return response(missing);
+    const op = url.pathname.slice(8);
+    const local =
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1"].includes(url.hostname);
+    if (
+      req.method !== "POST" ||
+      (!local && url.protocol !== "https:") ||
+      req.headers.get("Origin") !== url.origin ||
+      req.headers.get("Content-Type") !== "application/json" ||
+      req.headers.get("X-Colony") !== "1"
+    )
+      return response(fail(403, "Same origin required"));
+    const size = Number(req.headers.get("Content-Length"));
+    if (!size || size > 4096 || req.headers.has("Content-Encoding"))
+      return response(fail(413, "Request size"));
+    let input;
+    try {
+      input = await req.json();
+      if (!input || input.constructor !== Object) return response(invalid);
+    } catch {
+      return response(invalid);
+    }
+    try {
+      const key = local ? "colony" : "__Host-colony";
+      const old = req.headers
+        .get("Cookie")
+        ?.split(/; */)
+        .find((c) => c.startsWith(key + "="))
+        ?.slice(key.length + 1);
+      const fresh = uuid() + uuid();
+      const directory = (env.Directory || ctx.exports.Directory).getByName(
+        "v1",
+      );
+      const nonce = req.headers.get("X-Colony-Page");
+      if (!/^[a-f0-9-]{36}$/.test(nonce || "")) return response(invalid);
+      const proof = req.headers.get("X-Colony-Seat");
+      if (proof && !/^[a-f0-9-]{36}$/.test(proof)) return response(invalid);
+      const result = await directory.handle(
+        op,
+        input,
+        old ? await digest(old) : "",
+        await digest(fresh),
+        await digest(req.headers.get("CF-Connecting-IP") || "local"),
+        await digest(nonce),
+        proof ? await digest(proof) : null,
+        local || restrictedFrontier(url.origin),
+      );
+      if (result.retired) {
+        await directory.purge(result.retired);
+        return response({ left: true });
+      }
+      if (result.match) {
+        const { match, actor } = result;
+        const game = (env.Match || ctx.exports.Match).getByName(match.id);
+        const out = await game.play(match, actor, input, op);
+        if (out.closed) await directory.close(match.id, out.closed);
+        return response(out);
+      }
+      const { issued, renew, ...data } = result;
+      return response(
+        data,
+        issued || renew
+          ? key +
+              "=" +
+              (issued ? fresh : old) +
+              "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict" +
+              (local ? "" : "; Secure")
+          : null,
+      );
+    } catch {
+      return response(fail(503, "Service unavailable"));
+    }
+  },
+};
+const nouns =
+  "Viking Comet Rover Moon Atlas Ion Solar Dust Orbit Star Rocket Meteor Echo Lander Crater Pilot Aurora Terra Ridge Stone Falcon Light Dawn Ice Cloud".split(
+    " ",
+  );
+const summary = (r) => ({
+  id: r.id,
+  host: r.members[0].name,
+  config: r.config,
+  bots: r.bots,
+  private: r.private,
+  players: r.members.map((m) => ({ name: m.name, ready: m.ready })),
+  live: !!r.started,
+  closed: r.closed,
+});
+// Only waiting rooms use presence leases. Active games end by action.
+const lease = 120000;
+export class Directory extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS retiring(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS guests(id TEXT PRIMARY KEY,token TEXT UNIQUE,name TEXT UNIQUE,expires INTEGER); CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,data TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,expires INTEGER)",
+    );
+
+    ctx.blockConcurrencyWhile(async () => {
+      this.nextAlarm = await ctx.storage.getAlarm();
+    });
+  }
+  #schedule(at) {
+    if (!this.nextAlarm || at < this.nextAlarm) {
+      this.nextAlarm = at;
+      this.ctx.storage.setAlarm(at);
+    }
+  }
+  #expire(r, now) {
+    let changed = false;
+    for (const m of r.members) {
+      if (!r.started && !m.left && (!m.page || now >= m.seen + lease)) {
+        m.left = true;
+        delete m.page;
+        changed = true;
+      }
+    }
+    if (
+      ((!r.started || r.closed) && now >= r.expires) ||
+      (r.started ? r.members.every((m) => m.left) : r.members[0].left)
+    ) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM rooms WHERE id=?", r.id);
+        if (r.started)
+          this.sql.exec("INSERT OR IGNORE INTO retiring VALUES(?)", r.id);
+      });
+      if (r.started) this.#schedule(now + 5000);
+      return false;
+    }
+    if (!r.started) r.members = r.members.filter((m) => !m.left);
+    if (changed) this.save(r, r.expires);
+    return true;
+  }
+  // Deletion is retried independently of the departing browser. Only an
+  // unguessable room id survives until Match acknowledges deletion.
+  async purge(id) {
+    if (
+      !this.sql.exec("SELECT id FROM retiring WHERE id=?", id).toArray().length
+    )
+      return;
+    const game = (this.env.Match || this.ctx.exports.Match).getByName(id);
+    await game.disposeGame();
+    this.sql.exec("DELETE FROM retiring WHERE id=?", id);
+  }
+  current(id, actor, page) {
+    const row = this.sql
+      .exec("SELECT data FROM rooms WHERE id=?", id)
+      .toArray()[0];
+    return !!row && JSON.parse(row.data).members[actor]?.page === page;
+  }
+  cleanup(now) {
+    for (const t of ["limits", "guests"])
+      this.sql.exec("DELETE FROM " + t + " WHERE expires<=?", now);
+  }
+  async alarm() {
+    this.nextAlarm = null;
+    const now = Date.now();
+    this.cleanup(now);
+    for (const { data, expires } of this.sql
+      .exec("SELECT data,expires FROM rooms WHERE expires>0")
+      .toArray()) {
+      const r = { ...JSON.parse(data), expires };
+      if (this.#expire(r, now) && r.started && !r.closed) this.save(r, 0);
+    }
+    if (this.sql.exec("SELECT count(*) n FROM rooms WHERE expires>0").one().n)
+      this.#schedule(now + 30000);
+    else if (this.sql.exec("SELECT count(*) n FROM guests").one().n)
+      this.#schedule(now + day);
+    const pending = this.sql.exec("SELECT id FROM retiring LIMIT 16").toArray();
+    if (pending.length) this.#schedule(now + 10000);
+    await Promise.all(pending.map(({ id }) => this.purge(id)));
+  }
+  close(id, reason) {
+    const row = this.sql
+      .exec("SELECT data FROM rooms WHERE id=?", id)
+      .toArray()[0];
+    if (row) {
+      const r = JSON.parse(row.data);
+      if (!r.closed) {
+        r.closed = reason;
+        this.save(r, Date.now() + 30 * minute);
+      }
+    }
+  }
+  save(room, expires) {
+    this.#schedule(Date.now() + 30000);
+    this.sql.exec(
+      "INSERT OR REPLACE INTO rooms VALUES(?,?,?)",
+      room.id,
+      JSON.stringify(room),
+      room.started && !room.closed ? 0 : expires,
+    );
+  }
+  handle(op, b, token, fresh, ip, page, proof, allowFrontier=false) {
+    const now = Date.now(),
+      q = (sql, ...args) => this.sql.exec(sql, ...args).toArray();
+    // Reserve before use. A restart can forfeit unused credits, never refill
+    // the current window. Do not batch infrequent create/invite/new quotas.
+    const credits=this.credits??=new Map();
+    const limit = (key, max) => {
+      const cached=credits.get(key);
+      if(cached&&cached.until>now&&cached.left>0){
+        cached.left--;return false;
+      }
+      const prior=q("SELECT n,expires FROM limits WHERE k=?",key)[0];
+      const live=prior&&prior.expires>now;
+      const used=live?prior.n:0,until=live?prior.expires:now+minute;
+      if(used>=max)return true;
+      const amount=Math.min(max-used,op==="poll"&&max>=150?8:1);
+      q("INSERT INTO limits VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET n=excluded.n,expires=excluded.expires",
+        key,used+amount,until);
+      if(amount>1){
+        if(credits.size>=4096)credits.delete(credits.keys().next().value);
+        credits.set(key,{left:amount-1,until});
+      }
+      return false;
+    };
+    const slow = fail(429, "Slow down and retry shortly");
+    if (limit("ip" + ip, 600)) return slow;
+    let me = q(
+        "SELECT expires,id,name FROM guests WHERE token=? AND expires>?",
+        token,
+        now,
+      )[0],
+      issued = false,
+      renew = false;
+    const direct = ["poll", "command"].includes(op);
+    if (direct && typeof b.id !== "string") return invalid;
+    const rooms = (
+      direct
+        ? q("SELECT data,expires FROM rooms WHERE id=?", b.id)
+        : q("SELECT data,expires FROM rooms")
+    )
+      .map((x) => ({ ...JSON.parse(x.data), expires: x.expires }))
+      .filter((r) => this.#expire(r, now));
+
+    // A hidden document can outlive its guest cookie. The independently
+    // generated in-memory proof is bound at authenticated join. It grants
+    // access only to this live seat, never guest or directory privileges.
+    if (proof && ["poll", "command", "depart", "leave"].includes(op)) {
+      for (const room of rooms) {
+        if (op !== "depart" && room.id !== b.id) continue;
+        if (!room.started || room.closed) continue;
+        const m = room.members.find(
+          (m) => !m.left && m.page === page && m.proof === proof,
+        );
+        if (
+          m &&
+          m.id !== me?.id &&
+          !q("SELECT id FROM guests WHERE id=? AND expires>?", m.id, now).length
+        ) {
+          me = { id: m.id, name: m.name };
+          break;
+        }
+      }
+    }
+    if (!me) {
+      if (op !== "home") return fail(401, "Session expired");
+      if (limit("new" + ip, 12)) return slow;
+      this.cleanup(now);
+      for (let i = 0; i < 32 && !me; i++) {
+        const name =
+          nouns[uniform(nouns.length)] + String(uniform(1000)).padStart(3, "0");
+        me = q(
+          "INSERT OR IGNORE INTO guests VALUES(?,?,?,?) RETURNING id,name",
+          uuid(),
+          fresh,
+          name,
+          now + 30 * day,
+        )[0];
+      }
+      if (!me) return slow;
+      issued = true;
+      this.#schedule(now + day);
+    }
+    if (op === "home" && me.expires < now + 2 * day) {
+      q("UPDATE guests SET expires=? WHERE id=?", now + 30 * day, me.id);
+      renew = true;
+    }
+    delete me.expires;
+    if (limit(me.id, 150)) return slow;
+    me.page = page;
+    me.proof = proof;
+    me.seen = now;
+    const key = "left:" + me.id + ":" + page;
+    if (
+      op !== "depart" &&
+      q("SELECT k FROM limits WHERE k=? AND expires>?", key, now).length
+    )
+      return missing;
+    const owns = (m) => m.id === me.id && m.page === page && !m.left;
+    const joined = (r) => r.members.some(owns);
+    const mine = rooms.find(joined);
+    const occupied = rooms.some(
+      (r) => !r.closed && r.members.some((m) => !m.left && m.id === me.id),
+    );
+    if (
+      op === "depart" ||
+      (op === "leave" && mine?.started && mine.id === b.id)
+    ) {
+      q("INSERT OR REPLACE INTO limits VALUES(?,1,?)", key, now + lease);
+      if (!mine) return { left: true };
+      const member = mine.members.find(owns);
+      member.left = true;
+      delete member.page;
+      delete member.proof;
+      if (!this.#expire(mine, now))
+        return mine.started ? { retired: mine.id } : { left: true };
+      this.save(mine, mine.expires);
+      return { left: true };
+    }
+    if (mine && !mine.started && ["home", "poll", "command"].includes(op)) {
+      const member = mine.members.find(owns);
+      if (now - member.seen >= 10000) {
+        member.seen = now;
+        this.save(mine, mine.expires);
+      }
+    }
+    const invited = (r) =>
+      r.invites.some((i) => i.id === me.id && i.until > now);
+    const space = (r) => r.config.seats - r.bots.length - r.members.length;
+    const home = () => ({
+      issued,
+      renew,
+      name: me.name,
+      room: mine && summary(mine),
+      invites: rooms
+        .filter((r) => !r.started && invited(r) && space(r) > 0)
+        .map(summary),
+      public: rooms
+        .filter((r) => !r.private && !r.started && space(r) > 0)
+        .map(summary),
+    });
+    if (op === "home") return home();
+    if (op === "create") {
+      if (occupied) return busy;
+      const { seats, bots, mode, fair } = b;
+      let config={seats,mode,fair};
+      try {
+        const p=resolveProfile(b);
+        if(p.gameType==="frontier"){
+          if(!allowFrontier||b.mapRevision!==2025)return invalid;
+          config={...config,gameType:p.gameType,scenarioId:p.scenarioId,
+            mapRevision:2025,rulesetVersion:p.rulesetVersion,profileId:p.profileId};
+        }else if(b.mapRevision!==undefined)return invalid;
+      }catch{return invalid;}
+      if (
+        ![3, 4, 5, 6].includes(seats) ||
+        Object.keys(b).some(
+          (k) => !["seats", "bots", "fair", "mode", "private","gameType","scenarioId","mapRevision","profileId","rulesetVersion"].includes(k),
+        ) ||
+        !Array.isArray(bots) ||
+        bots.length > seats - 1 ||
+        !bots.every((x) => levels.includes(x)) ||
+        !["variable", "fixed"].includes(mode) ||
+        typeof fair !== "boolean" ||
+        typeof b.private !== "boolean"
+      )
+        return invalid;
+      if (limit("create" + me.id, 6) || rooms.length >= 128) return slow;
+      const room = {
+        id: uuid(),
+        config,
+        bots,
+        private: b.private,
+        members: [{ ...me, ready: true }],
+        invites: [],
+      };
+      this.save(room, now + 30 * minute);
+      return { room: summary(room) };
+    }
+    const r = rooms.find((x) => x.id === b.id);
+    if (!r || (!joined(r) && !invited(r) && (r.private || r.started)))
+      return missing;
+    const actor = r.members.findIndex(owns);
+    if (r.started) {
+      if (actor < 0 || !["poll", "command"].includes(op)) return missing;
+      return { match: r, actor };
+    }
+    r.invites = r.invites.filter((i) => i.until > now);
+    if (op === "join" || op === "accept") {
+      if (occupied || space(r) <= 0) return busy;
+      if ((op === "accept" && !invited(r)) || (r.private && op !== "accept"))
+        return missing;
+      r.members.push({ ...me, ready: false });
+      r.invites = r.invites.filter((i) => i.id !== me.id);
+      if (!space(r)) r.invites = [];
+    } else if (op === "reject" && invited(r))
+      r.invites = r.invites.filter((i) => i.id !== me.id);
+    else if (op === "leave" && actor >= 0) {
+      if (actor === 0) {
+        q("DELETE FROM rooms WHERE id=?", r.id);
+        return { left: true };
+      }
+      r.members.splice(actor, 1);
+    } else if (op === "ready" && actor > 0 && typeof b.ready === "boolean")
+      r.members[actor].ready = b.ready;
+    else if (op === "invite" && actor === 0) {
+      if (
+        typeof b.name !== "string" ||
+        !space(r) ||
+        r.invites.length >= 8 ||
+        limit("invite" + me.id, 12)
+      )
+        return busy;
+      const target = q(
+        "SELECT id FROM guests WHERE name=? COLLATE NOCASE AND expires>?",
+        b.name,
+        now,
+      )[0];
+      if (
+        !target ||
+        rooms.some(
+          (x) =>
+            !x.closed && x.members.some((m) => !m.left && m.id === target.id),
+        ) ||
+        r.invites.some((i) => i.id === target.id)
+      )
+        return missing;
+      r.invites.push({ id: target.id, until: now + 5 * minute });
+    } else if (op === "start" && actor === 0) {
+      if (space(r) || !r.members.every((m) => m.ready)) return busy;
+      r.started = now;
+      r.invites = [];
+      r.expires = 0;
+    } else return missing;
+    this.save(r, r.expires);
+    return { ok: true };
+  }
+}
+
+const canonical = (x) =>
+  JSON.stringify(x, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]]),
+        )
+      : v,
+  );
+export class Match extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS snapshot(id INTEGER PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,request TEXT,entry TEXT)",
+    );
+  }
+
+  async disposeGame() {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      this.retired = true;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+    });
+  }
+  async alarm() {
+    // Earlier versions scheduled a hard deadline even for active snapshots.
+    const row = this.sql.exec("SELECT data FROM snapshot").toArray()[0];
+    if (row && JSON.parse(row.data).closed) await this.disposeGame();
+  }
+  async play(room, actor, b, op) {
+    if (this.retired) return missing;
+    if (this.sql.exec("SELECT id FROM snapshot").toArray().length)
+      return this.#apply(room, actor, b, op);
+    // A delayed first poll must not recreate a deleted match after eviction.
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const directory = (
+        this.env.Directory || this.ctx.exports.Directory
+      ).getByName("v1");
+      if (!(await directory.current(room.id, actor, room.members[actor].page)))
+        return missing;
+      return this.#apply(room, actor, b, op);
+    });
+  }
+  #apply(room, actor, b, op) {
+    const now = Date.now(),
+      humans = room.members.length;
+    const row = this.sql.exec("SELECT data FROM snapshot").toArray()[0];
+    if (!row && room.closed) return missing;
+    const record = row
+      ? JSON.parse(row.data)
+      : {
+          schema: room.config.gameType==="frontier"?2:1,
+          state: create(assignSeats(room.config)),
+          memory: emptyTurn(),
+          seen: room.members.map(() => room.started),
+          next: 0,
+        };
+    if (record.schema !== (room.config.gameType==="frontier"?2:1)||record.state.version!==record.schema) return fail(503, "Update required");
+    const { state: s } = record;
+    // A delayed request carrying an older directory snapshot cannot undo
+    // a replacement already observed by this match.
+    const replaced = (record.replaced ??= []);
+    if (replaced.includes(actor)) return missing;
+    for (const [i, m] of room.members.entries())
+      if (m.left && !replaced.includes(i)) replaced.push(i);
+    // While resident, all six seats share exact heartbeat times. Persist
+    // together on commands, departure or at most ten seconds apart on polls.
+    const changed=!row||record.replaced.length!==this.lastReplaced;
+    this.lastReplaced=record.replaced.length;
+    if(this.seen)record.seen=record.seen.map((at,i)=>Math.max(at,this.seen[i]));
+    record.seen[actor] = now;
+    this.seen=record.seen;
+    const away = record.seen.flatMap((at, i) =>
+      !replaced.includes(i) && now - at > 45000 ? [i] : [],
+    );
+    const save = () => {
+      this.sql.exec(
+        "INSERT OR REPLACE INTO snapshot VALUES(1,?)",
+        JSON.stringify(record),
+      );
+      this.lastSaved=now;
+    };
+    const commit = (command, request = "") => {
+      const next = step(record.state, command);
+      const entry = next.log.pop();
+      record.state = next;
+      record.memory = advance(record.memory, command.action);
+      record.next = now + botDelay(next.phase);
+      if (command.action.type === "offer") {
+        record.deadline = now + 90000;
+        record.offerRevision = next.revision;
+      }
+      if (next.phase !== "trade") record.deadline = 0;
+      if (next.phase === "finished") record.closed = "finished";
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          "INSERT INTO events VALUES(?,?,?)",
+          command.id,
+          request,
+          JSON.stringify(entry),
+        );
+        save();
+      });
+    };
+    const difficulty = (i) => room.bots[i - humans] ?? room.bots[0] ?? "Medium";
+    const snapshot = (extra = {}) => ({
+      seat: actor,
+      revision: record.state.revision,
+      view:
+        op === "poll" && b.revision === record.state.revision
+          ? undefined
+          : project(record.state, actor),
+      names: room.members
+        .map((m, i) =>
+          replaced.includes(i) ? botNames[difficulty(i)][i] : m.name,
+        )
+        .concat(room.bots.map((level, i) => botNames[level][humans + i])),
+      departedNames: replaced.map((i) => room.members[i].name),
+      away,
+      replaced,
+      bots: replaced.concat(room.bots.map((_, i) => i + humans)),
+      remaining: Math.max(0, (record.deadline || 0) - now),
+      expired: record.expired,
+      offerRevision: record.state.offer ? record.offerRevision : undefined,
+      closed: record.closed,
+      ...extra,
+    });
+    // A pending payment under the old counter rules cannot be converted
+    // into a new request. Close that negotiation without transferring cards.
+    const obsolete =
+      s.offer &&
+      Object.values(s.offer.responses).some(
+        (reply) => reply.type === "counter" && !reply.request,
+      );
+    if (
+      !record.closed &&
+      (obsolete || (record.deadline && record.deadline <= now))
+    ) {
+      commit({
+        version: record.state.version,
+        actor: s.active,
+        revision: s.revision,
+        id: "timeout-" + s.revision,
+        action: { type: "cancel" },
+      });
+      record.expired = record.state.revision;
+    }
+    if (record.closed && !room.closed)
+      this.ctx.storage.setAlarm(now + 31 * minute);
+    if(changed||!this.lastSaved||now-this.lastSaved>=10000)save();
+    if (op === "command") {
+      const c = b.command;
+      if (
+        !c ||
+        c.version !== record.state.version ||
+        !Number.isSafeInteger(c.revision) ||
+        c.actor !== actor ||
+        typeof c.id !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(c.id) ||
+        Object.keys(c).length !== 5 ||
+        !c.action ||
+        c.action.constructor !== Object
+      )
+        return invalid;
+      const id = actor + ":" + c.id;
+      const previous = this.sql
+        .exec("SELECT request FROM events WHERE id=?", id)
+        .toArray()[0];
+      if (previous)
+        return previous.request === canonical(c)
+          ? snapshot({ duplicate: true })
+          : fail(409, "Command ID reused");
+      if (record.closed || away.length || c.revision !== record.state.revision)
+        return snapshot(fail(409, "Game changed or paused"));
+      try {
+        commit({ ...c, id }, canonical(c));
+      } catch {
+        return fail(422, "Action unavailable");
+      }
+      if (record.closed) this.ctx.storage.setAlarm(now + 31 * minute);
+      return snapshot();
+    }
+    if (!record.closed && !away.length && now >= record.next) {
+      const current = record.state;
+      const id = decision(current);
+      if (id >= humans || replaced.includes(id)) {
+        const action = chooseBot(
+          project(current, id),
+          id,
+          difficulty(id),
+          record.memory,
+        );
+        commit({
+          version: record.state.version,
+          actor: id,
+          revision: current.revision,
+          id: "bot-" + current.revision,
+          action,
+        });
+        if (record.closed) this.ctx.storage.setAlarm(now + 31 * minute);
+      }
+    }
+    return snapshot();
+  }
+}

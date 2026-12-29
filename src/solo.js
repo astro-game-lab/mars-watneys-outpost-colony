@@ -1,0 +1,106 @@
+import { create as initialize, project, step as apply } from "./rules/engine.js";
+import { boardFor } from "./rules/world.js";
+import { quote } from "./rules/exchange.js";
+import { chooseBot, levels, botNames } from "./bot.js";
+import { advance, decision, emptyTurn } from "./schedule.js";
+import { colors } from "./art.js";
+
+const pilots = Object.values(botNames).flat();
+function validate(profile) {
+  if (
+    !profile ||
+    typeof profile.name !== "string" ||
+    !profile.name.trim() ||
+    profile.name.length > 12 ||
+    pilots.some((n) => n.toLowerCase() === profile.name.toLowerCase()) ||
+    !colors.includes(profile.color) ||
+    !levels.includes(profile.level)
+  )
+    throw Error("Invalid pilot");
+}
+const reports = {
+  start: "rolled for first seat",
+  roll: "rolled",
+  end: "ended the turn",
+  discard: "discarded",
+  reserve:"reserved a Project",construct:"completed a Project level",
+  pirate: "moved the Pirate",
+  road: "built a Road",
+  rover: "built a Rover",
+  moveRover: "moved a Rover",
+  recover: "placed a recovered station",
+  station: "placed a Trading Station",
+  hub: "selected a resource",
+  habitat: "placed a Habitat",
+  base: "upgraded to a Base",
+  buy: "bought a card",
+  exchange: "exchanged resources",
+  batch: "exchanged resources",
+  offer: "proposed a trade",
+  counter: "countered",
+  accept: "accepted",
+  reject: "declined",
+  decline: "declined a counter",
+  cancel: "closed the offer",
+  settle: "settled a trade",
+  plenty: "played Year of Plenty",
+  roads: "played Road Building",
+  guardian: "played a Guardian",
+  monopoly: "played Monopoly",
+};
+
+// This trusted adapter never returns another seat's view or a raw bot command.
+export function solo({ profile, config }, draw) {
+  validate(profile);
+  if (colors.indexOf(profile.color) >= boardFor(config.seats).colors.length)
+    throw Error("Invalid pilot colour");
+  const create = draw ? config => initialize(config, draw) : initialize;
+  const step = draw ? (state, command) => apply(state, command, draw) : apply;
+  let state = create(config),
+    memory = emptyTurn();
+  function commit(command) {
+    if (command.actor !== decision(state))
+      throw Error("Waiting for another seat");
+    state = step(state, command);
+    memory = advance(memory, command.action);
+    return project(state, 0);
+  }
+  return {
+    view(seat = 0) {
+      if (seat !== null && seat !== 0) throw Error("Private seat");
+      return project(state, seat);
+    },
+    quote(seat, give, want) {
+      if (seat !== 0) return null;
+      const view = project(state, 0);
+      const units = quote(
+        view.actions,
+        view.players[0].hand,
+        give,
+        want,
+        view.config.seats,
+      );
+      return units && Object.entries(want).every(([k, n]) => state.bank[k] >= n)
+        ? units
+        : null;
+    },
+    submit(command) {
+      if (command.actor !== 0) throw Error("Private seat");
+      return commit(command);
+    },
+    tick() {
+      const actor = decision(state);
+      if (actor === 0 || state.phase === "finished") throw Error("No bot due");
+      const view = project(state, actor);
+      const action = chooseBot(view, actor, profile.level, memory);
+      const next = commit({
+        actor,
+        id: "bot-" + view.revision,
+        revision: view.revision,
+        version: view.version,
+        action,
+      });
+      return { view: next, actor, report: reports[action.type] };
+    },
+  };
+}

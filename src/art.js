@@ -1,0 +1,83 @@
+import { preview } from "./preview.js";
+export const terrains = {
+  P: ["Solar plains", "Power", "#bc722d"],
+  M: ["Mineral deposits", "Materials", "#a14c39"],
+  O: ["Atmospheric processing zones", "Oxygen", "#7091ab"],
+  F: ["Agricultural zones", "Food", "#58704c"],
+  W: ["Ice fields", "Water", "#287982"],
+  B: ["Barren ground", null, "#292929"],
+};
+export const colors = [
+  "#3385ed",
+  "#ff961e",
+  "#ee3947",
+  "#ffffff",
+  "#54db80",
+  "#c197ff",
+];
+export const colorNames = ["Blue", "Orange", "Red", "White", "Green", "Purple"];
+export const cards = {
+  guardian: [
+    "Mars Guardian",
+    "M0 -14 L12 -9 V0 Q12 8 0 14 Q-12 8 -12 0 V-9 Z M-6 -4 H6 L0 4 Z",
+  ],
+  roads: ["Road Building", "M-14 9 L-4 -13 H4 L14 9 L3 13 L0 -10 L-3 13 Z"],
+  plenty: [
+    "Year of Plenty",
+    "M0 14 Q-19 9 -12 -6 Q0 -5 0 10 Q0 -6 12 -6 Q19 9 0 14 M0 -3 Q-8 -9 0 -15 Q8 -9 0 -3",
+  ],
+  monopoly: [
+    "Monopoly",
+    "M-13 -6 L0 -14 L13 -6 V7 L0 14 L-13 7 Z M-13 -6 L0 2 L13 -6 M0 2 V14",
+  ],
+  point: [
+    "Victory Point",
+    "M0 -14 L4 -5 L14 -4 L7 3 L9 13 L0 8 L-9 13 L-7 3 L-14 -4 L-4 -5 Z",
+  ],
+};
+export const label = (k) =>
+  terrains[k]?.[1] || cards[k]?.[0] || "Barren ground";
+export const resourceFile = (k) => "assets/" + label(k).toLowerCase() + ".svg";
+// A redraw replaces the SVG and card nodes. WebKit may evict their HTTP
+// cache entries offline. Keep a single object URL per sprite until unload.
+const sprites = new Map();
+export const sprite = (file) => sprites.get(file) ?? file;
+export async function retainSprites() {
+  const files = [
+    ...(preview?["assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
+    ...Object.keys(terrains)
+      .filter((k) => terrains[k][1])
+      .map(resourceFile),
+    "assets/pirate-a-helmet.svg",
+    "assets/habitat.svg",
+    "assets/pad.svg",
+    "assets/ship.svg",
+    "assets/base.webp",
+    "assets/trading-cargo-packages.webp",
+  ];
+  await Promise.allSettled(
+    files.map(async (file) => {
+      const response = await fetch(file);
+      if (
+        response.ok &&
+        response.headers.get("content-type")?.startsWith("image/")
+      )
+        sprites.set(file, URL.createObjectURL(await response.blob()));
+    }),
+  );
+}
+export const image = (k) => `<svg aria-hidden="true" viewBox="-16 -16 32 32">
+  <path d="${cards[k][1]}" fill="#ffc77e" stroke="#16232b" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+
+// One instance per card. Keep the leading edges visible even in large bundles.
+export function stack(k, n, held = n) {
+  const step = n <= 5 ? 5 : 3;
+  const faces = Array.from(
+    { length: n },
+    (_, i) =>
+      `<span class="face${i < n - held ? " missing" : ""}" style="left:${i * step}px;--offset:${n > 1 ? i * Math.min(step, 14 / (n - 1)) : 0}px"><img alt="" draggable="false" src="${sprite(resourceFile(k))}"></span>`,
+  );
+  return n
+    ? `<span class="stack" data-resource="${k}" aria-hidden="true" style="--spread:${(n - 1) * step}px">${faces.join("")}</span>`
+    : "";
+}

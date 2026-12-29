@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 120 120">
+<title>Materials: refined metal ingots</title>
+<defs>
+ <radialGradient id="mat-shadow" cx=".5" cy=".5" r=".5"><stop stop-color="#000" stop-opacity=".5"/><stop offset=".65" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+ <linearGradient id="mat-top" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#e8d7c9"/><stop offset=".4" stop-color="#c8b1a0"/><stop offset="1" stop-color="#918074"/></linearGradient>
+ <linearGradient id="mat-front" x1="0" y1="0" x2=".65" y2="1"><stop stop-color="#bab0a7"/><stop offset=".46" stop-color="#977e70"/><stop offset="1" stop-color="#62544e"/></linearGradient>
+ <linearGradient id="mat-side" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#81746a"/><stop offset="1" stop-color="#443b37"/></linearGradient>
+ <linearGradient id="mat-top-copper" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#efc8a9"/><stop offset=".47" stop-color="#bd937b"/><stop offset="1" stop-color="#887267"/></linearGradient>
+</defs>
+<ellipse cx="61" cy="102" rx="55" ry="13" fill="url(#mat-shadow)"/>
+<!-- front left bar -->
+<path d="M5 73L31 54L62 61L67 87L42 107L8 100Z" fill="#57443c" stroke="#382e2a" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M6 74L31 55L60 62L42 82Z" fill="url(#mat-top)" stroke="#a38e7e" stroke-width="1.5"/>
+<path d="M6 74L42 82L42 106L8 99Z" fill="url(#mat-front)"/>
+<path d="M42 82L60 62L66 86L42 106Z" fill="url(#mat-side)"/>
+<path d="M10 77L40 84M9 95L40 103" fill="none" stroke="#ddd0c2" stroke-width="1.8" opacity=".65"/>
+<!-- front right bar -->
+<path d="M48 80L74 59L103 65L115 88L89 109L49 102Z" fill="#534640" stroke="#382e2a" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M48 80L74 59L103 65L88 88Z" fill="url(#mat-top-copper)" stroke="#a18a78" stroke-width="1.5"/>
+<path d="M48 80L88 88L89 109L49 102Z" fill="url(#mat-front)"/>
+<path d="M88 88L103 65L115 88L89 109Z" fill="url(#mat-side)"/>
+<path d="M53 84L86 91M52 98L86 105" fill="none" stroke="#d6bdad" stroke-width="1.8" opacity=".58"/>
+<!-- upper bar, clearly separated by facets -->
+<path d="M27 41L59 16L96 26L105 50L73 77L31 67Z" fill="#645044" stroke="#473a35" stroke-width="3" stroke-linejoin="round"/>
+<path d="M28 41L59 17L95 26L73 53Z" fill="url(#mat-top-copper)" stroke="#d8bdab" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M28 41L73 53V76L31 67Z" fill="url(#mat-front)"/>
+<path d="M73 53L95 26L105 50L73 76Z" fill="url(#mat-side)"/>
+<path d="M33 45L69 55M35 64L69 72" fill="none" stroke="#d7baa5" stroke-width="2" opacity=".75"/>
+<path d="M50 32L66 22L84 27L69 39Z" fill="#8c7569" opacity=".45"/>
+<path d="M48 33L69 39" stroke="#e2c8b9" stroke-width="1.4" opacity=".75"/>
+</svg>

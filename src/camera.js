@@ -1,0 +1,157 @@
+export function camera(map, select) {
+  // Keep the origin in screen pixels. A resized dock changes the crop,
+  // never the camera. Re-evaluate bounds only on a pan or window resize.
+  const phone = () => innerWidth <= 700;
+  let scale = 1;
+  let origin,
+    viewport,
+    bounds = { x: 605, y: 560 };
+  function pan(dx = 0, dy = 0) {
+    const { width: w, height: h, left, top } = map.getBoundingClientRect();
+    if (!w || !h) return;
+    if (!phone()) scale = 1;
+    const size = [innerWidth, innerHeight, scale].join("/");
+    const cx = left + w / 2,
+      cy = top + h / 2;
+    if (!origin) origin = { x: cx, y: cy };
+    if (viewport !== size || dx || dy) {
+      const clamp = (v, center, limit) =>
+        center + Math.max(-limit, Math.min(limit, v - center));
+      if (dx || viewport !== size)
+        origin.x = clamp(
+          origin.x - dx,
+          cx,
+          Math.max(scale === 1 ? 0 : w * 0.1, bounds.x * scale - w / 2),
+        );
+      if (dy || viewport !== size)
+        origin.y = clamp(
+          origin.y - dy,
+          cy,
+          Math.max(scale === 1 ? 0 : h * 0.1, bounds.y * scale - h / 2),
+        );
+    }
+    viewport = size;
+    const box = [left - origin.x, top - origin.y, w, h]
+      .map((v) => v / scale)
+      .join(" ");
+    if (map.getAttribute("viewBox") !== box) map.setAttribute("viewBox", box);
+    const style = map.parentElement.style,
+      offset = -top + "px";
+    if (style.getPropertyValue("--crop-top") !== offset)
+      style.setProperty("--crop-top", offset);
+  }
+  // The view crops after dock changes. Observing that same flex region
+  // queued another layout pass for every live render, even on the next frame.
+  const resize = () => pan();
+  window.addEventListener("resize", resize);
+  window.visualViewport?.addEventListener("resize", resize);
+  pan();
+  // Only contacts starting on the map participate. A second contact
+  // cancels the tap even if neither finger moves.
+  const touches = new Map();
+  let drag, pinch;
+  function distance() {
+    const [a, b] = touches.values();
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  }
+  // Touch focus may arrive after pointerup in WebKit. Only keyboard
+  // navigation should scroll a focused marker into view.
+  let tappedChit;
+  document.addEventListener("keydown", () => { tappedChit = null; }, true);
+  map.onpointerdown = (e) => {
+    tappedChit = e.target.closest("[data-chit]");
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, e);
+      map.setPointerCapture(e.pointerId);
+      if (touches.size > 1) {
+        drag = null;
+        pinch = phone() && touches.size === 2 ? distance() : null;
+        return;
+      }
+    }
+    if (!e.isPrimary || e.button !== 0) return;
+    drag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      rate: e.target.closest(".rate"),
+      el: e.target.closest("[data-chit],[data-id]"),
+    };
+    if (e.pointerType !== "touch") map.setPointerCapture(e.pointerId);
+  };
+  map.onpointermove = (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, e);
+    if (pinch && touches.size === 2 && phone()) {
+      const delta = distance() - pinch;
+      if (Math.abs(delta) < 18) return;
+      pinch = null;
+      const next = delta < 0 ? 0.4 : 1;
+      if (next === scale) return;
+      const [a, b] = touches.values();
+      const x = (a.clientX + b.clientX) / 2,
+        y = (a.clientY + b.clientY) / 2;
+      origin.x = x + ((origin.x - x) * next) / scale;
+      origin.y = y + ((origin.y - y) * next) / scale;
+      scale = next;
+      pan();
+      return;
+    }
+    if (drag?.id !== e.pointerId) return;
+    const dx = drag.x - e.clientX,
+      dy = drag.y - e.clientY;
+    if (!drag.moved && Math.hypot(dx, dy) < 7) return;
+    drag.moved = true;
+    pan(dx, dy);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  };
+  map.onpointerup = (e) => {
+    if (touches.delete(e.pointerId)) pinch = null;
+    if (drag?.id !== e.pointerId) return;
+    map.onpointermove(e);
+    if (!drag.moved && !drag.rate) select(drag.el);
+    drag = null;
+  };
+  map.onpointercancel = map.onlostpointercapture = (e) => {
+    if (touches.delete(e.pointerId)) pinch = null;
+    if (drag?.id === e.pointerId) drag = null;
+  };
+  map.addEventListener("focusin", (e) => {
+    if (drag || touches.size || e.target === map || e.target === tappedChit) return;
+    const a = e.target.getBoundingClientRect(),
+      b = map.getBoundingClientRect();
+    if (
+      a.left < b.left ||
+      a.right > b.right ||
+      a.top < b.top ||
+      a.bottom > b.bottom - 60
+    )
+      pan(
+        a.left + a.width / 2 - b.left - b.width / 2,
+        a.top + a.height / 2 - b.top - b.height / 2,
+      );
+  });
+  map.onkeydown = (e) => {
+    const delta = {
+      ArrowUp: [0, -80],
+      ArrowDown: [0, 80],
+      ArrowLeft: [-80, 0],
+      ArrowRight: [80, 0],
+    }[e.key];
+    if (delta) pan(...delta);
+    else if (["Enter", " "].includes(e.key))
+      select(e.target.closest("[data-chit],[data-id]"));
+    else return;
+    e.preventDefault();
+  };
+
+  return (reset = true, nextBounds) => {
+    if (nextBounds) bounds = nextBounds;
+    if (!reset) return pan();
+    scale = 1;
+    touches.clear();
+    drag = pinch = null;
+    origin = viewport = null;
+    pan();
+  };
+}

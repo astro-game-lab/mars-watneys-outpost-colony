@@ -1,0 +1,22 @@
+{
+  "name": "mars-watneys-outpost-colony",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npm run package && python3 -m http.server 8080 --bind 127.0.0.1 --directory public",
+    "test": "node --test test/*.test.js",
+    "demo": "node test/demo.js",
+    "simulate": "node test/benchmark.js",
+    "package": "node scripts/package.js",
+    "live": "npm run package && node scripts/runtime.js",
+    "integration": "npm run package && node test/live.js",
+    "build": "node scripts/package.js",
+    "smoke": "npm run build && node test/smoke.js",
+    "multiplayer": "npm run build && node test/live-frontier-browser.js chromium && node test/live-frontier-browser.js webkit"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "playwright": "1.66.1"
+  },
+  "version": "1.2.0"
+}

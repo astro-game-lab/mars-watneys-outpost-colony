@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 120 120">
+<title>Water: shaded liquid droplet</title>
+<defs>
+ <radialGradient id="water-shadow" cx=".5" cy=".5" r=".5"><stop stop-color="#000" stop-opacity=".47"/><stop offset=".7" stop-color="#000" stop-opacity=".19"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+ <radialGradient id="water-body" cx=".33" cy=".25" r=".8"><stop stop-color="#e5eef0"/><stop offset=".27" stop-color="#b1cfd0"/><stop offset=".55" stop-color="#78a2a8"/><stop offset=".82" stop-color="#507f87"/><stop offset="1" stop-color="#355962"/></radialGradient>
+ <linearGradient id="water-rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d6e5e4"/><stop offset=".62" stop-color="#7caaac"/><stop offset="1" stop-color="#3e6771"/></linearGradient>
+ <radialGradient id="water-glint" cx=".2" cy=".2" r=".9"><stop stop-color="#f5f9f8" stop-opacity=".84"/><stop offset="1" stop-color="#d6e8e5" stop-opacity=".04"/></radialGradient>
+</defs>
+<ellipse cx="60" cy="103" rx="43" ry="11" fill="url(#water-shadow)"/>
+<!-- steel-blue water, a clear reflective volumetric droplet -->
+<path d="M60 7C48 27 20 51 20 76C20 96 37 108 60 108C83 108 100 96 100 76C100 51 72 27 60 7Z" fill="url(#water-body)" stroke="url(#water-rim)" stroke-width="3.3"/>
+<path d="M36 81Q26 67 41 49Q48 40 54 35Q49 52 42 65Q38 73 38 82Z" fill="url(#water-glint)"/>
+<path d="M40 57Q32 68 34 78" stroke="#ecf4f2" stroke-width="4" stroke-linecap="round" fill="none" opacity=".83"/>
+<path d="M78 103Q92 96 95 85" stroke="#d1e3e0" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".62"/>
+</svg>

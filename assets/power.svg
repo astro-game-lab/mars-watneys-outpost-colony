@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 120 120">
+<title>Power: rechargeable outpost battery</title>
+<defs>
+ <radialGradient id="power-shadow" cx=".5" cy=".5" r=".5"><stop stop-color="#000" stop-opacity=".48"/><stop offset=".65" stop-color="#000" stop-opacity=".20"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+ <linearGradient id="power-front" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#c6a46a"/><stop offset=".42" stop-color="#967747"/><stop offset="1" stop-color="#604b34"/></linearGradient>
+ <linearGradient id="power-top" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e9dbc1"/><stop offset=".55" stop-color="#c0af8e"/><stop offset="1" stop-color="#88775d"/></linearGradient>
+ <linearGradient id="power-metal" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#e1e5e9"/><stop offset=".5" stop-color="#a6b0bc"/><stop offset="1" stop-color="#5c6672"/></linearGradient>
+ <linearGradient id="power-bolt" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="#fff0c9"/><stop offset=".52" stop-color="#e6c27b"/><stop offset="1" stop-color="#b58d50"/></linearGradient>
+</defs>
+<ellipse cx="61" cy="101" rx="52" ry="12" fill="url(#power-shadow)"/>
+<!-- raised terminals and sealed casing -->
+<path d="M29 26L48 17L91 17L105 28L96 40L18 41Z" fill="#57616b" stroke="#27313a" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M44 11h15v17H44zM72 11h15v17H72z" fill="url(#power-metal)" stroke="#454f59" stroke-width="2" stroke-linejoin="round"/>
+<path d="M19 31L42 22H92L106 34L106 91L87 103H20Z" fill="#303943" stroke="#26303a" stroke-width="3" stroke-linejoin="round"/>
+<path d="M87 41L106 34V91L87 103Z" fill="#49515a"/>
+<path d="M20 34H87V101H20Q14 101 14 94V41Q14 34 20 34Z" fill="url(#power-front)" stroke="#423c33" stroke-width="2"/>
+<path d="M20 34L42 22H92L105 34L87 42Z" fill="url(#power-top)" stroke="#514a40" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M18 43H84M18 94H84" stroke="#e1c79a" stroke-width="2" opacity=".7"/>
+<path d="M20 43H30V93H20M79 43h5v50h-5" fill="#5e6262"/>
+<rect x="31" y="49" width="45" height="37" rx="4" fill="#3b4147" stroke="#736c5b" stroke-width="2.1"/>
+<path d="M56 52L40 68H51L46 83L67 62H56L61 52Z" fill="url(#power-bolt)" stroke="#bb914f" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M99 45V84M94 47V86" stroke="#adb4bb" stroke-width="2" opacity=".45"/>
+</svg>

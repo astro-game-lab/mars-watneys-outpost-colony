@@ -1,1 +1,28 @@
-# mars-watneys-outpost-colony
+# Mars: Watney’s Outpost – Colony
+
+Build a settlement on Mars, connect habitats and trade for the resources you need. Play Base or one of nine Frontier scenarios with 3–6 seats. Try solo play against bots or host a live game on your computer.
+
+## Run locally
+
+Use Node.js 24 with npm. From the repository root run
+
+```sh
+npm ci --ignore-scripts
+npm run live
+```
+
+Open **http://127.0.0.1:8787**. Choose **Play solo** or **Start multiplayer game**. For multiple human seats on one computer, open the same address in separate browser profiles. Tabs sharing a profile share a guest identity. Use Ctrl+C to stop the server.
+
+For solo play without the multiplayer service, install Python 3 and run `npm start`. Open **http://127.0.0.1:8080**. This shortcut builds the client using Node and serves it on loopback. It requires no installed npm dependencies.
+
+## Playing
+
+Select the player count, difficulty and game type. Frontier adds Rovers, exploration, Research Stations, Pirate Outposts and Great Projects. The scenario determines available board layouts. With five or six seats, watch the prompt for your part of the paired turn.
+
+Drag or use the arrow keys to pan. On phones, pinch between normal and overview scale. Tap a special marker for an explanation. Tab moves between controls and Enter or Space selects. The menu includes building costs and the option to leave.
+
+Solo state lives in the current page. In multiplayer a brief connection interruption can recover in the same page. Leaving or refreshing gives up the seat, and a bot can take over while people remain. There is no saved-game or rejoin feature.
+
+## Development and rights
+
+See [development and testing](DEVELOPMENT.md), [credits](ATTRIBUTIONS.md) and [the rights notice](LICENSE). Source access does not grant general redistribution rights.

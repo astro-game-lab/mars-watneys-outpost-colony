@@ -1,0 +1,633 @@
+import {pollDelay} from "./schedule.js";
+import {resolveProfile} from "./profiles.js";
+import { setupControls } from "./selection.js";
+import { colors } from "./art.js";
+import { quote } from "./rules/exchange.js";
+// A document holds its seat capability only while the online flow is open.
+let page = crypto.randomUUID(),
+  proof = crypto.randomUUID();
+let active = false;
+function depart() {
+  if (!active) return;
+  active = false;
+  void api("depart", {}, true).catch(() => {});
+  page = crypto.randomUUID();
+  proof = crypto.randomUUID();
+  fetching = null;
+}
+window.addEventListener("pagehide", () => {
+  depart();
+  document.documentElement.style.visibility = "hidden";
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+async function api(op, data = {}, keepalive = false) {
+  const controller = new AbortController(),
+    timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch("/api/v1/" + op, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Colony": "1",
+        "X-Colony-Page": page,
+        "X-Colony-Seat": proof,
+      },
+      body: JSON.stringify(data),
+      keepalive,
+      signal: controller.signal,
+    });
+    if (response.status >= 500 || response.status === 429) throw Error();
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+function lifecycle(run, invalidate = () => {}) {
+  let timer,
+    stopped = false,
+    delay = 1000,
+    running = false,
+    again = false;
+  function wake() {
+    clearTimeout(timer);
+    if (document.hidden || stopped || navigator.onLine === false) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    run()
+      .then(
+        (ms) => (delay = ms),
+        () => (delay = Math.min(delay * 2, 15000)),
+      )
+      .finally(() => {
+        running = false;
+        if (!stopped && !document.hidden)
+          timer = setTimeout(wake, again ? 0 : delay);
+        again = false;
+      });
+  }
+  const events = ["online", "offline", "pageshow", "visibilitychange"];
+  function restore() {
+    invalidate();
+    wake();
+  }
+  const target = (e) => (e === "visibilitychange" ? document : window);
+  for (const e of events) target(e).addEventListener(e, restore);
+  return {
+    wake,
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      for (const e of events) target(e).removeEventListener(e, restore);
+    },
+  };
+}
+// Display only. A nickname never authorizes an online seat.
+const guestKey = "colony.guestName";
+const validName = (name) =>
+  typeof name === "string" && /^[A-Za-z]{1,9}[0-9]{3}$/.test(name);
+let fetching, knownName;
+try {
+  const cached = localStorage.getItem(guestKey);
+  if (validName(cached)) knownName = cached;
+} catch {
+  // Storage may be unavailable. Keep the session name in memory.
+}
+
+function directory() {
+  return (fetching ??= api("home")
+    .then((x) => {
+      if (validName(x.name) && x.name !== knownName) {
+        knownName = x.name;
+        try {
+          localStorage.setItem(guestKey, knownName);
+        } catch {
+          // Solo can still run in memory.
+        }
+      }
+      return x;
+    })
+    .finally(() => {
+      fetching = null;
+    }));
+}
+
+// A quick tap can beat cookie issuance. Share the pending bootstrap without
+// starting any network activity from solo setup.
+export async function soloName() {
+  if (fetching && navigator.onLine) await fetching.catch(() => {});
+  return knownName || "You";
+}
+
+export function showGuest(bar, name = knownName) {
+  if (!name || bar.querySelector(".guest")?.textContent === name) return;
+  bar.innerHTML =
+    '<svg role="img" aria-label="Guest" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg><span class="guest"></span>';
+  bar.lastElementChild.textContent = name;
+}
+
+export function homeFeed(inbox, open) {
+  const bar = document.querySelector("#crew");
+  let closed = false,
+    last = "",
+    reject = "";
+  function unavailable() {
+    if (closed) return;
+    last = "";
+    inbox.textContent = "Connection unavailable. Solo available.";
+    bar.textContent = "Single player";
+    showGuest(bar);
+  }
+  showGuest(bar);
+  if (!navigator.onLine) unavailable();
+  const loop = lifecycle(
+    async () => {
+      try {
+        if (reject) {
+          const id = reject;
+          reject = "";
+          await api("reject", { id });
+          if (closed) return;
+        }
+        const x = await directory();
+        if (closed) return;
+        if (!x.name) throw Error();
+        showGuest(bar, x.name);
+        const key = JSON.stringify([x.invites]);
+        if (key !== last) {
+          last = key;
+          inbox.replaceChildren();
+          const add = (title, room, op) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = title;
+            b.onclick = () => {
+              if (op === "reject") {
+                reject = room.id;
+                loop.wake();
+              } else open({ op, id: room.id });
+            };
+            inbox.append(b);
+          };
+          for (const room of x.invites) {
+            const line = document.createElement("p");
+            line.textContent =
+              room.host +
+              " invited you · " +
+              room.config.seats +
+              " seats · " +
+              gameName(room.config)+layoutName(room.config.mode);
+            inbox.append(line);
+            add("Accept", room, "accept");
+            add("Reject", room, "reject");
+          }
+        }
+        return x.room ? 3000 : 6000;
+      } catch {
+        unavailable();
+        throw Error();
+      }
+    },
+    () => {
+      if (!navigator.onLine) unavailable();
+    },
+  );
+  loop.wake();
+  return () => {
+    closed = true;
+    loop.stop();
+  };
+}
+const gameName = c => c.gameType==="frontier"?"Frontier · "+resolveProfile(c).label+" · ":"Base · ";
+const layoutName = (mode) =>
+  mode === "fixed" ? "Standard layout" : "Random layout";
+export function layoutField(id = "layout") {
+  return `<div class="field">Board<select aria-label="Board" id="${id}" aria-describedby="layout-help">
+    <option value="fixed">Standard layout</option>
+    <option value="variable">Random layout</option>
+  </select></div>
+  <p id="layout-help">Standard uses preset starting positions. Random lets you choose where to start.</p>`;
+}
+
+export function online(root, back, begin, intent = {}) {
+  active = true;
+  let pending =
+      intent.op === "accept" ? { op: "accept", data: { id: intent.id } } : null,
+    closed = false,
+    last = "";
+  const menu = document.querySelector("#menu");
+  const bar = document.querySelector("#crew");
+  const stop = () => {
+    closed = true;
+    loop.stop();
+  };
+  const creating = intent.op === "create";
+  let selected = "",
+    sending = false;
+  showGuest(bar);
+  root.innerHTML = `<form class="solo multiplayer">
+    <small>Multiplayer</small><h2>${creating ? "Start game" : "Join game"}</h2>
+    <p role="status">Connecting…</p><div class="choices"></div>
+    <button type="button" id="back">Back</button></form>`;
+  const body = root.querySelector(".choices"),
+    title = root.querySelector("h2"),
+    status = root.querySelector("p");
+  const exit = () => {
+    stop();
+    depart();
+    back();
+  };
+  menu.onclick = exit;
+  const backButton = root.querySelector("#back");
+  backButton.onclick = exit;
+  const button = (label, op, id = "", extra = "") =>
+    '<button type="button" data-op="' +
+    op +
+    '" data-id="' +
+    id +
+    '" ' +
+    extra +
+    ">" +
+    label +
+    "</button> ";
+  function settings(r) {
+    return (
+      gameName(r.config)+layoutName(r.config.mode) +
+      (r.config.fair ? " · Fair Space Pirate" : "") +
+      (r.bots.length
+        ? " · " +
+          r.bots.join(", ") +
+          " " +
+          (r.bots.length === 1 ? "bot" : "bots")
+        : "")
+    );
+  }
+  let selectedProfile=()=>({});
+  function createForm() {
+    body.innerHTML = `
+      <div class="field">Who can join<select aria-label="Who can join" id="visibility"><option>Invite only</option><option>Public</option></select></div>
+      <div class="field">Players in total<select aria-label="Players in total" id="total"><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+      <div class="field">Bots<select aria-label="Bots" id="robots"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      <div class="field">Bot difficulty<select aria-label="Bot difficulty" id="skill"><option>Medium</option><option>Easy</option><option>Hard</option></select></div>
+      ${layoutField()}
+      <div class="toggle">Fair Space Pirate<input aria-label="Fair Space Pirate" id="fair" type="checkbox" checked></div>
+      <p id="inviteHint">Invite players next. Confirm when all are ready.</p>
+      ${button("Start game", "create", "", "class=primary")}`;
+    const total = body.querySelector("#total"),
+      bots = body.querySelector("#robots");
+    function sync() {
+      const max = Number(total.value) - 1;
+      if (+bots.value > max) bots.value = String(max);
+      for (const option of bots.options) option.disabled = +option.value > max;
+      body.querySelector("#inviteHint").hidden =
+        +bots.value === +total.value - 1;
+      body.querySelector("#skill").closest(".field").hidden =
+        bots.value === "0";
+    }
+    total.onchange = bots.onchange = sync;
+    selectedProfile=setupControls(body,total,true);
+    sync();
+  }
+  function joinForm(games) {
+    if (!games.some((g) => g.id === selected)) selected = "";
+    body.innerHTML =
+      (games
+        .map(
+          (g) => `
+      <label class="game-row"><input type="radio" name="game" value="${g.id}" ${selected === g.id ? "checked" : ""}>
+      <span><span class="host">${g.host} · ${g.players.length + g.bots.length}/${g.config.seats} players</span>
+      ${settings(g)}</span></label>`,
+        )
+        .join("") || "<p>No games available</p>") +
+      button(
+        "Join game",
+        "join",
+        "",
+        "class=primary " + (selected ? "" : "disabled"),
+      );
+  }
+  body.onchange = (e) => {
+    if (e.target.name !== "game") return;
+    selected = e.target.value;
+    const join = body.querySelector("[data-op=join]");
+    join.disabled = false;
+    if (sending) busy(true);
+  };
+  function paint(x) {
+    const r = x.room;
+    showGuest(bar, x.name);
+    // Unrelated directory updates must not reset form values or invite focus.
+    const signature = JSON.stringify(r || (creating ? "create" : x.public));
+    if (signature === last) return;
+    last = signature;
+    body.classList.toggle("setup-options", !r);
+    if (r) backButton.remove();
+    else if (!backButton.isConnected) body.after(backButton);
+    if (!r) {
+      title.textContent = creating ? "Start game" : "Join game";
+      if (creating) createForm();
+      else joinForm(x.public);
+      return;
+    }
+    selected = "";
+    const host = r.host === x.name;
+    const missing = r.config.seats - r.players.length - r.bots.length;
+    const ready = r.players.find((p) => p.name === x.name).ready;
+    const allReady = !missing && r.players.every((p) => p.ready);
+    title.textContent = missing
+      ? "Waiting for players"
+      : !allReady
+        ? "Waiting for everyone to be ready"
+        : host
+          ? "Everyone is ready"
+          : "Waiting for the host";
+    const draft = body.querySelector("#invite")?.value || "";
+    body.innerHTML =
+      `<p>${r.private ? "Invite only" : "Public"} · ${settings(r)}</p>
+      ${r.players.map((p) => `<p class="roster">${p.name}<span>${p.name === r.host ? "Host" : p.ready ? "Ready" : "Not ready"}</span></p>`).join("")}
+      ${missing ? `<p>${missing} more player${missing === 1 ? "" : "s"} needed</p>` : ""}` +
+      (host
+        ? (missing
+            ? '<label>Nickname<input maxlength="16" id="invite"></label>' +
+              button("Invite", "invite", r.id)
+            : "") +
+          button(
+            "Begin play",
+            "start",
+            r.id,
+            "class=primary " + (allReady ? "" : "disabled"),
+          )
+        : button(
+            ready ? "Not ready" : "Ready",
+            "ready",
+            r.id,
+            "class=primary",
+          )) +
+      button(host ? "Cancel game" : "Leave game", "leave", r.id);
+    if (host && missing) body.querySelector("#invite").value = draft;
+  }
+  // Keep native button availability in sync with the request guard, including
+  // the directory refresh after Ready. Never enable an ineligible action.
+  function busy(value) {
+    sending = value;
+    if (value) {
+      for (const b of body.querySelectorAll("button:enabled")) {
+        b.dataset.pending = "";
+        b.disabled = true;
+      }
+    } else {
+      for (const b of body.querySelectorAll("button[data-pending]")) {
+        delete b.dataset.pending;
+        b.disabled = false;
+      }
+    }
+  }
+  const loop = lifecycle(async () => {
+    if (closed) return;
+    const job = pending;
+    pending = null;
+    try {
+      let notice = "";
+      if (job) {
+        const result = await api(job.op, job.data);
+        if (closed) return;
+        notice = result.error || (job.op === "invite" ? "Invitation sent" : "");
+      }
+      const x = await directory();
+      if (closed) return;
+      if (x.error) {
+        status.textContent = x.error;
+        return 6000;
+      }
+      if (x.room?.live) {
+        // This page still owns a seat. Never repaint pre-start actions while
+        // retrying the first authoritative view after the host starts.
+        backButton.remove();
+        body.replaceChildren();
+        last = "";
+        status.textContent = "Connecting…";
+        const id = x.room.id;
+        const initial = await api("poll", { id });
+        if (closed) return;
+        if (initial.view) {
+          stop();
+          begin(remote(id, initial));
+          return;
+        }
+        status.textContent = initial.error || "Connecting…";
+        return 3000;
+      }
+      paint(x);
+      status.textContent = notice;
+      return x.room ? 3000 : 6000;
+    } catch {
+      if (!closed) status.textContent = "Connection lost. Reconnecting…";
+      throw Error();
+    } finally {
+      busy(!!pending);
+    }
+  });
+  root.querySelector("form").onsubmit = (e) => e.preventDefault();
+  body.onclick = (e) => {
+    const el = e.target.closest("button");
+    if (!el || pending || sending || closed) return;
+    const { op, id } = el.dataset;
+    const value = (k) => body.querySelector("#" + k).value;
+    let data = { id };
+    if (op === "create") {
+
+      const seats = +value("total"),
+        n = +value("robots");
+      if (n > seats - 1) {
+        status.textContent = "Reserve at least one human seat";
+        return;
+      }
+      data = {
+        seats,
+        ...selectedProfile(),
+        bots: Array(n).fill(value("skill")),
+        fair: body.querySelector("#fair").checked,
+        mode: value("layout"),
+        private: value("visibility") === "Invite only",
+      };
+    }
+    if (op === "join") {
+      if (!selected) return;
+      data.id = selected;
+    }
+    if (op === "invite") data.name = value("invite").trim();
+    if (op === "ready") data.ready = el.textContent === "Ready";
+    pending = { op, data };
+    busy(true);
+    status.textContent = "Checking…";
+    loop.wake();
+  };
+  loop.wake();
+}
+function remote(id, initial) {
+  let choices=[];
+  let data = initial,
+    pending = null,
+    closed = false,
+    stale = false,
+    issue = "",
+    notify = () => {},
+    attempt = 0;
+  const seat = data.seat;
+  const crew = data.names.map((name, i) => ({
+    name,
+    bot: data.bots.includes(i),
+    color: colors[data.view.config.assignment?.colors[i] ?? i],
+  }));
+  const departures = [...data.departedNames];
+  let generation = 0;
+  const loop = lifecycle(
+    async () => {
+      const epoch = generation;
+      const sent = pending;
+      try {
+        const x = await api(sent ? "command" : "poll", {
+          id,
+          command: sent || undefined,
+          revision: data.view.revision,
+        });
+        if (closed) return;
+        if (epoch !== generation) return 0;
+        if (sent) pending = null;
+        if (!sent && !x.error && x.revision === data.view.revision)
+          x.view = data.view;
+        if (!x.view) {
+          stale = true;
+          issue = x.error || "Session unavailable";
+          notify();
+          return 6000;
+        }
+        if (x.seat !== seat) throw Error();
+        const changed = x.view.revision !== data.view.revision;
+        const sameOffer =
+          x.offerRevision !== undefined &&
+          x.offerRevision === data.offerRevision;
+        const added = x.replaced.filter((i) => !crew[i].bot);
+        for (const i of added) {
+          departures.push(crew[i].name);
+          crew[i].name = x.names[i];
+          crew[i].bot = true;
+        }
+        const refresh =
+          added.length ||
+          changed ||
+          sent ||
+          stale ||
+          issue ||
+          x.error ||
+          data.closed !== x.closed ||
+          data.remaining !== x.remaining ||
+          data.away.join() !== x.away.join();
+        data = x;
+        // One revision and one receipt per chosen card. Never send another
+        // after an uncertain, rejected, or superseded choice.
+        if(sent&&sent.action.type==="hub"&&choices.length){
+          const resource=choices[0];
+          if(!x.error&&!x.closed&&!x.away.length&&x.view.phase==="hub"&&
+              x.view.choicesDue===choices.length&&x.view.actions.some(a=>a.type==="hub"&&a.resource===resource)){
+            choices.shift();
+            pending={...sent,revision:x.revision,id:crypto.randomUUID(),action:{type:"hub",resource}};
+            loop.wake();
+          }else choices=[];
+        }
+        issue = x.error || "";
+        stale = false;
+        attempt = 0;
+        if (refresh)
+          notify(
+            changed,
+            sameOffer,
+            x.expired === x.view.revision,
+            !x.error && sent?.action.type,
+          );
+        if (x.closed) return 15000;
+        return pollDelay(x.view.config,x.view.phase,x.away.length);
+      } catch {
+        if (closed) return;
+        stale = true;
+        issue = "Disconnected · reconnecting…";
+        notify();
+        if (++attempt >= 3 && pending) {
+          pending = null;
+          choices=[];
+          issue = "Refreshing uncertain command…";
+        }
+        throw Error();
+      }
+    },
+    () => {
+      generation++;
+      stale = true;
+      notify();
+    },
+  );
+  return {
+    remote: true,
+    seat,
+    crew,
+    takeDepartures: () => departures.splice(0),
+    view: () => data.view,
+    get paused() {
+      return !!(pending || stale || data.away.length || data.closed);
+    },
+    get warning() {
+      if (data.closed === "abandoned") return "Game abandoned after inactivity";
+      if (issue) return issue;
+      if (pending) return "Sending…";
+      if (stale) return "Refreshing…";
+      if (data.away.length)
+        return (
+          "Paused · " +
+          data.away.map((i) => data.names[i]).join(", ") +
+          " away" +
+          (data.remaining
+            ? " · offer " + Math.ceil(data.remaining / 1000) + "s"
+            : "")
+        );
+      if (data.remaining)
+        return "Offer expires in " + Math.ceil(data.remaining / 1000) + "s";
+      return "";
+    },
+    watch(fn) {
+      notify = fn;
+      loop.wake();
+    },
+    close() {
+      depart();
+      closed = true;
+      loop.stop();
+    },
+    quote(_, give, want) {
+      if (
+        Object.keys(want).some(
+          (k) => want[k] && !data.view.available.includes(k),
+        )
+      )
+        return null;
+      return quote(
+        data.view.actions,
+        data.view.players[seat].hand,
+        give,
+        want,
+        data.view.config.seats,
+      );
+    },
+    send(command,remaining=[]) {
+      if (this.paused) return;
+      issue = "";
+      choices=[...remaining];
+      pending = { ...command, id: crypto.randomUUID() };
+      notify();
+      loop.wake();
+    },
+  };
+}

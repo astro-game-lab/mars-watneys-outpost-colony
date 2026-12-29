@@ -1,0 +1,352 @@
+import {projects} from "./rules/projects.js";
+import { geometry } from "./rules/frontier.js";
+import { boardFor } from "./rules/world.js";
+import { colors, terrains, resourceFile, sprite } from "./art.js";
+
+
+const mid = ([x, y], [a, b]) => [(x + a) / 2, (y + b) / 2];
+const group = ([x, y], html) =>
+  '<g transform="translate(' + x + " " + y + ')">' + html + "</g>";
+const stamp = (file, size, offsetY = 0) =>
+  `<image data-art="${file}" href="${sprite(file)}" x="${-size / 2}" y="${offsetY - size / 2}" width="${size}" height="${size}"/>`;
+const frontierTerrain = {
+  barren:terrains.B, open:["Open terrain",null,"none"],
+  unknown:["Unknown terrain",null,"white"], hub:["Resource hub",null,"#cd963e"],
+};
+const oldFog=new WeakMap();
+export function renderMap(map, s, crew, selection, landing, seat, mode="") {
+  const fixture=s.version===2?geometry(s):null;
+  const previous=oldFog.get(map);
+  const fog=new Set();
+  let dx=0,dy=0;
+  if(fixture){
+    dx=(fixture.bounds.x[0]+fixture.bounds.x[1])/2;
+    dy=(fixture.bounds.y[0]+fixture.bounds.y[1])/2;
+  }
+  const coords=p=>[(p.x-dx)*45*Math.sqrt(3),(p.y-dy)*45];
+  const { graph, edges } = fixture ? {
+    graph:{tiles:fixture.tiles,vertices:new Map(Object.entries(fixture.vertices)),
+      edges:new Map(Object.entries(fixture.edges))},edges:Object.values(fixture.edges)
+  }:boardFor(s.config.seats);
+  const point = (id) => coords(graph.vertices.get(id));
+  // Reserve room for the rate, pad and ship, including on the far rim.
+  const bounds = { x: 605, y: 560 };
+  function include([x, y], rx, ry) {
+    bounds.x = Math.max(bounds.x, Math.abs(x) + rx + 24);
+    bounds.y = Math.max(bounds.y, Math.abs(y) + ry + 68);
+  }
+  for (const v of graph.vertices.values()) include(coords(v), 30, 30);
+  const targets = new Set(s.actions.flatMap(a=>{
+    if(mode==="relocate") return a.from===selection?[a.edge]:[];
+    if(a.type==="moveRover") return [a.from];
+    if(a.piece && mode.startsWith("piece-") && mode!=="piece-"+a.piece) return [];
+    return [a.edge || a.vertex || a.tile];
+  }));
+  let inspections="";
+  function inspectTarget([x,y],kind,description,r=20){
+    inspections+=`<circle cx="${x}" cy="${y}" r="${r}" tabindex="0" role="button" class="chit" data-chit="${kind}" aria-label="${description}"/>`;
+  }
+  // Keep the centre and full radius of a legal placement free for play.
+  const offset=([x,y],dx,dy)=>[x+dx,y+dy];
+  const target = (id, name) => {
+    const owner = s.buildings[id]?.owner ?? s.roads[id] ?? s.rovers?.[id];
+    if (
+      s.buildings[id]?.owner === null ||
+      (owner !== undefined && owner !== seat && !targets.has(id))
+    )
+      return `role="img" data-id="${id}" aria-label="${name}" class="passive"`;
+    return (
+      'tabindex="0" role="button" data-id="' +
+      id +
+      '" aria-label="' +
+      name +
+      '" class="' +
+      (targets.has(id) ? "legal " : "") +
+      (selection === id ? "selected" : "") +
+      '"'
+    );
+  };
+  const markerRadius = (piece) => (piece.kind === "base" ? 24 : 21);
+  // Stop at the outside edge of the two-unit half-stroke. Do not rely on
+  // the marker or the sprite being opaque to hide the end of the dash.
+  const boundary = ({ ends }) => {
+    const positions = ends.map(point);
+    return (
+      "M" +
+      ends
+        .map((v, i) => {
+          const a = positions[i],
+            b = positions[1 - i],
+            piece = s.buildings[v];
+          if (!piece) return a;
+          const ratio =
+            (markerRadius(piece) + 2) / Math.hypot(b[0] - a[0], b[1] - a[1]);
+          return a.map((value, axis) => value + (b[axis] - value) * ratio);
+        })
+        .join("L")
+    );
+  };
+  const borders = new Map();
+  let fills = "",
+    art = "",
+    hits = "";
+  for(const [piece,[x,row]] of Object.entries(fixture?.frame??{})){
+    if((piece==="travel"?s.travel:s.pirate)!=="frame")continue;
+    const at=coords({x,y:row*3});
+    include(at,30,30);
+    art+=group(at,'<g role="img" aria-label="'+piece+' Pirate on frame" class="frame-pirate">'+
+      '<circle r="24" fill="#101a22" stroke="#a6abb1" stroke-width="2"/>'+
+      stamp(piece==="travel"?"assets/travel.svg":"assets/pirate-a-helmet.svg",42)+"</g>");
+  }
+  if(s.fleet){
+    // Same marker sequence and wrap as convoy(). Endpoint styles denote order only.
+    const stops=fixture.markers.filter(m=>m.type==="convoy")
+      .map(m=>coords(graph.tiles.find(t=>t.id===m.at)));
+    fixture.markers.filter(m=>m.type==="convoy").forEach((m,i)=>
+      inspectTarget(stops[i],"convoy","Space Pirate · Moves by the lower die. "+(m.skip?"No raid here.":"Raids adjacent buildings."),16));
+    const path="M"+stops.join(" L")+" Z";
+    art+='<g class="convoy-route" fill="#fff1d0" stroke="#14202b" stroke-width="2">'+
+      [5,3].map(w=>`<path d="${path}" fill="none" stroke="${w===5?"#14202b":"#fff1d0"}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="0.1 9"/>`).join("")+
+      stops.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i===0||i===stops.length-1?9:5}" ${i===stops.length-1?'fill="#14202b" stroke="#fff1d0" stroke-width="3"':""}/>`).join("")+"</g>";
+  }
+  s.tiles.forEach(({ id, number: chit, resource: k }, i) => {
+    const number=k==="unknown"?null:chit;
+    const t = graph.tiles[i],
+      points = t.corners.map(point).join(" ");
+    const [terrain, , color] = terrains[k] ?? frontierTerrain[k];
+    const poly = '<polygon points="' + points + '" ';
+    const blocked = s.pirate === id || s.travel===id;
+    if(k==="hub")inspectTarget(coords(t),"hub","Resource hub · Choose the resource you receive when this tile produces.",24);
+    const name = [terrain, number, blocked ? "Space Pirate" : ""]
+      .filter(Boolean)
+      .join(" ");
+    const dots = 6 - Math.abs(7 - number);
+    const marker = blocked
+      ? '<g class="pirate-marker"><circle r="24" fill="#000" stroke="#a6abb1" stroke-width="2"/>' +
+        stamp(!s.fleet&&s.travel===id?"assets/travel.svg":"assets/pirate-a-helmet.svg", 42) +
+        "</g>"
+      : `<circle cx="0" r="24" fill="#fff1d0" stroke="#362423" stroke-width="2"/>
+        <g fill="${dots === 5 ? "#a82216" : "#000000"}">
+          <text x="0" y="3" font-size="24">${number}</text>
+          ${Array.from(
+            { length: dots },
+            (_, j) =>
+              `<circle cx="${(j - (dots - 1) / 2) * 7}" cy="11" r="2.4"/>`,
+          ).join("")}
+        </g>`;
+    const token = number
+      ? group([0, 0], stamp(k==="hub"?"assets/hub.svg":resourceFile(k), 108)) +
+        `<g class="token" data-number="${number}" data-tile="${id}">${marker}</g>`
+      : blocked
+        ? marker
+        : "";
+    fills += poly + `class="terrain" fill="${color}" fill-opacity=".5"/>`;
+    if(k==="unknown") fog.add(id);
+    art += group(coords(t), token);
+    if(fixture && k!=="unknown" && previous?.profile===s.config.profileId && previous.revision<s.revision && previous.fog.has(id))
+      art+=poly+'class="fog-reveal" fill="white"/>';
+    hits +=
+      poly +
+      (targets.has(id)
+        ? target(id, name)
+        : `role="img" data-id="${id}" aria-label="${name}" class="terrain-hit"`) +
+      "/>";
+    if (targets.has(id)) {
+      for (const side of t.sides)
+        if (!borders.has(side))
+          borders.set(side, boundary(graph.edges.get(side)));
+    }
+  });
+  oldFog.set(map,{profile:s.config.profileId,revision:s.revision,fog});
+  // Draw each shared boundary once, behind roads and structures.
+  art += `<path d="${edges.map((e) => "M" + e.ends.map(point).join("L")).join("")}" stroke="#f5c199" stroke-opacity=".75" stroke-width="1.4" fill="none"/>`;
+  if (borders.size)
+    art += `<path class="pirate-boundaries" fill="none"/><path class="tile-cue" fill="none"/>`;
+  for (const { id, ends } of edges) {
+    const [a, b] = ends.map(point),
+      owner = s.roads[id] ?? s.rovers?.[id];
+    const line = '<polyline points="' + [a, b].join(" ") + '" ';
+    if (owner !== undefined)
+      art +=
+        line + `class="road" stroke="${crew[owner].color}" stroke-width="10"/>`;
+    else art += group(mid(a, b), '<circle r="3" fill="#ffdaaa"/>');
+    const reward=s.expedition?.rewards[id];
+    if(reward){
+      const disc='<circle r="20" fill="#192e39" stroke="#e6ae6c" stroke-width="3"/>';
+      const icon=reward.kind==="point"?'<text y="6" font-size="18" fill="#ffc887">+1</text>':
+        reward.kind==="card"?stamp("assets/cache.svg",36):
+        reward.resource==="any"?'<text y="5" font-size="14" fill="white">3:1</text>':stamp(resourceFile(reward.resource),29);
+      const at=mid(a,b);
+      const pos=targets.has(id)?offset(at,(a[1]-b[1])*.5,(b[0]-a[0])*.5):at;
+      const benefit=reward.kind==="point"?"1 VP":reward.kind==="card"?"a development card":
+        reward.resource==="any"?"a 3:1 trade station":"a 2:1 "+terrains[reward.resource][1]+" station";
+      inspectTarget(pos,"reward","Reach this edge with a Rover to collect "+benefit+".");
+      if(pos!==at)art+=`<path d="M${at}L${pos}" stroke="#e6ae6c" stroke-width="2"/>`;
+      art+=group(pos,'<g class="edge-reward">' +disc+icon+'</g>');
+    }
+    if(s.fleet?.lanes[owner]?.armour.includes(id))
+      art+=group(mid(a,b),`<circle class="rover armour" r="16.5" fill="#152331" stroke="${crew[owner].color}" stroke-width="3.75"/>`+stamp("assets/armour.svg",31.5));
+    else if(s.rovers?.[id]!==undefined)
+      art+=group(mid(a,b),`<circle class="rover" r="14.25" fill="#152331" stroke="${crew[owner].color}" stroke-width="3"/>`+stamp("assets/rover.svg",27));
+    hits += group(
+      mid(a, b),
+      '<circle r="22" ' +
+        target(
+          id,
+          owner === undefined
+            ? (reward?reward.kind+" reward "+(reward.resource??""):fixture?"Empty route site":"Empty road site")
+            : (s.fleet?.lanes[owner]?.armour.includes(id)?"Armoured Rover · ":s.rovers?.[id]!==undefined?"Rover · ":"Road · ") + crew[owner].name,
+        ) +
+        "/>",
+    );
+  }
+  for (const v of graph.vertices.keys()) {
+    const piece = s.buildings[v];
+    let shape =
+      '<circle r="6" fill="#322521" stroke="#efc69a" stroke-width="2"/>';
+    if (piece) {
+      const color =
+        piece.owner === null ? colors[piece.color] : crew[piece.owner].color;
+      const base = piece.kind === "base";
+      shape =
+        `<circle r="${markerRadius(piece)}" fill="#162330" stroke="${color}" stroke-width="4"/>` +
+        (base
+          ? group([0, -3], stamp("assets/base.webp", 52))
+          : stamp("assets/habitat.svg", 43));
+    }
+    if(s.fleet&&!piece){
+      s.fleet.lanes.forEach((l,i)=>{
+        if(l.beach!==v&&l.fort!==v)return;
+        const fort=l.fort===v;
+        const shift=targets.has(v)?[0,-46]:[0,0];
+        inspectTarget(offset(point(v),...shift),fort?"outpost":"landing",fort?
+          "Pirate Outpost · "+l.lairs+" defences left. Each victory removes one.":
+          "Landing site · Build your Habitat here on the way to your outpost.");
+        shape=group(shift,'<circle r="23" fill="#132231" stroke="'+crew[i].color+'" stroke-width="5"/>'+
+          (l.fort===v
+            ? stamp("assets/outpost.svg",32,-4)+'<circle cy="13" r="10" fill="#09121c"/><text y="18" font-size="15" fill="white">'+l.lairs+'</text>'
+             : '<g class="landing-pad" fill="none"><circle r="16" fill="#354956" stroke="#c8d4d5" stroke-width="2"/>'+
+              '<circle r="16" stroke="#ff9f31" stroke-width="4" stroke-dasharray="6 19.13"/>'+
+              '<circle r="9" stroke="white" stroke-width="2"/><circle r="4" stroke="#c8d4d5" stroke-width="2"/></g>'));
+      });
+    }
+    if(s.projects){
+      const mark=fixture.markers.find(m=>m.at===v&&m.target==="vertex");
+      const project=mark&&projects.find(p=>p.marker===mark.type);
+      if(project){
+        const file="assets/project-"+project.id+".svg";
+        const badge=piece||targets.has(v);
+        const pos=badge?[25,-25]:[0,0];
+        inspectTarget(offset(point(v),...pos),"project",project.name+" · Building here meets the site requirement. Reserve separately.",badge?13:20);
+        if(badge)shape+=group(pos,'<circle class="project-badge" r="13" fill="#132231" stroke="white" stroke-width="1.5"/>'+stamp(file,24));
+        else shape=stamp(file,40);
+      }
+      if(!piece&&mark?.type==="excluded"&&s.phase.startsWith("initial"))shape='<path d="M-9 -9L9 9M-9 9L9 -9" stroke="#ffdd99" stroke-width="5"/>';
+    }
+    const site=s.research?.sites.find(t=>t.at===v);
+    if(site){
+      inspectTarget(point(v),"research","Research Station · Roll "+site.number+" supplies linked players with data. "+site.supply+" left here.");
+      shape='<g class="research-site"><circle r="24" fill="#102a36" stroke="#95d7df" stroke-width="3"/>'+
+        '<g opacity=".38">'+stamp("assets/research.svg",58,-2)+'</g>'+
+        '<text y="3" font-size="22" fill="white">'+site.number+'</text>'+
+        '<text y="17" font-size="13" fill="white">×'+site.supply+'</text>'+
+        site.linked.map((id,i)=>'<circle cx="'+((i-(site.linked.length-1)/2)*10)+'" cy="23" r="5" stroke="#132433" fill="'+crew[id].color+'"/>').join("")+'</g>';
+    }
+    art += group(point(v), shape);
+    hits += group(
+      point(v),
+      '<circle r="22" ' +
+        target(
+          v,
+          piece
+            ? piece.owner === null
+              ? "Neutral Habitat"
+              : piece.kind + " · " + crew[piece.owner].name
+            : site?"Research station · "+site.number+" · "+site.supply+" data":"Empty Habitat site",
+        ) +
+        "/>",
+    );
+  }
+  s.stations.forEach(({ resource: k, edge }) => {
+    const link = graph.edges.get(edge),
+      ends = link.ends.map(point),
+      [x, y] = mid(...ends);
+    // Rotate the base by 90 degrees and take the outward normal.
+    const dx = ends[1][0] - ends[0][0],
+      dy = ends[1][1] - ends[0][1];
+    const ground=fixture && graph.tiles.find(t=>link.tiles.includes(t.id) &&
+      !["open","unknown"].includes(s.tiles.find(a=>a.id===t.id).resource));
+    const [gx,gy]=ground?coords(ground):[0,0];
+    const sign = Math.sign((x-gx) * dy - (y-gy) * dx);
+    const side = Math.hypot(dx, dy);
+    const altitude = (side * Math.sqrt(3)) / 2;
+    const along = (distance) => [
+      x + (sign * dy * distance) / side,
+      y - (sign * dx * distance) / side,
+    ];
+    const apex = along(altitude);
+    const pos = along(fixture?altitude*.72:altitude+15);
+    const pad = fixture ? along(altitude+40) :
+      Math.abs(x) > Math.abs(y)
+        ? [pos[0] + Math.sign(x) * 72, pos[1]]
+        : [pos[0], pos[1] + Math.sign(y) * 66];
+    include(pos, 34, 22);
+    include([pad[0], pad[1] - 15], 32, 40);
+    const any = k === "any",
+      rate = any ? "3:1" : "2:1";
+    // Coastal triangles share the terrain layer under every road and building.
+    fills +=
+      `<g class="station-art"><polygon points="${[ends[0], apex, ends[1]].join(" ")}" fill="#926144" stroke="#ffcc92" stroke-width="2"/>` +
+      group(
+        along(altitude / 3),
+        stamp("assets/trading-cargo-packages.webp", fixture?25:36),
+      ) +
+      group(
+        pos,
+        '<rect pointer-events="all" class="rate" x="-33" y="-19" width="66" height="38" rx="9" fill="#162635" stroke="#ffbf7f" stroke-width="2"/>' +
+          (any ? "" : group([-16, 0], stamp(resourceFile(k), 30))) +
+          `<text x="${any ? 0 : 14}" y="6" fill="white">${rate}</text>`,
+      ) +
+      group(
+        [pad[0], pad[1] - 9],
+        (fixture && landing!==edge?"":stamp("assets/pad.svg", 64)) +
+          (landing === edge
+            ? '<g class="rocket">' + stamp("assets/ship.svg", 60, -15) + "</g>"
+            : ""),
+      ) +
+      "</g>";
+  });
+  if (selection && s.phase !== "pirate" && (graph.vertices.has(selection)||graph.edges.has(selection))) {
+    const edge = graph.edges.get(selection);
+    const center = edge ? mid(...edge.ends.map(point)) : point(selection);
+    art += group(
+      center,
+      `<circle class="build-site" r="${s.buildings[selection] ? 29 : 22}" fill="none" stroke="white" stroke-width="4"/>`,
+    );
+  }
+  map.innerHTML = '<g pointer-events="none">' + fills + art + "</g>" + hits + inspections;
+  if (borders.size) {
+    // Partition the same trimmed segments so a shared side is only painted once.
+    const paint = (focus) => {
+      const marked = new Set(
+        graph.tiles
+          .filter((t) => t.id === selection || t.id === focus)
+          .flatMap((t) => t.sides),
+      );
+      let normal = "",
+        cue = "";
+      for (const [side, line] of borders) {
+        if (marked.has(side)) cue += line;
+        else normal += line;
+      }
+      map.querySelector(".pirate-boundaries").setAttribute("d", normal);
+      map.querySelector(".tile-cue").setAttribute("d", cue);
+    };
+    paint();
+    for (const tile of map.querySelectorAll("polygon.legal")) {
+      tile.onfocus = () => paint(tile.dataset.id);
+      tile.onblur = () => paint();
+    }
+  }
+  return bounds;
+}

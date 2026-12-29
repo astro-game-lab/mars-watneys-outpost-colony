@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 120 120">
+<title>Space Pirate: skull-marked pressure helmet</title>
+<defs>
+  <radialGradient id="a-shadow" cx=".5" cy=".5" r=".5"><stop stop-color="#000" stop-opacity=".55"/><stop offset=".65" stop-color="#000" stop-opacity=".24"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+  <radialGradient id="a-shell" cx=".33" cy=".23" r=".9"><stop stop-color="#b2a79b"/><stop offset=".34" stop-color="#817c77"/><stop offset=".65" stop-color="#50545a"/><stop offset="1" stop-color="#252e35"/></radialGradient>
+  <linearGradient id="a-face" x1=".15" y1=".05" x2=".85" y2=".94"><stop stop-color="#e3ddd2"/><stop offset=".43" stop-color="#c3bcb0"/><stop offset=".69" stop-color="#9b9991"/><stop offset="1" stop-color="#6a7477"/></linearGradient>
+  <linearGradient id="a-visor" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="#415663"/><stop offset=".4" stop-color="#27353d"/><stop offset="1" stop-color="#142129"/></linearGradient>
+  <linearGradient id="a-panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8b8981"/><stop offset=".55" stop-color="#62696a"/><stop offset="1" stop-color="#3b4448"/></linearGradient>
+</defs>
+<ellipse cx="60" cy="106" rx="54" ry="11" fill="url(#a-shadow)"/>
+<!-- dark rugged pressure shell -->
+<path d="M21 31Q24 15 44 9Q60 4 76 9Q96 15 99 31L104 75L93 91L82 104H38L27 91L16 75Z" fill="url(#a-shell)" stroke="#30393e" stroke-width="3.2" stroke-linejoin="round"/>
+<path d="M24 32L12 37L7 68L18 82L27 76V39ZM96 32L108 37L113 68L102 82L93 76V39Z" fill="url(#a-panel)" stroke="#2b3439" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M9 57L21 52M99 52L111 57" stroke="#a9aaa3" stroke-width="2.7" opacity=".64"/>
+<!-- weathered ochre crown marking, not a bright player colour -->
+<path d="M32 15Q43 10 55 9L47 22L35 27L23 31Q26 21 32 15Z" fill="#a27c61" opacity=".93"/>
+<path d="M28 23L44 16M27 28L37 24" stroke="#d2b397" stroke-width="1.8" stroke-linecap="round" opacity=".68"/>
+<!-- skull-inspired detachable breathing mask; recognisable eyes, nose and jaw -->
+<path d="M31 30Q45 21 60 22Q75 21 89 30L96 49L88 72L77 79L76 95Q60 105 44 95L43 79L32 72L24 49Z" fill="#313b42" stroke="#737876" stroke-width="3.2" stroke-linejoin="round"/>
+<path d="M34 32Q45 25 60 25Q75 25 86 32L91 49L83 69L72 75L72 92Q60 101 48 92L48 75L37 69L29 49Z" fill="url(#a-face)" stroke="#9a9992" stroke-width="2" stroke-linejoin="round"/>
+<!-- broad, instantly recognisable eye cavities in a pressure respirator -->
+<path d="M34 43L48 41L56 47L53 58Q47 63 38 59L32 52ZM86 43L72 41L64 47L67 58Q73 63 82 59L88 52Z" fill="url(#a-visor)" stroke="#333e44" stroke-width="2" stroke-linejoin="round"/>
+<path d="M37 45L48 44M83 45L72 44" stroke="#8ca1a7" stroke-width="2.4" stroke-linecap="round" opacity=".65"/>
+<path d="M60 57L68 71Q60 76 52 71Z" fill="#34434a" stroke="#323b40" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M36 64L47 73M84 64L73 73" stroke="#777e7c" stroke-width="3.3" stroke-linecap="round"/>
+<!-- jaw vent silhouette carries the restrained skull motif -->
+<path d="M48 81Q60 86 72 81V94Q60 101 48 94Z" fill="#515c60" stroke="#727977" stroke-width="1.6"/>
+<path d="M53 85V94M60 87V96M67 85V94" stroke="#d1cbbf" stroke-width="2.8" stroke-linecap="round"/>
+<path d="M40 31Q49 27 56 27" stroke="#f2e9da" stroke-width="2.6" stroke-linecap="round" fill="none" opacity=".72"/>
+<!-- damaged side stripe and shell seams -->
+<path d="M97 78L88 87L84 96L78 103L87 98L102 80Z" fill="#a27c61" opacity=".85"/>
+</svg>

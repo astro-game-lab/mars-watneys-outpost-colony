@@ -13,8 +13,9 @@ window.rc2Fixture=(kind)=>{
   s.actions=[{type:"end"},{type:"offer"}]; previousMap="";
   const tile=s.tiles.find(t=>t.number);s.envoy={owner:0,tile:tile.id,resource:tile.resource};
   const vs=[...boardFor(s.config.seats).graph.vertices.keys()];s.buildings={[vs[0]]:{owner:0,kind:"habitat"}};s.units=Object.fromEntries([1,2,3].map((rank,i)=>[vs[i+1],{owner:0,rank,ready:rank%2===1}]));
+  if(kind==="arrival"){s.raid.position=0;s.raid.arrivals++;s.lastRoll={actor:0,dice:[3,4],event:"marauder",raid:{attack:1,defense:2,force:[2,0,0,0,0,0],defended:true}};}
   if(kind==="notice")message="Marauders arrived · Attack 4 · Defence 5 · Colony defended successfully";
-  if(kind==="clear"){currentNotice="";clearTimeout(noticeTimer);}
+  if(kind==="clear"){s.lastRoll=null;raidArrivalShown=false;currentNotice="";clearTimeout(noticeTimer);}
   if(kind==="trade")mode="trade";
   if(kind==="discard"){s.phase="discard";s.owed=[5,0,0,0,0,0];s.actions=[{type:"discard"}];}
   if(kind==="disruption"||kind==="gift"){
@@ -89,7 +90,19 @@ try{
     await p.waitForFunction(()=>[...document.querySelectorAll('#hand [data-resource="electronics"] img,#hand [data-resource="lifeSupport"] img,#hand [data-resource="fuel"] img')].every(img=>img.complete&&img.naturalWidth>0));
     for(const file of ["ac-data.svg","ac-money.svg","ac-credentials.svg","data.svg"]){const response=await p.request.get((await worker.ready).origin+"/assets/"+file);assert.ok(response.ok());assert.match(response.headers()["content-type"],/image\/svg/);}
     a.gaps.forEach(v=>close(v,42,"guide spacing")); assert.equal(a.routeCenters.length,8);
-    for(let i=1;i<8;i++)close(Math.hypot(a.routeCenters[i][0]-a.routeCenters[i-1][0],a.routeCenters[i][1]-a.routeCenters[i-1][1]),90*Math.sqrt(3),"adjacent stops");
+    for(let i=1;i<8;i++)close(Math.hypot(a.routeCenters[i][0]-a.routeCenters[i-1][0],a.routeCenters[i][1]-a.routeCenters[i-1][1]),90,"adjacent stops");
+    if(width===1920){
+      const location=()=>p.evaluate(()=>{
+        const stops=[...document.querySelectorAll(".raid-route .raid-stop")];
+        return {positions:stops.map(x=>x.parentElement.getAttribute("transform")),marker:document.querySelector(".marauder").parentElement.getAttribute("transform")};
+      });
+      await p.evaluate(()=>window.rc2Fixture("arrival"));
+      const position=await location();assert.equal(position.marker,position.positions[7]);
+      close((await geometry()).scale,a.scale,"raid notice scale");
+      await p.waitForFunction(()=>document.querySelector(".marauder").parentElement.getAttribute("transform")===document.querySelector(".raid-route .raid-stop").parentElement.getAttribute("transform"),undefined,{timeout:7000});
+      assert.equal((await location()).marker,position.positions[0]);
+      await p.evaluate(()=>window.rc2Fixture("clear"));
+    }
     assert.equal(a.button,"0 0 64 64");
     assert.equal(a.face.length,9);assert.ok(a.face.every(f=>f.background.includes("linear-gradient")&&f.margin>=1.5));
     await p.evaluate(()=>window.rc2Fixture("notice"));const n=await geometry();
@@ -115,7 +128,7 @@ try{
       assert.equal(await p.getByRole("button",{name:verb+" 2 / 2",exact:true}).count(),1);
     }
     assert.deepEqual(errors,[]);
-    console.log(engine.name(),width,seats,"RC3 opening, guide layout, notices, renames and assets passed");
+    console.log(engine.name(),width,seats,"RC4 compact route, guide layout, notices, renames and assets passed");
    }
   }finally{await b.close()}
  }

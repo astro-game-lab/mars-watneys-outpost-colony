@@ -32,3 +32,9 @@ Restricted testing candidate; not a stable release.
 - Increase equal board-guide gaps to 42 world pixels and simplify Development references, retaining the level count without duplicate numbered boxes.
 - Use the approved Data, Money and Credentials card artwork and terminology, with a matching coin-stack Commerce icon. Ledger keys and game rules are unchanged.
 - Match next-upgrade commodity cards to Building costs card dimensions.
+
+## 1.3.0-rc.4 — Compact Marauder route
+
+- Draw the route along the external hex-edge lattice with seven equal edge-length advances and eight stops, without empty hex outlines. Connect its final stop to the board with an unused coastal triangle.
+- Keep the standard stop circle at the destination; display the coloured Marauder there during the attack notice, then return it to the start. Preserve the underlying raid rules and saved state.
+- Keep route and guide footprint stable and decorative station pads clear of the route.

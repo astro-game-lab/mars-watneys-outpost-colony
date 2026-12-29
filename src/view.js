@@ -228,12 +228,13 @@ function put(q, html = "") {
 let alertText = "",
   currentNotice = "",
   noticeTimer;
-let reportedRaid=0,previousSites={};
+let reportedRaid=0,previousSites={},raidArrivalShown=false;
 function showNotice() {
   const raid=s.lastRoll?.raid;
+  if(s.version!==3 || !raid || s.raid.position!==0)raidArrivalShown=false;
   if(s.version===3 && raid){
     const first=s.raid.arrivals>reportedRaid;
-    if(first)reportedRaid=s.raid.arrivals;
+    if(first){reportedRaid=s.raid.arrivals;raidArrivalShown=true;}
     const summary=raidSummary(raid,previousSites,s.buildings,s.players,crew,first);
     if(summary)message=summary;
   }
@@ -244,6 +245,15 @@ function showNotice() {
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
       currentNotice = "";
+      // The engine has already reset the attack counter. Show the arrival
+      // during the normal notice, then reveal the start position without
+      // affecting the game state, focus, camera or bot scheduler.
+      if(raidArrivalShown){
+        raidArrivalShown=false;
+        const start=map.querySelector(".raid-route .raid-stop")?.parentElement;
+        const marker=map.querySelector(".marauder")?.parentElement;
+        if(start&&marker)marker.setAttribute("transform",start.getAttribute("transform"));
+      }
       put("#notice", controller.warning || botFailure || alertText || "");
       crop(false);
     }, 5000);
@@ -438,7 +448,7 @@ function enter() {
       ? 0
       : decision(controller.view(null));
   s = controller.view(seat);
-  reportedRaid=0;previousSites={};
+  reportedRaid=0;previousSites={};raidArrivalShown=false;
   guides();
   render();
   crop(true);
@@ -448,7 +458,7 @@ function leave() {
   controller?.close?.();
   clearTimeout(timer);
   clearTimeout(noticeTimer);
-  currentNotice = "";
+  currentNotice = "";raidArrivalShown=false;
   clear();
   s = controller = null;
   crew = [];
@@ -1651,10 +1661,10 @@ function render() {
     (mode === "inspect" && info.querySelector(".cost-caption"))
       ? selection
       : "";
-  const key = [s.revision, marked, locked, landing, seat, s.version>=2?mode:""].join("|");
+  const key = [s.revision, marked, locked, landing, seat, s.version>=2?mode:"",s.version===3&&raidArrivalShown].join("|");
   let bounds;
   if (previousMap !== key) {
-    bounds = renderMap(map, s, crew, marked, landing, seat, mode);
+    bounds = renderMap(map, s, crew, marked, landing, seat, mode, raidArrivalShown);
     const ship = map.querySelector(".rocket");
     if (ship) {
       const finish = () => {

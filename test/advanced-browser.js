@@ -47,7 +47,8 @@ try{
     await p.selectOption("#layout",seats===6?"variable":"fixed");
     await p.click("#home .primary");
     await p.waitForSelector("#map .terrain");
-    assert.equal(await p.locator(".raid-route polygon").count(),8);
+    assert.equal(await p.locator(".raid-route polygon.raid-arrival").count(),1);
+    assert.equal(await p.locator(".raid-route circle.raid-stop").count(),8);
     assert.equal(await p.locator(".guide .track").count(),3);
     assert.equal(await p.locator("#hand .resource").count(),8);
     assert.equal(await p.locator("button.level").count(),3);

@@ -3,6 +3,8 @@ import { dirname } from "node:path";
 const files = [
   "index.html",
   "style.css",
+  "LICENSE",
+  "LICENSE-ASSETS.md",
   "ATTRIBUTIONS.md",
   "assets/chryse.webp",
   "assets/habitat.svg",

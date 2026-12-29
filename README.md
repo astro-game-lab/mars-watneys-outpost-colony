@@ -25,4 +25,8 @@ Solo state lives in the current page. In multiplayer a brief connection interrup
 
 ## Development and rights
 
-See [development and testing](DEVELOPMENT.md), [credits](ATTRIBUTIONS.md) and [the rights notice](LICENSE). Source access does not grant general redistribution rights.
+See [development and testing](DEVELOPMENT.md) for local setup and qualification.
+
+Original software and documentation use the [MIT licence](LICENSE). Authored artwork uses [CC BY 4.0 with exclusions](LICENSE-ASSETS.md). See the [credits](ATTRIBUTIONS.md) for sources and changes. Generated art, the WebP images and third-party scenario arrangements are excluded from these grants.
+
+This is an unofficial fan work inspired by Andy Weir’s *The Martian*. Neither licence grants rights to the Watney name or character, third-party branding or rulebook material. No endorsement is implied.

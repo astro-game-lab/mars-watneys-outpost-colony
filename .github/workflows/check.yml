@@ -1,5 +1,6 @@
 name: Local game checks
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -11,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    if: github.event.repository.visibility == 'public' && github.event.repository.private == false && github.repository_id == '1515925111' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

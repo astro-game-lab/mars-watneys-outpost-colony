@@ -1,0 +1,30 @@
+name: Local qualification
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: local-qualification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualification:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.event.repository.private == false && github.repository_id == '1515925111'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: ./node_modules/.bin/playwright install --with-deps chromium webkit
+      - run: bash scripts/qualify.sh
+      - if: failure()
+        run: echo "Local qualification failed for $GITHUB_SHA. Inspect the failed step." >> failure.txt
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qualification-failure
+          path: failure.txt
+          retention-days: 1

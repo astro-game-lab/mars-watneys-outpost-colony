@@ -1,16 +1,8 @@
-# 1.2.1-rc.3
+# 1.2.1
 
-- Enlarged the Trade confirmation icon and darkened its lines for better contrast on orange.
-
-# 1.2.1-rc.2
-
-- Restored the home header height and aligned the title with the left padding.
-- Lightened the Trade arrows and aligned the two collapsed reference buttons.
-
-# 1.2.1-rc.1
-
-- Pan to Building costs on the left and Mission on the right. Hide either card independently or jump to it from the game menu.
-- Initial routes place immediately when there is only one legal piece. Coastal edges with both options still ask for a Road or Rover.
-- Pirate and trade choices now group actions by player. Science Exchange distinguishes resources from Research data.
-- The desktop hand and controls grow to fit available space. Phone hands still scroll in one row.
-- Trading Stations use round chits. The active player has a colour ring, Trade has a new icon and the home screen has larger buttons and a single set of actions.
+- Pan left for Building costs and right for Mission, or jump to either card from the game menu. Costs show each required resource separately. Mission explains your scenario and victory conditions. Both cards hide independently, with their reopen buttons aligned across the board.
+- Place an initial Road or Rover with one tap when only one piece is legal. Coastal edges that allow both still ask you to choose.
+- Pirate and trade choices group actions by player. Clearer prompts and a Back option help with target selection. Science Exchange distinguishes taking a resource from taking Research data.
+- Desktop hands and controls scale to fit the available width. Phone hands still scroll in one row. A coloured ring marks the active player.
+- Trading Stations use round markers showing the resource or the 3:1 rate. Trade has a new card-and-arrow icon and a larger, high-contrast confirmation symbol.
+- The home screen has larger buttons and a left-aligned desktop title. The menu appears only during play.

@@ -19,7 +19,8 @@ const files = [
   "assets/food.svg",
   "assets/water.svg",
   "src/advanced.js", "src/advanced-art.js",
-  ...["ac-electronics","ac-lifesupport","ac-fuel","ac-base-research","ac-base-commerce","ac-base-security","marauder",...Array.from({length:3},(_,i)=>["guardian-"+(i+1)+"-ready","guardian-"+(i+1)+"-standby"]).flat()].map(k=>"assets/"+k+".webp"),
+  "assets/ac-data.svg", "assets/ac-money.svg", "assets/ac-credentials.svg",
+  ...["ac-base-research","ac-base-commerce","ac-base-security","marauder",...Array.from({length:3},(_,i)=>["guardian-"+(i+1)+"-ready","guardian-"+(i+1)+"-standby"]).flat()].map(k=>"assets/"+k+".webp"),
   ...["armour","cache","convoy","data","hub","outpost","research","rover","travel",
       "project-0","project-1","project-2","project-3","project-4","project-5","project-6"]
     .map(name => "assets/" + name + ".svg"),

@@ -34,12 +34,10 @@ export function reference(s,id){
     const status=claim?.owner===id?(claim.secured?"Secured Base":"Base held"):
       claim?.secured?"Rival Base secured":!sites.length?"Requires an Outpost":
       n>=3&&!sites.some(b=>!b.baseTrack)?"No free Outpost":claim?"Rival holds Base":"Base unclaimed";
-    const steps=names[k].map((name,i)=>'<i title="'+name+'" class="'+(n>i?"lit ":"")+(n===i+1?"now":"")+'">'+(i+1)+'</i>').join("");
     const next=n===5?'<strong>Maximum level</strong>':
       '<div class="track-next-head"><small class="track-label">NEXT UPGRADE</small><div class="track-improvement">'+icon(k+"-"+(n+1))+'<strong>'+names[k][n]+'</strong></div></div><div class="track-cost">'+stack(tracks[k],1).repeat(n+1)+'<span>'+(n+1)+' '+label(tracks[k])+'</span></div><small class="track-requirement">'+
       (n===2?"Unlocks special ability":n===3?"Claim a Base if eligible":n===4?"Secure or claim the Base if eligible":"Requires an Outpost")+'</small>';
-    return '<section class="track track-'+k+'"><header>'+icon(k)+'<b>'+pretty(k)+'</b><b>Level '+n+'/5</b></header><div class="track-steps">'+steps+
-      '</div><div class="track-current"><div class="track-improvement">'+icon(n?k+"-"+n:k)+'<div><small class="track-label">CURRENT DEVELOPMENT</small><strong>'+(names[k][n-1]??"Not developed")+'</strong></div></div><div class="track-draw">Progress cards<br/><span>'+(n?"Red die 1–"+(n+1):"No draw")+'</span></div></div>'+
+    return '<section class="track track-'+k+'"><header>'+icon(k)+'<b>'+pretty(k)+'</b><b>Level '+n+'/5</b></header><div class="track-current"><div class="track-improvement">'+icon(n?k+"-"+n:k)+'<div><small class="track-label">CURRENT DEVELOPMENT</small><strong>'+(names[k][n-1]??"Not developed")+'</strong></div></div><div class="track-draw">Progress cards<br/><span>'+(n?"Red die 1–"+(n+1):"No draw")+'</span></div></div>'+
       '<div class="track-benefit"><small class="track-label">ACTIVE BENEFITS</small><p>'+(n>=3?benefits[k]:"No special ability unlocked.")+' · '+status+'</p></div><div class="track-next">'+next+'</div></section>';
 
   }).join("");

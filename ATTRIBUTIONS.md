@@ -23,3 +23,5 @@ Colony draws on the mechanics of Klaus Teuber’s original island settlement gam
 ## Ascendancy artwork
 
 The individual `ac-*.webp`, `guardian-*.webp` and `marauder.webp` sprites were created for Colony with OpenAI image generation and prepared from the owner-approved original concept artwork. These AI-generated sprites are excluded from the artwork grant. The original native vector progress, development and action icons in `src/advanced-art.js` are authored Colony artwork.
+
+The native `ac-data.svg`, `ac-money.svg` and `ac-credentials.svg` artwork is an original Colony contribution based on the approved development-track symbols; it uses the authored artwork licence. These replace the three earlier commodity image sprites in the shipped package.

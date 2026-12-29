@@ -9,7 +9,7 @@ export function camera(map, select) {
   const extra=()=>guides?.children.length===3?cardWidth()+14:0;
   const centers=()=>{
     if(bounds.guides && guides?.children.length===3) {
-      const gap=28, width=cardWidth(), half=width/2;
+      const gap=42, width=cardWidth(), half=width/2;
       const development=bounds.guides.left-gap-half;
       return [development-width-gap,bounds.guides.right+gap+half,development];
     }

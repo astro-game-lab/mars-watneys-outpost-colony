@@ -26,3 +26,9 @@ Restricted testing candidate; not a stable release.
 - Render the Trade Envoy above the resource artwork without obscuring the number.
 - Scale map Guardian chits slightly below Habitat size and inset the helmet artwork inside the ring while retaining rank and readiness.
 - Show the required card count at the start of compulsory progress-card discards and gifts, rather than a blank panel.
+
+## 1.3.0-rc.3 — Ascendancy refinement
+
+- Increase equal board-guide gaps to 42 world pixels and simplify Development references, retaining the level count without duplicate numbered boxes.
+- Use the approved Data, Money and Credentials card artwork and terminology, with a matching coin-stack Commerce icon. Ledger keys and game rules are unchanged.
+- Match next-upgrade commodity cards to Building costs card dimensions.

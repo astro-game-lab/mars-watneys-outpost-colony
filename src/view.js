@@ -1444,7 +1444,7 @@ function bottom() {
     dev+=(s.progress?.[seat]?.hand??[]).map(c=>btn(icon(c.key),()=>{
       clear();mode="progressCard";selection=c.id;render();
     },!["action","roll"].includes(s.phase),"dev",pretty(c.key))).join("");
-    trackControls=trackKeys.map(k=>btn((k==="commerce"?icon(k).replace('viewBox="0 0 64 64"','viewBox="9 10 46 46"'):icon(k))+"<small>"+p.tracks[k]+"</small>",()=>{
+    trackControls=trackKeys.map(k=>btn(icon(k)+"<small>"+p.tracks[k]+"</small>",()=>{
       clear();mode="level";selection=k;render();
     },!["action","roll"].includes(s.phase),"level",pretty(k)+" level "+p.tracks[k])).join("");
     if(has("supplyExchange"))dev+=btn("Supply",()=>send(legal("supplyExchange")));

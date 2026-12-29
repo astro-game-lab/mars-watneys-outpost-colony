@@ -73,9 +73,24 @@ try{
       return guards.length===3 && guards.every(g=>g.getBoundingClientRect().width<habitat);
     });
     assert.ok(smaller,"Guardian chits should be smaller than Habitat artwork");
-    const a=await geometry();a.gaps.forEach(v=>close(v,28,"guide spacing")); assert.equal(a.routeCenters.length,8);
+    const a=await geometry();
+    const reference=await p.evaluate(()=>{
+      const guides=[...document.querySelectorAll(".track")];
+      const cost=document.querySelector(".costRow .face");
+      const price=[...document.querySelectorAll(".track-cost .face")];
+      const rects=price.map(f=>[f.offsetWidth,f.offsetHeight]);
+      const labels=[...document.querySelectorAll(".track-cost>span:last-child")].map(x=>x.textContent);
+      const max=guides[1].querySelector(".track-cost");
+      return {size:[cost.offsetWidth,cost.offsetHeight],rects,labels,steps:document.querySelectorAll(".track-steps").length,levels:guides.map(x=>x.querySelector("header b:last-child").textContent),maxCount:max.querySelectorAll(".face").length,maxFits:max.scrollWidth<=max.clientWidth+1};
+    });
+    assert.equal(reference.steps,0);assert.deepEqual(reference.levels,["Level 2/5","Level 4/5","Level 3/5"]);assert.deepEqual(reference.labels,["3 Data","5 Money","4 Credentials"]);assert.equal(reference.maxCount,5);assert.ok(reference.maxFits);
+    assert.deepEqual(reference.size,[23,32]);assert.ok(reference.rects.every(r=>r[0]===23&&r[1]===32));
+    for(const name of ["Data","Money","Credentials"])assert.equal(await p.locator('#hand button[aria-label^="'+name+' "]').count(),1);
+    await p.waitForFunction(()=>[...document.querySelectorAll('#hand [data-resource="electronics"] img,#hand [data-resource="lifeSupport"] img,#hand [data-resource="fuel"] img')].every(img=>img.complete&&img.naturalWidth>0));
+    for(const file of ["ac-data.svg","ac-money.svg","ac-credentials.svg","data.svg"]){const response=await p.request.get((await worker.ready).origin+"/assets/"+file);assert.ok(response.ok());assert.match(response.headers()["content-type"],/image\/svg/);}
+    a.gaps.forEach(v=>close(v,42,"guide spacing")); assert.equal(a.routeCenters.length,8);
     for(let i=1;i<8;i++)close(Math.hypot(a.routeCenters[i][0]-a.routeCenters[i-1][0],a.routeCenters[i][1]-a.routeCenters[i-1][1]),90*Math.sqrt(3),"adjacent stops");
-    assert.equal(a.button,"9 10 46 46");
+    assert.equal(a.button,"0 0 64 64");
     assert.equal(a.face.length,9);assert.ok(a.face.every(f=>f.background.includes("linear-gradient")&&f.margin>=1.5));
     await p.evaluate(()=>window.rc2Fixture("notice"));const n=await geometry();
     await p.evaluate(()=>window.rc2Fixture("clear"));const c=await geometry();
@@ -86,6 +101,8 @@ try{
     await p.locator("#guides .guide:nth-child(3) article button").click();
     await p.locator("#guides .guide:nth-child(3) > button").click();
     await p.evaluate(()=>window.rc2Fixture("trade"));assert.ok((await geometry()).face.length>0);
+    await p.getByRole("button",{name:"Request",exact:true}).click();
+    for(const name of ["Data","Money","Credentials"])assert.equal(await p.getByRole("button",{name:"Request "+name,exact:true}).count(),1);
     await p.evaluate(()=>window.rc2Fixture("discard"));assert.ok((await geometry()).face.length>0);
     for(const [kind,verb] of [["disruption","Discard"],["gift","Give"]]){
       await p.evaluate(k=>window.rc2Fixture(k),kind);
@@ -93,12 +110,12 @@ try{
       assert.equal(await p.locator("#panel button:enabled").count(),0);
       await p.locator('#hand button[aria-label^="Power "]').click();
       assert.equal(await p.locator("#panel .bundle-count").innerText(),verb+" 1 / 2");
-      await p.locator('#hand button[aria-label^="Electronics "]').click();
+      await p.locator('#hand button[aria-label^="Data "]').click();
       assert.equal(await p.locator("#panel .bundle-count").innerText(),verb+" 2 / 2");
       assert.equal(await p.getByRole("button",{name:verb+" 2 / 2",exact:true}).count(),1);
     }
     assert.deepEqual(errors,[]);
-    console.log(engine.name(),width,seats,"RC2 opening, guide geometry, notice and commodity checks passed");
+    console.log(engine.name(),width,seats,"RC3 opening, guide layout, notices, renames and assets passed");
    }
   }finally{await b.close()}
  }

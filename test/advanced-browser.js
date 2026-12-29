@@ -53,7 +53,8 @@ try{
     assert.equal(await p.locator("button.level").count(),3);
     await p.getByRole("button",{name:"Roll dice",exact:true}).click();
     await p.evaluate(()=>window.synthetic("action"));
-    assert.equal(await p.locator(".track .lit").count(),9);
+    assert.equal(await p.locator(".track-steps").count(),0);
+    assert.deepEqual(await p.locator(".track header b:last-child").allTextContents(),["Level 3/5","Level 2/5","Level 4/5"]);
     await p.getByRole("button",{name:"Research level 3"}).click();
     assert.equal(await p.getByRole("button",{name:"Upgrade Research"}).count(),1);
     await p.getByRole("button",{name:"Test Card",exact:true}).click();

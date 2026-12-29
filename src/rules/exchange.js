@@ -1,12 +1,13 @@
 import { validBundle, holds } from "./actions.js";
-import { types, count } from "./world.js";
+import { types as basicTypes, count } from "./world.js";
 
 // Partition the payment into permitted units. Memoize impossible suffixes so
 // mixed rates (including 3+3 vs 2+4) never require greedy guesses.
-export function quote(actions, hand, give, want, seats = 3) {
+export function quote(actions, hand, give, want, seats = 3, ledger) {
+  const types = ledger?.keys ?? basicTypes;
   if (
-    !validBundle(give, seats) ||
-    !validBundle(want, seats) ||
+    !validBundle(give, seats, ledger) ||
+    !validBundle(want, seats, ledger) ||
     !holds(hand, give) ||
     types.some((k) => give[k] && want[k]) ||
     count(want) * 2 > count(give)

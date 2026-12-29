@@ -1,3 +1,12 @@
+# 1.3.0 — Ascendancy
+
+- Add Ascendancy as a standalone game type for 3–6 players, with solo bots and live multiplayer, using the shared rules engine and interface.
+- Upgrade Habitats to Outposts and specialist Bases; deploy, ready, promote and move Guardians, and build Perimeters.
+- Collect and trade Data, Money and Credentials; advance Research, Commerce and Security development tracks, unlock abilities and use progress cards.
+- Roll an event die and defend the colony against Marauders; the compact route uses seven equal advances along hex edges and an arrival triangle.
+- Use dynamic Development references beside the board, updated building costs, new artwork, a Trade Envoy and familiar contextual selection panels.
+- Keep Base and Frontier games, existing ledger keys and validated multiplayer state compatible. The accepted RC4 behaviour is unchanged.
+
 # 1.2.1
 
 - Pan left for Building costs and right for Mission, or jump to either card from the game menu. Costs show each required resource separately. Mission explains your scenario and victory conditions. Both cards hide independently, with their reopen buttons aligned across the board.
@@ -6,3 +15,35 @@
 - Desktop hands and controls scale to fit the available width. Phone hands still scroll in one row. A coloured ring marks the active player.
 - Trading Stations use round markers showing the resource or the 3:1 rate. Trade has a new card-and-arrow icon and a larger, high-contrast confirmation symbol.
 - The home screen has larger buttons and a left-aligned desktop title. The menu appears only during play.
+
+## 1.3.0-rc.1 — Ascendancy test candidate
+
+- New standalone Ascendancy game type for 3–6 players in solo and multiplayer.
+- Commodity economy, development tracks, Guardian ranks and readiness, Perimeters and specialized Bases.
+- Event die, Marauder route, raid defence and compulsory choices; progress-card effects and Trade Envoy.
+- Shared engine and UI, original Colony art, and backward-compatible Base/Frontier game state. Habitat → Outpost → Base terminology.
+- Expanded regression, complete-game simulation, browser, multiplayer and privacy qualification.
+
+Restricted testing candidate; not a stable release.
+
+## 1.3.0-rc.2 — Ascendancy acceptance fixes
+
+- Reserve the home header and backdrop on first paint and restore the cached display name without waiting for sprite loading.
+- Give the Marauder track a compact S-shaped route; space the map-side references evenly.
+- Keep the desktop Development guide full-height during transient notices; enlarge the Commerce button graphic.
+- Give commodity cards opaque dark-grey gradient faces, light inset margins and smaller artwork for clean stacking.
+- Render the Trade Envoy above the resource artwork without obscuring the number.
+- Scale map Guardian chits slightly below Habitat size and inset the helmet artwork inside the ring while retaining rank and readiness.
+- Show the required card count at the start of compulsory progress-card discards and gifts, rather than a blank panel.
+
+## 1.3.0-rc.3 — Ascendancy refinement
+
+- Increase equal board-guide gaps to 42 world pixels and simplify Development references, retaining the level count without duplicate numbered boxes.
+- Use the approved Data, Money and Credentials card artwork and terminology, with a matching coin-stack Commerce icon. Ledger keys and game rules are unchanged.
+- Match next-upgrade commodity cards to Building costs card dimensions.
+
+## 1.3.0-rc.4 — Compact Marauder route
+
+- Draw the route along the external hex-edge lattice with seven equal edge-length advances and eight stops, without empty hex outlines. Connect its final stop to the board with an unused coastal triangle.
+- Keep the standard stop circle at the destination; display the coloured Marauder there during the attack notice, then return it to the start. Preserve the underlying raid rules and saved state.
+- Keep route and guide footprint stable and decorative station pads clear of the route.

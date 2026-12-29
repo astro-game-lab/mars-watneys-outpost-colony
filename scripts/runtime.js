@@ -1,5 +1,5 @@
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-export async function runtime(path, port = 0, script) {
+export async function runtime(path, port = 0, script, testProfiles) {
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       host: "127.0.0.1",
@@ -13,13 +13,14 @@ export async function runtime(path, port = 0, script) {
             "src/schedule",
             "src/bot",
             "src/rules/engine",
+            "src/rules/units", "src/rules/development", "src/rules/decisions", "src/rules/card-stock", "src/rules/progress",
             "src/rules/world",
             "src/rules/actions",
             "src/rules/exchange",
           ].map((file, i) => ({
             type: "ESModule",
             path: file + ".js",
-            contents: i === 0 ? script : undefined,
+            contents: i === 0 ? script : file === "src/profiles" ? testProfiles : undefined,
           })),
       resourcePersistencePath: path || undefined,
       cf: false,

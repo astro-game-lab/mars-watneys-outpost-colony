@@ -5,7 +5,7 @@ import { levels, chooseBot, botNames } from "../src/bot.js";
 import { advance, emptyTurn, decision, botDelay } from "../src/schedule.js";
 
 import {restrictedFrontier} from "../src/channel.js";
-import {resolveProfile} from "../src/profiles.js";
+import {resolveProfile,activeVersion} from "../src/profiles.js";
 import {spatial} from "../src/spatial.js";
 import {installSpatial} from "../src/rules/frontier.js";
 installSpatial(spatial);
@@ -378,10 +378,14 @@ export class Directory extends DurableObject {
       let config={seats,mode,fair};
       try {
         const p=resolveProfile(b);
+        activeVersion(p);
         if(p.gameType==="frontier"){
           if(!allowFrontier||b.mapRevision!==2025)return invalid;
           config={...config,gameType:p.gameType,scenarioId:p.scenarioId,
             mapRevision:2025,rulesetVersion:p.rulesetVersion,profileId:p.profileId};
+        }else if(p.gameType==="ascendancy"){
+          if(!allowFrontier || b.rulesetVersion!==p.rulesetVersion)return invalid;
+          config={...config,gameType:p.gameType,profileId:p.profileId,rulesetVersion:p.rulesetVersion};
         }else if(b.mapRevision!==undefined)return invalid;
       }catch{return invalid;}
       if (
@@ -522,13 +526,13 @@ export class Match extends DurableObject {
     const record = row
       ? JSON.parse(row.data)
       : {
-          schema: room.config.gameType==="frontier"?2:1,
+          schema: activeVersion(room.config),
           state: create(assignSeats(room.config)),
           memory: emptyTurn(),
           seen: room.members.map(() => room.started),
           next: 0,
         };
-    if (record.schema !== (room.config.gameType==="frontier"?2:1)||record.state.version!==record.schema) return fail(503, "Update required");
+    if (record.schema !== activeVersion(room.config) || record.state.version !== record.schema) return fail(503, "Update required");
     const { state: s } = record;
     // A delayed request carrying an older directory snapshot cannot undo
     // a replacement already observed by this match.

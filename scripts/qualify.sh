@@ -16,3 +16,10 @@ for engine in chromium webkit; do
   node test/live-frontier-browser.js "$engine"
   node test/live-frontier-browser.js "$engine" --trade
 done
+node test/advanced-games.js
+node test/advanced-live.js
+node test/advanced-privacy.js
+node test/advanced-browser.js
+node test/advanced-adapter.js
+node test/advanced-clicks.js
+node test/rc2-browser.js

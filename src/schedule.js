@@ -1,6 +1,9 @@
 // Public decisions, plus bounded turn memory independent of the hidden state.
 export const botDelay = (phase) => (phase === "trade" ? 700 : 1000);
 export function decision(view) {
+  if(view.phase==="progress")return view.progressChoice?.actor??view.progressFlow.actor;
+  if(view.phase==="decision")return view.choice?.actor??view.decisions.pending.queue[0].actor;
+  if(view.phase==="retreat")return view.retreat.unit.owner;
   if (view.phase === "hub") return view.recipients?.[0] ?? Number(Object.keys(view.claims.owed)[0]);
   if (view.phase === "discard") return Number(Object.keys(view.owed)[0]);
   if (view.phase === "trade") {
@@ -22,7 +25,7 @@ export const emptyTurn = () => ({ steps: 0, offered: false });
 
 // Foreground live polling only. Bot deadlines are independent.
 export function pollDelay(config,phase,paused=false){
-  const frontier=config.gameType==="frontier";
+  const frontier=["frontier","ascendancy"].includes(config.gameType);
   if(phase==="trade")return frontier?1300:1100;
   return paused?4000:frontier?2100:1800;
 }

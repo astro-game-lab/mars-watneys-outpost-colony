@@ -32,7 +32,7 @@ function team(profile, seats, game) {
 export function soloHome(root, begin, live) {
   function landing() {
     root.innerHTML =
-      '<form class="solo landing"><small>ASTRO GAME LAB · 1.2.1</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
+      '<form class="solo landing"><small>ASTRO GAME LAB · 1.3.0</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
       '<section id="inbox" aria-live="polite"></section>' +
       '<button id="solo" type="button" class="primary">Play solo</button> <button type="button" id="create">Start multiplayer game</button> <button type="button" id="join">Join multiplayer game</button> ' +
       "</form>";

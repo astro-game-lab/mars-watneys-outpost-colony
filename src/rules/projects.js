@@ -2,11 +2,11 @@ import {longest} from "./world.js";
 export const projects=Object.freeze([
  ["Radiation Shield","wall","MMM PF","Build on a Shield marker"],
  ["Terrain Bridge","bridge","PPP OF","Build on a Bridge marker"],
- ["Crew Centre",null,"MP OOO","Two Bases"],
- ["Logistics Terminal",null,"FFF WW","Station Base and route of five"],
- ["Command Centre",null,"MF WWW","Base and six VP"],
+ ["Crew Centre",null,"MP OOO","Two Outposts"],
+ ["Logistics Terminal",null,"FFF WW","Outpost at a station and route of five"],
+ ["Command Centre",null,"MF WWW","Outpost and six VP"],
  ["Navigation Beacon","beacon","PPP OF","Build on a Beacon marker"],
- ["Research Archive",null,"MP OOO","Two Bases"]
+ ["Research Archive",null,"MP OOO","Two Outposts"]
 ].map(([name,marker,recipe,need],id)=>{
  const cost={};
  for(const k of recipe.replace(" ",""))cost[k]=(cost[k]??0)+1;

@@ -1,3 +1,8 @@
+import {initializeProgress,drainDraws,progressView,playProgress,resolveProgress,resumeSupply,clearProgressTurn} from "./progress.js";
+import {initializeDevelopment, develop, event, fallback, resolve} from "./development.js";
+import {choiceView} from "./decisions.js";
+import {unitStep,reserves} from "./units.js";
+import { rulesFor, ledgerFor, resolveProfile, commodities } from "../profiles.js";
 import {researchProduction,researchResult,stealData} from "./research.js";
 import {territory,convoy,siege,extend} from "./territory.js";
 import {projects} from "./projects.js";
@@ -28,23 +33,24 @@ import {
   validBundle,
 } from "./actions.js";
 export { legal, inventory };
-const version = 1;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 // Store public seat assignments once. Absence means legacy seat order.
 export function assignSeats(config, preferred = null, draw = uniform) {
   requireRule([3, 4, 5, 6].includes(config.seats), "Invalid seat preference");
-  return { ...config, assignment: assignments(config.gameType==="frontier"?{...config,mode:"variable"}:config, preferred, draw) };
+  return { ...config, assignment: assignments(rulesFor(config).version !== 1 ? {...config,mode:"variable"}:config, preferred, draw) };
 }
 
 export function create(
   input = {},
   source = uniform,
 ) {
-  const extended=input.gameType==="frontier";
-  const {seats=3,mode="variable",fair=extended,assignment:given}=input;
+  const extended=input.gameType==="frontier", advanced=input.gameType==="ascendancy";
+  const version=rulesFor(input).version;
+  if (advanced) requireRule(input.rulesetVersion===1 && (input.version===undefined || input.version===3),"Unpinned rules");
+  const {seats=3,mode="variable",fair=extended || advanced,assignment:given}=input;
   let assignment=given;
-  requireRule(extended || ((input.gameType===undefined || input.gameType==="base") &&
+  requireRule(extended || advanced || ((input.gameType===undefined || input.gameType==="base") &&
     input.scenarioId===undefined && input.profileId===undefined &&
     (input.rulesetVersion===undefined || input.rulesetVersion===1)),"Invalid game profile");
   requireRule(
@@ -57,10 +63,15 @@ export function create(
   const prepared=extended?F.initialize(input,record(source,initial)):null;
   const config = prepared?.config ?? { seats, mode, fair };
   const profile = boardFor(seats);
+  if(advanced){
+    const {profileId,rulesetVersion}=resolveProfile(input);
+    Object.assign(config,{gameType:"ascendancy",profileId,rulesetVersion});
+  }
+  const ledger=advanced?ledgerFor(config):null;
   // Large games always store seat assignments in the replay config. Small
   // games without assignments keep the original fixed ordering.
   if (seats > 4 && assignment === undefined)
-    assignment = assignments(extended?{...config,mode:"variable"}:config, null, record(source, []));
+    assignment = assignments(extended || advanced?{...config,mode:"variable"}:config, null, record(source, []));
   if (assignment !== undefined) {
     const valid = (items, limit) =>
       Array.isArray(items) &&
@@ -72,31 +83,31 @@ export function create(
     requireRule(
       assignment?.version === 1 &&
         valid(assignment.colors, profile.colors.length) &&
-        (!extended && mode === "fixed"
+        (version === 1 && mode === "fixed"
           ? valid(assignment.pairs, seats === 3 ? 3 : profile.pairs.length)
           : assignment.pairs === undefined),
       "Invalid seat assignment",
     );
     config.assignment = { version: 1, colors: [...assignment.colors] };
-    if (!extended && mode === "fixed") config.assignment.pairs = [...assignment.pairs];
+    if (version === 1 && mode === "fixed") config.assignment.pairs = [...assignment.pairs];
   }
   const players = Array.from({ length: seats }, (_, id) => ({
     id,
-    hand: bag(),
+    hand: ledger ? Object.fromEntries(ledger.keys.map(k=>[k,0])) : bag(),
     cards: [],
     played: [],
     points: 0,
     losses: 0,
   }));
   const s = {
-    version: extended?2:version,
+    version,
     config,
     initial,
     revision: 0,
     log: [],
     players,
-    ...(prepared ?? world(mode === "fixed", record(source, initial), profile)),
-    bank: bag(profile.bank),
+    ...(prepared ?? world(mode === "fixed", record(source, initial), profile, !advanced)),
+    bank: ledger ? {...ledger.caps} : bag(profile.bank),
     buildings: {},
     roads: {},
     active: 0,
@@ -116,9 +127,16 @@ export function create(
     offer: null,
     owed: {},
   };
+  if(advanced){
+    s.units={};
+    initializeDevelopment(s);
+    initializeProgress(s,record(source,initial));
+    s.goal=13;
+    s.pirate=null;
+  }
   if(config.scenarioId==="pirate-territory"){territory(s,F.geometry(s));score(s,F.geometry(s));}
   if(config.scenarioId==="great-projects")s.projects=Array(seats).fill(null);
-  if (!extended && mode === "fixed") {
+  if (version === 1 && mode === "fixed") {
     placePreset(s);
     score(s);
   }
@@ -148,16 +166,16 @@ function start(s, draw) {
   }
   if (s.config.seats > 4) {
     s.primary = s.active;
-    if (!F.frontier(s) && s.config.mode === "fixed") s.role = "primary";
+    if (s.version===1 && s.config.mode === "fixed") s.role = "primary";
   }
   const order = s.players.map((_, i) => (s.active + i) % s.players.length);
   s.queue =
-    F.frontier(s) || s.config.mode === "variable" ? [...order, ...order.slice().reverse()] : [];
+    s.version!==1 || s.config.mode === "variable" ? [...order, ...order.slice().reverse()] : [];
   if(s.research)s.queue.push(...order);
   s.phase = s.stationBag?.length ? "station" : s.queue.length ? "initialHabitat" : "roll";
 }
-function roll(s, draw) {
-  s.dice = dice(draw);
+function roll(s, draw, selected=null) {
+  s.dice = selected ?? dice(draw);
   s.lastRoll = {
     revision: s.revision + 1,
     actor: s.active,
@@ -165,6 +183,7 @@ function roll(s, draw) {
     blockedTile: s.pirate,
     dice: s.dice,
   };
+  if(s.version===3 && (event(s,draw)||drainDraws(s)))return;
   if(s.fleet){
     convoy(s,F.geometry(s),draw,F.request);
     if(s.claims){s.phase="distribution";return;}
@@ -174,17 +193,26 @@ function roll(s, draw) {
 function distribute(s){
   const total = count(s.dice);
   if (total !== 7) {
+    const before=s.version===3?s.players.map(p=>count(p.hand)):null;
     produce(s, total);
+    if(before && fallback(s,before))return;
     if(s.research)s.research=researchProduction(s.research,total).next;
     s.phase = "action";
     return;
   }
   for (const p of s.players) {
     const n = count(p.hand);
-    if (n > 7) s.owed[p.id] = Math.floor(n / 2);
+    if (n > 7 + (s.version===3 ? 2*(3-reserves(s,p.id).perimeter) : 0)) s.owed[p.id] = Math.floor(n / 2);
   }
   s.resume = "action";
-  s.phase = Object.keys(s.owed).length ? "discard" : "pirate";
+  if(Object.keys(s.owed).length) s.phase="discard";
+  else afterDiscard(s);
+}
+function afterDiscard(s){
+  if(s.version===3 && s.pirate===null){
+    s.phase=s.resume;
+    delete s.resume;
+  }else s.phase="pirate";
 }
 function activate(s, p, c, draw) {
   if(c.takeData){
@@ -198,8 +226,8 @@ function activate(s, p, c, draw) {
   if (c.victim !== null) {
     const victim = s.players[c.victim];
     let index = draw(count(victim.hand));
-    const resource = types.find((k) => (index -= victim.hand[k]) < 0);
-    move(victim.hand, p.hand, { [resource]: 1 }, s.config.seats);
+    const resource = (s.version===3?ledgerFor(s.config).keys:types).find((k) => (index -= victim.hand[k]) < 0);
+    move(victim.hand, p.hand, { [resource]: 1 }, s.config.seats, s.version===3?ledgerFor(s.config):undefined);
     victim.losses++;
   }
   s.phase = s.resume;
@@ -231,10 +259,29 @@ function play(s, p, c) {
 }
 function apply(s, id, c, draw) {
   const p = s.players[id];
+  const ledger = s.version===3 ? ledgerFor(s.config) : undefined;
   if (s.phase === "trade" || c.type === "offer") return trade(s, id, c);
   if (s.phase === "action" && Object.hasOwn(costs, c.type))
     move(p.hand, s.bank, costs[c.type], s.config.seats);
   switch (c.type) {
+    case "playProgress":case "progressDiscard":
+      return playProgress(s,id,c);
+    case "supplyExchange":return resumeSupply(s,id);
+    case "progressChoose":case "progressBundle":{
+      const result=resolveProgress(s,id,c,draw);
+      if(result.dice)return roll(s,draw,result.dice);
+      if(result.resume==="production")distribute(s);
+      return;
+    }
+    case "develop":
+      return develop(s,p,c,cost=>move(p.hand,s.bank,cost,s.config.seats,ledger));
+    case "choose":
+      resolve(s,p,c);
+      if(s.phase==="production"&&!drainDraws(s))distribute(s);
+      return;
+    case "deploy":case "perimeter":case "promote":case "ready":
+    case "relocate":case "chase":case "retreat":
+      return unitStep(s,p,c,cost=>move(p.hand,s.bank,cost,s.config.seats,ledger));
     case "hub": {
       const due=F.choose(s,id,c.resource);
       if(due){settleClaims(s,due);if(s.phase==="distribution")distribute(s);}
@@ -271,6 +318,7 @@ function apply(s, id, c, draw) {
       }
       // turn counts card-play opportunities. cycle counts primary rolls.
       if(F.frontier(s)){s.fresh=[];s.moved=false;}
+      if(s.version===3)clearProgressTurn(s,id);
       s.turn++;
       s.used = false;
       if (s.role === "primary") {
@@ -284,7 +332,8 @@ function apply(s, id, c, draw) {
         s.role = "primary";
         s.cycle++;
         s.dice = null;
-      } else s.active = (s.active + 1) % s.players.length;
+        if(s.version===3)s.lastRoll=null;
+      } else {s.active = (s.active + 1) % s.players.length;if(s.version===3)s.lastRoll=null;}
       s.phase = "roll";
       return;
     case "habitat":
@@ -334,19 +383,19 @@ function apply(s, id, c, draw) {
       }
       return;
     case "batch": {
-      const plan = quote(legal(s, id), p.hand, c.give, c.want, s.config.seats);
+      const plan = quote(legal(s, id), p.hand, c.give, c.want, s.config.seats, ledger);
       requireRule(plan && plan.length > 1, "Invalid exchange group");
       requireRule(
         Object.entries(c.want).every(([k, n]) => s.bank[k] >= n),
         "Not enough cards in supply",
       );
-      move(p.hand, s.bank, c.give, s.config.seats);
-      move(s.bank, p.hand, c.want, s.config.seats);
+      move(p.hand, s.bank, c.give, s.config.seats, ledger);
+      move(s.bank, p.hand, c.want, s.config.seats, ledger);
       return;
     }
     case "exchange":
-      move(p.hand, s.bank, { [c.give]: c.rate }, s.config.seats);
-      move(s.bank, p.hand, { [c.take]: 1 }, s.config.seats);
+      move(p.hand, s.bank, { [c.give]: c.rate }, s.config.seats, ledger);
+      move(s.bank, p.hand, { [c.take]: 1 }, s.config.seats, ledger);
       return;
     case "buy":
       p.cards.push({ kind: s.deck.pop(), turn: s.turn });
@@ -358,12 +407,12 @@ function apply(s, id, c, draw) {
       return play(s, p, c);
     case "discard":
       requireRule(
-        validBundle(c.pay, s.config.seats) && count(c.pay) === s.owed[id],
+        validBundle(c.pay, s.config.seats, ledger) && count(c.pay) === s.owed[id],
         "Incorrect discard",
       );
-      move(p.hand, s.bank, c.pay, s.config.seats);
+      move(p.hand, s.bank, c.pay, s.config.seats, ledger);
       delete s.owed[id];
-      if (!Object.keys(s.owed).length) s.phase = "pirate";
+      if (!Object.keys(s.owed).length) afterDiscard(s);
       return;
     case "pirate":
       return activate(s, p, c, draw);
@@ -378,6 +427,7 @@ function matches(pattern, c, seats) {
       offer: ["give", "want"],
       counter: ["request"],
       discard: ["pay"],
+      progressBundle: ["pay"],
     }[pattern.type] ?? [];
   return (
     Object.keys(c).length === Object.keys(pattern).length + extra.length &&
@@ -393,7 +443,7 @@ function matches(pattern, c, seats) {
 }
 export function step(state, command, source = uniform) {
   requireRule(
-    state.version === (state.config.gameType==="frontier"?2:version) && command?.version === state.version,
+    state.version === rulesFor(state.config).version && command?.version === state.version,
     "Unsupported version",
   );
   if(F.frontier(state)) F.geometry(state);
@@ -432,7 +482,7 @@ export function step(state, command, source = uniform) {
       delete s.claims;
       delete s.remaining;
     }
-  } else if (["road", "base", "habitat", "guardian", "buy", "end"].includes(c.type))
+  } else if (s.version===3 || ["road", "base", "habitat", "guardian", "buy", "end"].includes(c.type))
     score(s);
   s.revision++;
   for (const award of ["route", "army"]) {
@@ -451,7 +501,7 @@ export function step(state, command, source = uniform) {
   return s;
 }
 export function replay({ version: v, config, initial, log }) {
-  requireRule(v === (config?.gameType==="frontier"?2:version), "Unsupported replay");
+  requireRule(v === rulesFor(config).version, "Unsupported replay");
   function consume(tape, fn) {
     let cursor = 0;
     const result = fn(() => tape[cursor++]);
@@ -463,8 +513,8 @@ export function replay({ version: v, config, initial, log }) {
     "Missing seat assignment",
   );
   let s = consume(initial, (draw) => create(config, draw));
-  if (v===2) requireRule(config.profileId===s.config.profileId &&
-    config.rulesetVersion===s.config.rulesetVersion, "Unpinned Frontier replay");
+  if (v>=2) requireRule(config.profileId===s.config.profileId &&
+    config.rulesetVersion===s.config.rulesetVersion, "Unpinned replay");
   for (const { command, random } of log)
     s = consume(random, (draw) => step(s, command, draw));
   return s;
@@ -502,7 +552,9 @@ export function project(s, viewer = null) {
       played,
       losses,
       resources: count(p.hand),
-      development: p.cards.length,
+      ...(s.version===3?{tracks:p.tracks,defender:p.defender,basic:types.reduce((n,k)=>n+p.hand[k],0),
+        commodities:commodities.reduce((n,k)=>n+p.hand[k],0)}:{}),
+      development: s.version===3?s.progressStock.players[id].privateIds.length:p.cards.length,
       inventory: inventory(s, id),
       revealed,
       ...own,
@@ -545,7 +597,8 @@ export function project(s, viewer = null) {
     lastTrade: s.lastTrade,
     lastRoll: s.lastRoll,
     lastAward: s.lastAward,
-    available: types.filter((k) => s.bank[k] > 0),
+    ...(s.version===3?{...progressView(s,viewer),goal:s.goal,units:s.units,retreat:s.retreat,raid:s.raid,claimsByTrack:s.claimsByTrack,choice:choiceView(s.decisions,viewer)}:{}),
+    available: (s.version===3?ledgerFor(config).keys:types).filter((k) => s.bank[k] > 0),
     deckSize: s.deck.length,
     ...(config.seats > 4
       ? { primary: s.primary, role: s.role, cycle: s.cycle }

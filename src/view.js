@@ -1,3 +1,6 @@
+import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary} from "./advanced.js";
+import {tracks} from "./rules/development.js";
+import {ledgerFor} from "./profiles.js";
 import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
 import { geometry, roverCost } from "./rules/frontier.js";
@@ -22,6 +25,7 @@ import {
   count,
   costs,
   buildingPoints,
+  structureNames,
 } from "./rules/world.js";
 import { botDelay } from "./schedule.js";
 import { local, decision } from "./local.js";
@@ -66,8 +70,7 @@ const has = (type) => !!legal(type);
 const caption = {
   road: "Road",
   rover: "Rover",
-  base: "Base",
-  habitat: "Habitat",
+  ...structureNames,
   buy: "Development card",
 };
 const award = { get route(){return s?.version===2?"Longest route":"Longest Road";}, army: "Largest Army" };
@@ -130,16 +133,16 @@ function costArt(type) {
 function guides() {
   const {title, objective, rows} = mission(s);
   const prices = s.version === 2 ? {...costs, rover:roverCost} : costs;
-  const build = Object.entries(prices).map(([type, price]) =>
+  const build = Object.entries(prices).filter(([k])=>s.version!==3||k!=="buy").map(([type, price]) =>
     `<div class="costRow">${costArt(type)}<div>${caption[type]}<small>${type==="buy"?"?":buildingPoints[type]??0} VP</small></div><div>${
       Object.entries(price).map(([k,n])=>bin({[k]:1}).repeat(n)).join("")
     }</div></div>`).join("") +
-    '<p>A Base replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>';
-  const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>Habitat 1 VP · Base 2 VP</p>` +
+    (s.version===3?advancedCosts():'<p>An Outpost replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>');
+  const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>Habitat 1 VP · Outpost 2 VP</p>` +
     rows.map(([heading,copy])=>`<h3>${heading}</h3><p>${copy}</p>`).join("");
-  put("#guides", [build,brief].map((content,i)=>{
-    const name=i?"Mission":"Building costs";
-    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${symbol(name)}</button>
+  put("#guides", [build,brief,...(s.version===3?[reference(s,seat)]:[])].map((content,i)=>{
+    const name=i===2?"Development":i?"Mission":"Building costs";
+    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${i===2?icon("research"):symbol(name)}</button>
       <article><div class="guide-title"><h2>${name}</h2><button aria-label="Close ${name}" title="Close ${name}">${symbol("cancel")}</button></div>
       <div class="guide-copy" tabindex="0">${content}</div></article></aside>`;
   }).join(""));
@@ -225,13 +228,32 @@ function put(q, html = "") {
 let alertText = "",
   currentNotice = "",
   noticeTimer;
+let reportedRaid=0,previousSites={},raidArrivalShown=false;
 function showNotice() {
+  const raid=s.lastRoll?.raid;
+  if(s.version!==3 || !raid || s.raid.position!==0)raidArrivalShown=false;
+  if(s.version===3 && raid){
+    const first=s.raid.arrivals>reportedRaid;
+    if(first){reportedRaid=s.raid.arrivals;raidArrivalShown=true;}
+    const summary=raidSummary(raid,previousSites,s.buildings,s.players,crew,first);
+    if(summary)message=summary;
+  }
+  if(s.version===3)previousSites=s.buildings;
   if (message) {
     currentNotice = message;
     message = "";
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
       currentNotice = "";
+      // The engine has already reset the attack counter. Show the arrival
+      // during the normal notice, then reveal the start position without
+      // affecting the game state, focus, camera or bot scheduler.
+      if(raidArrivalShown){
+        raidArrivalShown=false;
+        const start=map.querySelector(".raid-route .raid-stop")?.parentElement;
+        const marker=map.querySelector(".marauder")?.parentElement;
+        if(start&&marker)marker.setAttribute("transform",start.getAttribute("transform"));
+      }
       put("#notice", controller.warning || botFailure || alertText || "");
       crop(false);
     }, 5000);
@@ -426,6 +448,7 @@ function enter() {
       ? 0
       : decision(controller.view(null));
   s = controller.view(seat);
+  reportedRaid=0;previousSites={};raidArrivalShown=false;
   guides();
   render();
   crop(true);
@@ -435,7 +458,7 @@ function leave() {
   controller?.close?.();
   clearTimeout(timer);
   clearTimeout(noticeTimer);
-  currentNotice = "";
+  currentNotice = "";raidArrivalShown=false;
   clear();
   s = controller = null;
   crew = [];
@@ -540,10 +563,10 @@ function send(action,remaining=[]) {
     clear();
     const next = decision(result);
     if (
-      (action.type === "habitat" && old.phase === "initialHabitat") ||
+      ((action.type === "habitat" || action.type==="base") && old.phase === "initialHabitat") ||
       (action.type === "roll" && result.phase === "action")
     ) {
-      const gain = types.filter(
+      const gain = resourcesFor().filter(
         (k) => result.players[seat].hand[k] > old.players[seat].hand[k],
       );
       if (gain.length)
@@ -631,6 +654,21 @@ function reveal() {
 }
 function inspect(id) {
   if (!s || locked || waiting() || s.phase === "finished") return;
+  if(s.version===3){
+    if(mode==="deploy"){const a=legal("deploy",x=>x.vertex===id);if(a)send(a);return;}
+    if(mode==="march"||mode==="claimBase"){
+      const a=mode==="march"?legal("relocate",x=>x.vertex===selection&&x.to===id):
+        legal("develop",x=>x.track===selection&&x.vertex===id);
+      if(a)send(a);
+      return;
+    }
+    if(s.phase==="retreat"||s.phase==="decision"||s.phase==="progress"){
+      const a=s.actions.find(x=>x.vertex===id||x.target===id||(mode==="progressDevelop"&&x.target===selection+"|"+id));
+      if(id&&a)send(a);
+      else if(id&&s.actions.some(x=>x.target?.startsWith?.(id+"|"))){selection=id;render();}
+      return;
+    }
+  }
   if(s.version===2) {
     if(s.phase==="recover"){
       const choices=s.actions.filter(a=>a.edge===id);
@@ -764,6 +802,7 @@ function header() {
     render();
   });
   content += btn("Building costs", () => visitGuide(0)) + btn("Mission", () => visitGuide(1));
+  if(s.version===3)content+=btn(icon("research"),()=>visitGuide(2),false,"","Development");
   if (menu === "leave")
     content = "Leave this game? " + btn("Leave game", leave, false, "danger");
   put("#tools", menu ? content : "");
@@ -859,6 +898,85 @@ function fleetReport(s){
   if(!r)return "";
   return "Convoy "+r.power+(r.safe?" · Safe":r.results.map(a=>" · "+crew[a.id].name+" "+(a.result>0?"+1":a.result<0?"−"+a.lost:"tie")).join(""));
 }
+const resourcesFor=()=>s.version===3?ledgerFor(s.config).keys:types;
+const confirmAction=(a,name=pretty(a.type),glyph=a.type)=>btn(icon(glyph),()=>send(a),false,"primary",name);
+let dieChoice;
+const controls=[1,1];
+function progressPanel(){
+  const c=s.progressChoice;
+  if(c.actor!==seat)return "";
+  if(dieChoice!==c.id){dieChoice=c.id;controls.fill(1);}
+  const choices=s.actions.filter(a=>a.type==="progressChoose");
+  const bundle=legal("progressBundle");
+  if(bundle){
+    const countLabel=(c.mode==="give"?"Give ":"Discard ")+count(give)+" / "+c.quantity;
+    // The confirmation is intentionally hidden until the bundle is complete,
+    // but the required count must remain visible even before the first tap.
+    return '<span class="bundle-count">'+countLabel+'</span>'+removable(give)+
+      btn(countLabel,()=>send({...bundle,pay:give}),count(give)!==c.quantity);
+  }
+  if(choices.some(a=>/^[1-6]:[1-6]$/.test(a.target))){
+    const pair=choices.find(a=>a.target===controls.join(":"));
+    return controls.map((n,i)=>btn(die(n,true),()=>{controls[i]=n%6+1;render();},false,i?"red-die":"",i?"Cycle red die":"Cycle white die")).join("")+
+      btn("Confirm",()=>send(pair),!pair,"primary");
+  }
+  if(c.kind==="develop"){
+    if(mode==="progressDevelop")return "Select an eligible Outpost for "+pretty(selection)+close();
+    return trackKeys.filter(k=>choices.some(a=>a.target.split("|")[0]===k)).map(k=>{
+      const a=choices.find(a=>a.target===k);
+      return btn(icon(k),()=>{if(a)send(a);else {mode="progressDevelop";selection=k;render();}},false,"",pretty(k))+" "+pretty(k);
+    }).join(" ");
+  }
+  return choices.map(a=>{
+    const value=String(a.target),[v,rank]=value.split("|");
+    if(/^(?:v-?\d+,|ev-?\d+,|t-?\d+,)/.test(v))return rank&&selection===v?
+      btn('<svg viewBox="-27 -27 54 54">'+helmet(Number(rank),false,crew[seat].color)+'</svg>',()=>send(a),false,"","Rank "+rank):"";
+    const player=c.kind==="player"&&crew[Number(value)];
+    const key=c.reveal?.find?.(x=>x.id===value)?.key??s.progress?.[seat]?.hand?.find(x=>x.id===value)?.key??value;
+    const resource=resourcesFor().includes(value);
+    const text=player?pretty(player.name):resource?label(value):pretty(key);
+    return '<span class="progress-option">'+btn(player?avatar(Number(value)):resource?stack(value,c.reveal?.[value]??1):value==="done"?symbol("confirm"):icon(key),()=>send(a),false,"",text)+text+"</span>";
+  }).join("");
+}
+function advancedInfo(){
+  if(s.phase==="progress"){
+    const c=s.progressChoice, text=pretty(c.card)+" · "+({player:"Choose a player",dice:"Choose the production dice",develop:"Choose a development track",tile:"Choose a highlighted hex",edge:"Choose a highlighted edge",vertex:"Choose a highlighted position","take-resource":"Choose a resource","take-progress":"Choose a progress card",bundle:"Select cards in your hand","return-commodity":"Choose a commodity to exchange","remove-guardian":"Choose a Guardian","place-guardian":"Choose a position and rank",retreat:"Choose a retreat position"}[c.kind]??pretty(c.kind));
+    return text+(!["bundle","return-commodity"].includes(c.kind)?progressPanel():"");
+  }
+  if(s.phase==="retreat")return "Retreat · Choose a highlighted vertex";
+  if(s.phase==="decision")return {vertex:"Select an Outpost to downgrade",track:"Choose a development track",resource:"Choose a resource"}[s.choice.kind];
+  if(s.phase==="initialHabitat")return has("base")?"Place your Outpost":"Place your Habitat";
+  if(s.phase==="initialRoad")return "Place your Road next to the new structure";
+  if(mode==="deploy")return "Deploy Guardian · Select a highlighted vertex"+close();
+  if(mode==="march")return "Move Guardian · Select destination"+close();
+  if(mode==="claimBase")return "Choose an Outpost for your "+pretty(selection)+" Base"+close();
+  if(mode==="level"){
+    const n=mine().tracks[selection], a=legal("develop",x=>x.track===selection);
+    return pretty(selection)+" · Level "+n+(n===5?" · Maximum":bin({[tracks[selection]]:n+1},mine().hand))+
+      (a?btn(icon("promote"),()=>{if(a.vertex){mode="claimBase";render();}else send(a);},false,"primary","Upgrade "+pretty(selection)):"")+close();
+  }
+  if(mode==="progressCard"){
+    const card=s.progress?.[seat].hand.find(c=>c.id===selection);
+    if(!card)return close();
+    return pretty(card.key)+(cardDescriptions[card.key]?' <span class="card-description">'+cardDescriptions[card.key]+"</span>":"")+s.actions.filter(a=>a.cardId===selection&&["playProgress","progressDiscard"].includes(a.type))
+      .map(a=>confirmAction(a,a.type==="playProgress"?"Play "+pretty(card.key):"Discard "+pretty(card.key),a.type==="playProgress"?"ready":a.type)).join("")+close();
+  }
+  if(mode==="inspect"){
+    const unit=s.units[selection], b=s.buildings[selection];
+    if(unit&&unit.owner!==seat)return "Guardian "+unit.rank+(unit.ready?" · Ready":" · Standby")+close();
+    const options=s.actions.filter(a=>a.vertex===selection&&["ready","promote","deploy","perimeter","chase"].includes(a.type));
+    const move=legal("relocate",a=>a.vertex===selection);
+    if(!unit&&!options.length&&!b?.baseTrack&&!b?.perimeter)return;
+    const title=unit?"Guardian "+unit.rank+(unit.ready?" · Ready":" · Standby"):
+      b?(b.baseTrack?pretty(b.baseTrack)+" Base":"Outpost")+(b.perimeter?" · Perimeter":""):"";
+    const prices={ready:{F:1},promote:{O:1,W:1},deploy:{O:1,W:1},perimeter:{M:2}};
+    const build=legal("habitat",a=>a.vertex===selection);
+    return title+(build?cost("habitat",build):"")+
+      (unit&&!unit.ready&&!options.some(a=>a.type==="ready")?bin({F:1},mine().hand):"")+
+      options.map(a=>bin(prices[a.type]??{})+confirmAction(a,a.type==="perimeter"?"Build Perimeter":pretty(a.type)+" Guardian")).join("")+
+      (move?btn(icon("relocate"),()=>{mode="march";render();},false,"","Move Guardian"):"")+(build?"":close());
+  }
+}
 function instructions() {
   if(mode==="projects"&&s.projects)return projectDock();
   if (mode === "player" && !controller.paused && !botFailure) {
@@ -874,17 +992,17 @@ function instructions() {
       (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences · ":"")+
       (s.research?s.research.data[p.id]+" Research data · "+s.research.reserve+" reserve · ":"")+
       (s.expedition?s.expedition.points[p.id]+" reward VP · "+s.expedition.pending[p.id].length+" pending stations · ":"")+
-      p.resources +
-      " resources · " +
-      p.development +
-      " cards · " +
+      (s.version===3?p.basic+" resources · "+p.commodities+" commodities · "+(s.progress?.[p.id]?.held??0)+" progress cards · "+
+        (s.progress?.[p.id]?.awards??[]).map(pretty).join(" ")+
+        " · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · ":
+        p.resources+" resources · "+p.development+" cards · ")+
       (5 - i.habitat - Number(!!s.fleet?.lanes[p.id].lairs)) +
       " Habitats · " +
       (4 - i.base) +
-      " Bases · " +
+      " Outposts · " +
       (15 - i.road) +
       " Roads · " + (s.version===2?(15-i.rover)+" Rovers · ":"") +
-      p.played.filter((c) => c === "guardian").length +
+      (s.version===3?Object.values(s.units).filter(u=>u.owner===p.id).length:p.played.filter((c) => c === "guardian").length) +
       " Guardians" +
       (s.route === p.id ? " · "+award.route : "") +
       (s.army === p.id ? " · Largest Army" : "") +
@@ -951,6 +1069,10 @@ function instructions() {
       handoff() +
       btn("Reveal hand", reveal, false, "primary")
     );
+  if(s.version===3){
+    const info=advancedInfo();
+    if(info!==undefined)return info;
+  }
   if(s.version===2){
     if(mode==="route"||mode==="relocate") return routePanel();
     if(s.phase==="hub") return s.fleet?"Choose resource · "+s.choicesDue:"Resource hub · Choose "+s.choicesDue;
@@ -1081,7 +1203,7 @@ function removable(bundle) {
     .join("");
 }
 function selector(filter) {
-  return types
+  return resourcesFor()
     .map((k) =>
       btn(
         stack(k, 1),
@@ -1113,7 +1235,7 @@ function outgoing() {
   const valid =
     count(give) > 0 &&
     count(want) > 0 &&
-    !types.some((k) => give[k] && want[k]);
+    !resourcesFor().some((k) => give[k] && want[k]);
   const plan = valid ? controller.quote(seat, give, want) : null;
   controllerPlan = plan || [];
   const station = plan?.some((u) => u.rate < 4);
@@ -1174,7 +1296,7 @@ function incoming() {
       btn(
         "OK",
         () => send({ type: "counter", request: want }),
-        !count(want) || types.every((k) => want[k] === offer.give[k]),
+        !count(want) || resourcesFor().every((k) => want[k] === offer.give[k]),
         "primary",
       ) +
       btn("Cancel", () => choose())
@@ -1259,8 +1381,8 @@ function bottom() {
   const p = mine(),
     discard = !waiting() && s.phase === "discard",
     incomingOffer = !waiting() && s.phase === "trade";
-  const picking = discard || mode === "trade";
-  const limit = discard ? s.owed[seat] : Infinity;
+  const picking = discard || mode === "trade" || has("progressBundle");
+  const limit = discard ? s.owed[seat] : s.progressChoice?.quantity??Infinity;
   const panel = discard
     ? count(give) +
       " / " +
@@ -1281,7 +1403,10 @@ function bottom() {
           : ["plenty", "monopoly"].includes(mode)
             ? cardChoice()
             : "";
-  if(!waiting() && s.phase==="hub"){
+  if(!waiting()&&s.phase==="progress")put("#panel",["bundle","return-commodity"].includes(s.progressChoice.kind)?progressPanel():"");
+  else if(!waiting()&&s.phase==="decision")put("#panel",s.actions.filter(a=>a.type==="choose"&&s.choice.kind!=="vertex").map(a=>
+    btn(s.choice.kind==="resource"?stack(a.target,1):icon(a.target),()=>send(a),false,"",s.choice.kind==="resource"?label(a.target):pretty(a.target))).join(""));
+  else if(!waiting() && s.phase==="hub"){
     const due=s.choicesDue;
     put("#selector",selector(k=>count(want)<due && !!legal("hub",a=>a.resource===k)));
     put("#panel",removable(want)+btn("Confirm",()=>{
@@ -1290,7 +1415,7 @@ function bottom() {
       for(const resource of choices) send({type:"hub",resource});
     },count(want)!==due,"primary"));
   } else put("#panel", panel);
-  const resources = types
+  const resources = resourcesFor()
     .map((k) => {
       const n = p.hand[k] - (give[k] || 0);
       return btn(
@@ -1324,6 +1449,16 @@ function bottom() {
         "</small></span>",
     )
     .join("");
+  let trackControls="";
+  if(s.version===3){
+    dev+=(s.progress?.[seat]?.hand??[]).map(c=>btn(icon(c.key),()=>{
+      clear();mode="progressCard";selection=c.id;render();
+    },!["action","roll"].includes(s.phase),"dev",pretty(c.key))).join("");
+    trackControls=trackKeys.map(k=>btn(icon(k)+"<small>"+p.tracks[k]+"</small>",()=>{
+      clear();mode="level";selection=k;render();
+    },!["action","roll"].includes(s.phase),"level",pretty(k)+" level "+p.tracks[k])).join("");
+    if(has("supplyExchange"))dev+=btn("Supply",()=>send(legal("supplyExchange")));
+  }
   const own=s.projects?.[seat];
   const showProjects=()=>choose(mode==="projects"?"":"projects");
   if(own)dev+=btn(projectArt(own.id).repeat(Math.max(1,own.level)),showProjects,false,
@@ -1337,12 +1472,14 @@ function bottom() {
         !has("offer") && !has("exchange"),
         "trade",
       ) +
-      btn(
+      (s.version===3?"":btn(
         "Buy card",
         () => choose(mode === "buy" ? "" : "buy"),
         !has("buy"),
         "buy",
-      ) +
+      )) +
+      trackControls+
+      (s.version===3&&has("deploy")?btn(icon("deploy"),()=>{clear();mode="deploy";render();},false,"","Deploy Guardian"):"")+
       ((has("reserve")||has("construct"))?btn(projectArt(own?.id??0),()=>choose("projects"),
         false,has("construct")?"primary":"",has("construct")?"Construct level":"Projects"):"")+
       "</div><div id='hand'>" +
@@ -1386,7 +1523,7 @@ function results() {
       (s.winners?.length>1?"Joint winners · "+s.winners.map(id=>crew[id].name).join(", "):crew[s.winner].name+" wins") +
       "</h2>"+(s.projects?.[s.winner]?'<div class="project-complete">'+projects[s.projects[s.winner].id].name+
         '<span class="project-stack">'+projectArt(s.projects[s.winner].id).repeat(Math.max(1,s.projects[s.winner].level))+'</span></div>':"")+
-      "<table><tr><th>Player</th><th>VP</th>"+(s.research?"<th>Data</th>":"")+"<th>Habitats</th><th>Bases</th><th>Roads</th>" + (s.version===2?"<th>Rovers</th>":"") + "</tr>" +
+      "<table><tr><th>Player</th><th>VP</th>"+(s.research?"<th>Data</th>":"")+"<th>Habitats</th><th>Outposts</th><th>Roads</th>" + (s.version===2?"<th>Rovers</th>":"") + "</tr>" +
       s.players
         .slice()
         .sort((a, b) => b.points - a.points || (s.research?s.research.data[b.id]-s.research.data[a.id]:0))
@@ -1426,10 +1563,12 @@ function showProduction() {
       ? count(roll.dice)
       : 0;
   const display = $("#turn-roll");
+  display.classList.toggle("advanced",s.version===3);
   display.hidden = !total || s.phase === "finished";
   if (!display.hidden) {
     display.setAttribute("aria-label", "Dice: " + roll.dice.join(" and "));
-    display.innerHTML = roll.dice.map((n) => die(n, true)).join("");
+    display.innerHTML = roll.dice.map((n) => die(n, true)).join("")+(roll.event?icon(roll.event):"");
+    if(roll.event)display.setAttribute("aria-label",display.getAttribute("aria-label")+" · "+pretty(roll.event));
   }
   const blocked = roll?.blockedTile ?? s.pirate;
   for (const token of map.querySelectorAll(".token")) {
@@ -1473,6 +1612,14 @@ function fitCrew() {
 window.addEventListener("resize", fitCrew);
 function render() {
   document.body.toggleAttribute("data-frontier",s.version===2);
+  if(s.version===3){
+    const guide=$("#guides .guide:nth-child(3) .guide-copy");
+    if(guide&&!locked){
+      const content=reference(s,seat);
+      if(guide.dataset.frame!==content){guide.innerHTML=content;guide.dataset.frame=content;}
+    }
+    if(guide&&locked){guide.innerHTML="";delete guide.dataset.frame;}
+  }
   handlers = [];
   const active = document.activeElement;
   const focus = active?.getAttribute("aria-label");
@@ -1510,14 +1657,14 @@ function render() {
   bottom();
   // The cost panel identifies a site even before rolling or when short of cards.
   const marked =
-    s.phase === "pirate" || mode==="route" || mode==="relocate" || mode==="recover" ||
+    s.phase === "pirate" || mode==="march" || mode==="claimBase" || mode==="route" || mode==="relocate" || mode==="recover" ||
     (mode === "inspect" && info.querySelector(".cost-caption"))
       ? selection
       : "";
-  const key = [s.revision, marked, locked, landing, seat, s.version===2?mode:""].join("|");
+  const key = [s.revision, marked, locked, landing, seat, s.version>=2?mode:"",s.version===3&&raidArrivalShown].join("|");
   let bounds;
   if (previousMap !== key) {
-    bounds = renderMap(map, s, crew, marked, landing, seat, mode);
+    bounds = renderMap(map, s, crew, marked, landing, seat, mode, raidArrivalShown);
     const ship = map.querySelector(".rocket");
     if (ship) {
       const finish = () => {
@@ -1560,13 +1707,7 @@ document.addEventListener("keydown", (e) => {
 const testTable =
   ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) &&
   location.search === "?test-table";
-// Bound the startup wait, but keep late sprites for future offline redraws.
-let deadline;
-await Promise.race([
-  retainSprites(),
-  new Promise((resolve) => {
-    deadline = setTimeout(resolve, 1500);
-  }),
-]);
-clearTimeout(deadline);
+// Start sprite caching in parallel with the ready home UI. The initial HTML
+// already reserves the header height and shows the matching home composition.
+void retainSprites();
 homeScreen(testTable);

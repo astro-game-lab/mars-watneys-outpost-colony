@@ -1,6 +1,7 @@
+import {helmet,wall,baseArt,pretty,marauderArt} from "./advanced.js";
 import {projects} from "./rules/projects.js";
 import { geometry } from "./rules/frontier.js";
-import { boardFor } from "./rules/world.js";
+import { boardFor, structureLabel } from "./rules/world.js";
 import { colors, terrains, resourceFile, sprite } from "./art.js";
 
 
@@ -14,7 +15,122 @@ const frontierTerrain = {
   unknown:["Unknown terrain",null,"white"], hub:["Resource hub",null,"#cd963e"],
 };
 const oldFog=new WeakMap();
-export function renderMap(map, s, crew, selection, landing, seat, mode="") {
+// This decorative route is not part of the playable graph. Eight positions
+// represent exactly seven advances of one hex-edge length. The last position
+// is the apex of an unused coastal triangle, at the adjacent virtual hex centre.
+const marauderRoutes=new Map();
+export function marauderRoute(graph, stations) {
+  const large=graph.tiles.length===30, key=large+":"+stations.map(s=>s.edge).sort().join("|");
+  if(marauderRoutes.has(key))return marauderRoutes.get(key);
+  const preferred=[[-6,-4],[-6,-2],[-7,-1],[-7,1],[-6,2],[-6,4],[-5,5],[-4,6]]
+    .map(([x,y])=>[x-(large?1:0),y]);
+  const xy=([x,y])=>[x*45*Math.sqrt(3),y*45];
+  const lattice=p=>[Math.round(p[0]/(45*Math.sqrt(3))),Math.round(p[1]/45)];
+  const coord=v=>xy([v.x,v.y]);
+  const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const lineDistance=(q,a,b)=>{
+    const [x,y]=a,[u,v]=b,[qx,qy]=q,dx=u-x,dy=v-y;
+    const t=Math.max(0,Math.min(1,((qx-x)*dx+(qy-y)*dy)/(dx*dx+dy*dy)));
+    return Math.hypot(qx-x-t*dx,qy-y-t*dy);
+  };
+  const stationIds=new Set(stations.map(s=>s.edge));
+  const outward=edge=>{
+    const [a,b]=edge.ends.map(id=>coord(graph.vertices.get(id)));
+    const [x,y]=mid(a,b), dx=b[0]-a[0],dy=b[1]-a[1],sign=Math.sign(x*dy-y*dx);
+    const tip=[x+sign*dy*Math.sqrt(3)/2,y-sign*dx*Math.sqrt(3)/2];
+    const pad=Math.abs(x)>Math.abs(y)?[tip[0]+Math.sign(x)*72,tip[1]-9]:
+      [tip[0],tip[1]+Math.sign(y)*66-9];
+    return {a,b,tip,pad};
+  };
+  // Resolve decorative pads independently of the rates and triangles. If a
+  // pad occupies an edge of the desired track, tuck it a little farther out
+  // from its station. It remains on the same outward axis.
+  const stationArt=stations.map(({edge})=>({edge,...outward(graph.edges.get(edge))})).sort((a,b)=>a.edge.localeCompare(b.edge));
+  const obstruction=stationArt.map(({tip})=>({at:tip,r:18}));
+  const real=[...graph.vertices.values()].map(coord);
+  const playable=new Set([...graph.vertices.values()].map(v=>String([v.x,v.y])));
+  const tiles=new Set(graph.tiles.map(t=>String([t.x,t.y])));
+  // Build only the external hex-edge lattice. The playable board is not
+  // modified, and all route stops except the final apex are lattice vertices.
+  const links=new Map(), offsets=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]];
+  const parity=(graph.tiles[0].x-graph.tiles[0].y/3)&1;
+  for(let r=-6;r<=6;r++)for(let x=-13;x<=0;x++){
+    if(((x-r)&1)!==parity||tiles.has(String([x,3*r])))continue;
+    const corners=offsets.map(([dx,dy])=>[x+dx,3*r+dy]);
+    for(let i=0;i<6;i++){
+      const p=corners[i],q=corners[(i+1)%6];
+      for(const [a,b] of [[p,q],[q,p]]){
+        const k=String(a);if(!links.has(k))links.set(k,new Map());
+        links.get(k).set(String(b),b);
+      }
+    }
+  }
+  const maxY=Math.max(...graph.tiles.map(t=>Math.abs(t.y)))+2;
+  const clearStop=(p,margin=28)=>p[0]<0&&Math.abs(p[1])<=maxY&&!playable.has(String(p))&&
+    real.every(q=>near(xy(p),q)>=48)&&obstruction.every(({at,r})=>near(xy(p),at)>=r+margin);
+  const clearLink=(a,b)=>obstruction.every(({at,r})=>lineDistance(at,xy(a),xy(b))>=r+5);
+  function resolvePads(path){
+    const stops=path.map(xy), shifts={}, placed=[];
+    let cost=0;
+    for(const station of stationArt){
+      const {edge,tip,pad}=station;
+      const dx=pad[0]-tip[0],dy=pad[1]-tip[1]+9;
+      const norm=Math.hypot(dx,dy),axis=[dx/norm,dy/norm];
+      let chosen;
+      for(let n=0;n<=48;n+=6){
+        const at=[pad[0]+axis[0]*n,pad[1]+axis[1]*n];
+        if(stops.some(p=>near(at,p)<50)||stops.slice(1).some((p,i)=>lineDistance(at,p,stops[i])<30))continue;
+        if(real.some(q=>near(at,q)<40)||stationArt.some(q=>near(at,q.tip)<43)||
+          placed.some(q=>near(at,q)<45)||stationArt.some(q=>q.edge!==edge&&near(at,q.pad)<45))continue;
+        chosen={at,n};break;
+      }
+      if(!chosen)return null;
+      placed.push(chosen.at);cost+=chosen.n/90;
+      if(chosen.n)shifts[edge]=chosen.at;
+    }
+    return {shifts,cost};
+  }
+  let best,score=Infinity;
+  function search(path,cost,edge){
+    if(cost>=score)return;
+    if(path.length===8){
+      if(path[0][1]<=path.at(-1)[1]-3&&clearStop(path[0],30)){
+        const pads=resolvePads(path);
+        if(pads&&cost+pads.cost<score){
+          best={stops:path,edge:edge.id,pads:pads.shifts};score=cost+pads.cost;
+        }
+      }
+      return;
+    }
+    const i=7-path.length, from=path[0];
+    for(const p of links.get(String(from))?.values()??[]){
+      if(path.some(q=>String(q)===String(p))||!clearStop(p)||!clearLink(p,from))continue;
+      // Favor the approved board-parallel route and a downward journey;
+      // a small bend may be necessary to pass a station pad.
+      const delta=near(xy(p),xy(preferred[i]))/90;
+      search([p,...path],cost+delta*delta+(p[1]>from[1]?2:0),edge);
+    }
+  }
+  for(const edge of graph.edges.values()){
+    if(edge.tiles.length!==1||stationIds.has(edge.id))continue;
+    const {a,b,tip}=outward(edge), end=lattice(tip);
+    if(end[0]>=-2||end[1]<0||Math.abs(end[1])>maxY||!clearStop(end))continue;
+    const delta=near(tip,xy(preferred[7]))/90;
+    for(const [dx,dy] of offsets){
+      const p=[end[0]+dx,end[1]+dy];
+      if(!links.has(String(p))||!clearStop(p)||!clearLink(p,end))continue;
+      if(lineDistance(xy(p),a,b)<30)continue;
+      const d=near(xy(p),xy(preferred[6]))/90;
+      search([p,end],4*delta*delta+d*d+(p[1]>end[1]?3:0),edge);
+    }
+  }
+  if(!best)throw Error("No unobstructed Marauder edge route");
+  if(marauderRoutes.size>=64)marauderRoutes.clear();
+  const value=Object.freeze({edge:best.edge,stops:Object.freeze(best.stops.map(Object.freeze)),pads:Object.freeze(Object.fromEntries(Object.entries(best.pads).map(([k,v])=>[k,Object.freeze(v)])))});
+  marauderRoutes.set(key,value);
+  return value;
+}
+export function renderMap(map, s, crew, selection, landing, seat, mode="", raidArrival=false) {
   const fixture=s.version===2?geometry(s):null;
   const previous=oldFog.get(map);
   const fog=new Set();
@@ -37,6 +153,15 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
   }
   for (const v of graph.vertices.values()) include(coords(v), 30, 30);
   const targets = new Set(s.actions.flatMap(a=>{
+    if(mode==="deploy")return a.type==="deploy"?[a.vertex]:[];
+    if(mode==="march")return a.type==="relocate"&&a.vertex===selection?[a.to]:[];
+    if(mode==="claimBase")return a.type==="develop"&&a.track===selection?[a.vertex]:[];
+    if(a.type==="progressChoose"||a.type==="choose"){
+      const parts=String(a.target).split("|");
+      if(mode==="progressDevelop")return parts[0]===selection?[parts[1]]:[];
+      if(["research","commerce","security"].includes(parts[0]))return [];
+      return [parts[0]];
+    }
     if(mode==="relocate") return a.from===selection?[a.edge]:[];
     if(a.type==="moveRover") return [a.from];
     if(a.piece && mode.startsWith("piece-") && mode!=="piece-"+a.piece) return [];
@@ -89,7 +214,26 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
   const borders = new Map();
   let fills = "",
     art = "",
-    hits = "";
+    hits = "",raidLayout;
+  if(s.version===3){
+    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations);
+    const route=stops.map(([x,y])=>coords({x,y}));
+    const end=route.at(-1), [a,b]=graph.edges.get(edge).ends.map(point);
+    const xmin=Math.min(...route.map(p=>p[0]))-28,xmax=Math.max(...route.map(p=>p[0]))+28;
+    const ymin=Math.min(...route.map(p=>p[1]))-28,ymax=Math.max(...route.map(p=>p[1]))+28;
+    // Stable footprint includes the Marauder at any stop, independent of the
+    // currently occupied position (and therefore of the guide/camera bounds).
+    const envelope='<rect class="raid-envelope" x="'+xmin+'" y="'+ymin+'" width="'+(xmax-xmin)+'" height="'+(ymax-ymin)+'" stroke="none" fill="none"/>';
+    fills+='<g class="raid-route" stroke="#ffd2a3" fill="none">'+envelope+
+      '<polygon class="raid-arrival" points="'+[a,end,b].join(" ")+'" fill="#926144" stroke="#ffcc92" stroke-width="2"/>'+
+      '<polyline points="'+route.join(" ")+'" stroke="#38292a" stroke-dasharray="2 8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>'+
+      '<polyline points="'+route.join(" ")+'" stroke-dasharray="2 8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'+
+      route.map((p)=>{
+        include(p,28,28);
+        return group(p,'<circle class="raid-stop" r="5" stroke-width="2.5" fill="#ffd2a3"/>');
+      }).join("")+'</g>';
+    art+=group(route[raidArrival?7:s.raid.position],'<g class="marauder" role="img" aria-label="Marauder">'+marauderArt()+'</g>');
+  }
   for(const [piece,[x,row]] of Object.entries(fixture?.frame??{})){
     if((piece==="travel"?s.travel:s.pirate)!=="frame")continue;
     const at=coords({x,y:row*3});
@@ -143,6 +287,8 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
     fills += poly + `class="terrain" fill="${color}" fill-opacity=".5"/>`;
     if(k==="unknown") fog.add(id);
     art += group(coords(t), token);
+    // Layer the Trade Envoy over the resource artwork, beside the number.
+    if(s.envoy?.tile===id)art+=group(offset(coords(t),41,-29),'<g class="trade-envoy" role="img" aria-label="Trade Envoy"><circle r="16" fill="#162636" stroke="'+crew[s.envoy.owner].color+'" stroke-width="3"/>'+stamp("assets/trading-cargo-packages.webp",26)+'</g>');
     if(fixture && k!=="unknown" && previous?.profile===s.config.profileId && previous.revision<s.revision && previous.fog.has(id))
       art+=poly+'class="fog-reveal" fill="white"/>';
     hits +=
@@ -214,6 +360,10 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
           ? group([0, -3], stamp("assets/base.webp", 52))
           : stamp("assets/habitat.svg", 43));
     }
+    const unit=s.units?.[v];
+    if(unit)shape='<g class="guardian-chit" transform="scale(.82)">'+helmet(unit.rank,unit.ready,crew[unit.owner].color)+'</g>';
+    if(piece?.baseTrack)shape=baseArt(piece.baseTrack,crew[piece.owner].color);
+    if(piece?.perimeter)shape+=wall(crew[piece.owner].color);
     if(s.fleet&&!piece){
       s.fleet.lanes.forEach((l,i)=>{
         if(l.beach!==v&&l.fort!==v)return;
@@ -258,10 +408,10 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
       '<circle r="22" ' +
         target(
           v,
-          piece
+          unit?"Guardian "+unit.rank+(unit.ready?" ready":" standby"):piece?.baseTrack?pretty(piece.baseTrack)+" Base":piece
             ? piece.owner === null
               ? "Neutral Habitat"
-              : piece.kind + " · " + crew[piece.owner].name
+              : structureLabel(piece) + " · " + crew[piece.owner].name
             : site?"Research station · "+site.number+" · "+site.supply+" data":"Empty Habitat site",
         ) +
         "/>",
@@ -294,10 +444,11 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
     const inset = obstructions.some(overlaps) || occupiedTips.some(overlaps);
     const pos = inset ? along(altitude-43) : apex;
     occupiedTips.push(apex);
-    const pad = fixture ? along(altitude+64) :
+    let pad = fixture ? along(altitude+64) :
       Math.abs(x) > Math.abs(y)
         ? [pos[0] + Math.sign(x) * 72, pos[1]]
         : [pos[0], pos[1] + Math.sign(y) * 66];
+    if(raidLayout?.pads[edge]){const [px,py]=raidLayout.pads[edge];pad=[px,py+9];}
     include(pos, 34, 22);
     include([pad[0], pad[1] - 15], 32, 40);
     const any = k === "any";
@@ -355,6 +506,13 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
       tile.onfocus = () => paint(tile.dataset.id);
       tile.onblur = () => paint();
     }
+  }
+  if (s.version === 3 && map.isConnected) {
+    const route = map.querySelector(".raid-route").getBBox();
+    // Use the actual visual artwork (including station pads), not a symmetric
+    // pan safety rectangle. Keep the same gutter on both sides of the board.
+    const picture = map.firstElementChild.getBBox();
+    bounds.guides = {left:Math.min(route.x,picture.x), right:picture.x+picture.width};
   }
   return bounds;
 }

@@ -1,6 +1,6 @@
 import { inventoryFor } from "./inventory.js";
 // Supported seat counts, setup options and board validation.
-import { boardFor } from "./rules/world.js";
+import { boardFor, types } from "./rules/world.js";
 import { compileSlots } from "./board.js";
 
 function freeze(x) {
@@ -24,10 +24,37 @@ export const scenarios = freeze([
   ["uncharted-lands", "Uncharted Lands", variable, variable, "home"],
 ].map(([id, name, small, large, start]) => ({ id, name, small, large, start })));
 
+// New profiles can be inspected by tests before either runtime can start them.
+const modes = freeze({
+  base: { version: 1, enabled: true },
+  frontier: { version: 2, enabled: true },
+  ascendancy: { version: 3, enabled: true },
+});
+export function rulesFor({gameType = "base"} = {}) {
+  if (typeof gameType !== "string" || !Object.hasOwn(modes, gameType))
+    throw Error("Unknown game type");
+  return modes[gameType];
+}
+export function activeVersion(config) {
+  const rules = rulesFor(config);
+  if (!rules.enabled) throw Error("Unsupported version");
+  return rules.version;
+}
+// Keep the original five-key hand and bag functions independent of new modes.
+export const commodities = freeze(["electronics", "lifeSupport", "fuel"]);
+export function ledgerFor(config) {
+  const { seats } = resolveProfile(config);
+  const advanced = rulesFor(config).version === 3;
+  const keys = advanced ? [...types, ...commodities] : [...types];
+  const basic = boardFor(seats).bank;
+  const caps = Object.fromEntries(keys.map(key =>
+    [key, types.includes(key) ? basic : seats > 4 ? 18 : 12]));
+  return freeze({ keys, caps });
+}
 const cache = new Map();
 export function options(gameType, seats, scenarioId) {
   if (![3,4,5,6].includes(seats)) throw Error("Unsupported seats");
-  if (gameType === "base" && scenarioId === undefined) return both;
+  if ((gameType === "base" || gameType === "ascendancy") && scenarioId === undefined) return both;
   const item = scenarios.find(x => x.id === scenarioId);
   if (gameType !== "frontier" || !item) throw Error("Unsupported scenario");
   return seats > 4 ? item.large : item.small;
@@ -35,7 +62,8 @@ export function options(gameType, seats, scenarioId) {
 
 export function resolveProfile(config) {
   const { gameType = "base", scenarioId, seats, mode, fair, rulesetVersion, profileId } = config;
-  const base = gameType === "base";
+  const base = gameType === "base", advanced = gameType === "ascendancy";
+  if (advanced && config.mapRevision !== undefined) throw Error("Invalid map revision");
   if (!options(gameType, seats, scenarioId).includes(mode) ||
       (fair !== undefined && typeof fair !== "boolean")) throw Error("Invalid setup");
   const id = [gameType, scenarioId, seats, mode, "v1"].filter(x => x !== undefined).join("/");
@@ -47,9 +75,9 @@ export function resolveProfile(config) {
     const automatic = base && mode === "fixed";
     cache.set(id, freeze({
       gameType, scenarioId, seats, mode, profileId: id, rulesetVersion: 1,
-      label: base ? "Base" : scenarioId === "territories" && seats > 4
+      label: advanced ? "Ascendancy" : base ? "Base" : scenarioId === "territories" && seats > 4
         ? "Six Territories" : item.name,
-      board: base ? boardFor(seats) : inventoryFor(scenarios.indexOf(item)+1, seats),
+      board: base || advanced ? boardFor(seats) : inventoryFor(scenarios.indexOf(item)+1, seats),
       placement: {
         automatic, region: item?.start ?? "all", rounds, yieldRound: rounds,
         preplaced: scenarioId === "pirate-territory" ? 1 : 0,

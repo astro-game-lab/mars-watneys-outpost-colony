@@ -44,6 +44,7 @@ await run(frozen,async srv=>{
 await run(source,async srv=>{
  const c=srv.guest();await c("home");
  const cfg=config("great-projects",6);
+ await c("create",{...config(null,3),gameType:"ascendancy"},400);
  for(const overrides of [{gameType:"wrong"},{mapRevision:2030},{profileId:"wrong"},{mode:"variable"},
    {scenarioId:"unknown"},{gameType:"base"},{rulesetVersion:2},{seats:7},{version:2},{extra:1}])
    await c("create",{...cfg,...overrides},400);

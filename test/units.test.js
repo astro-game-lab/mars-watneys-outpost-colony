@@ -1,0 +1,80 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {create,step,legal,inventory,project} from "../src/rules/engine.js";
+import {boardFor,longest} from "../src/rules/world.js";
+import {downgrade} from "../src/rules/units.js";
+import {decision} from "../src/schedule.js";
+const board=boardFor(3);
+const edges=board.graph.perimeter.slice(0,6).map(id=>board.graph.edges.get(id));
+const nodes=edges.slice(1).map((e,i)=>e.ends.find(v=>edges[i].ends.includes(v)));
+const [a,b,c,d,e]=nodes;
+function setup(){
+ const s=create({gameType:"ascendancy",rulesetVersion:1,seats:3,mode:"fixed"});
+ s.phase="action";
+ for(const edge of edges)s.roads[edge.id]=0;
+ for(const k of Object.keys(s.bank)){s.players[0].hand[k]=9;s.bank[k]-=9}
+ return s;
+}
+const run=(s,action,actor=0)=>step(s,{version:3,id:"turn"+s.revision,action,revision:s.revision,actor});
+const has=(s,type,vertex)=>legal(s,0).some(x=>x.type===type&&x.vertex===vertex);
+test("Guardian identity, rank stock, readiness and activation clocks",()=>{
+ let s=run(setup(),{type:"deploy",vertex:a});
+ assert.deepEqual(inventory(s,0).ranks,[1,2,2]);
+ assert.equal(s.players[0].hand.W,8);
+ s=run(s,{type:"ready",vertex:a});
+ assert.ok(!has(s,"relocate",a));
+ s=run(s,{type:"promote",vertex:a});
+ assert.deepEqual(inventory(s,0).ranks,[2,1,2]);
+ assert.ok(!has(s,"promote",a));s.turn++;
+ assert.ok(!has(s,"promote",a));s.players[0].tracks.security=3;
+ s=run(s,{type:"promote",vertex:a});
+ const id=s.units[a].id;
+ s=run(s,{type:"relocate",vertex:a,to:e});
+ assert.equal(s.units[e].id,id);assert.equal(s.units[e].ready,false);
+ assert.ok(!has(s,"chase",e));s.pirate=board.graph.vertices.get(e).tiles[0];
+ s=run(s,{type:"ready",vertex:e});s.turn++;
+ s=run(s,{type:"chase",vertex:e});
+ assert.equal(s.phase,"pirate");assert.equal(s.units[e].ready,false);
+});
+test("standby interrupts paths, relocation and rival road extension",()=>{
+ const s=setup();
+ assert.equal(longest(s,0),6);
+ s.units[c]={owner:1,rank:1,ready:false};
+ assert.equal(longest(s,0),3);
+ const branch=board.incident[c].find(edge=>s.roads[edge.id]===undefined);
+ if(branch)assert.ok(!legal(s,0).some(x=>x.edge===branch.id));
+ s.units[a]={owner:0,rank:1,ready:true};
+ assert.ok(!legal(s,0).some(x=>x.to===e||x.to===c));
+ assert.ok(!has(s,"habitat",c));
+});
+test("stronger Guardian displaces, owner retreats or loses the unit",()=>{
+ const s=setup();s.units[a]={owner:0,rank:2,ready:true};
+ s.units[c]={owner:1,rank:1,ready:true,id:"return"};
+ const attack={type:"relocate",vertex:a,to:c};
+ const removed=run(s,attack);assert.equal(removed.phase,"action");
+ assert.deepEqual(inventory(removed,1).ranks,[2,2,2]);
+ s.roads[edges[3].id]=1;
+ let t=run(s,attack);
+ assert.equal(t.phase,"retreat");
+ assert.equal(decision(project(t)),1);assert.deepEqual(legal(t,0),[]);
+ assert.deepEqual(inventory(t,1).ranks,[1,2,2]);
+ assert.throws(()=>run(t,{type:"end"}));
+ t=run(t,{type:"retreat",vertex:d},1);
+ assert.equal(t.units[d].id,"return");assert.equal(t.phase,"action");
+});
+test("Perimeter limit and priority rebuilding preserve inventory",()=>{
+ let s=setup();
+ for(const v of nodes)s.buildings[v]={kind:"base",owner:0};
+ delete s.buildings[e];
+ for(const v of [a,b,c])s=run(s,{type:"perimeter",vertex:v});
+ assert.ok(!has(s,"perimeter",d));
+ assert.equal(s.players[0].hand.M,3);
+ for(const v of board.vertices.filter(v=>!s.buildings[v]).slice(0,5))s.buildings[v]={owner:0,kind:"habitat"};
+ downgrade(s,b);
+ assert.ok(s.buildings[b].rebuild&&!s.buildings[b].perimeter);
+ assert.equal(inventory(s,0).habitat,0);
+ assert.equal(inventory(s,0).base,0);
+ assert.deepEqual(legal(s,0).filter(x=>x.type==="base"),[{type:"base",vertex:b}]);
+ s=run(s,{type:"base",vertex:b});assert.equal(s.buildings[b].kind,"base");
+ assert.equal(inventory(s,0).perimeter,1);
+});

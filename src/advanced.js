@@ -92,3 +92,19 @@ defection:"Choose an opponent to remove a Guardian, then place an eligible Guard
 solidarity:"Higher-scoring opponents each give you up to two cards.",
 disruption:"Eligible opponents discard half of their resource and commodity cards."
 };
+
+// Notice text is derived from the public before/after structure projection,
+// not private decisions. It also covers deferred downgrade selections.
+export function raidSummary(raid,previous,current,players,crew,first){
+  if(!raid)return "";
+  const lost=Object.entries(previous).filter(([id,b])=>b.kind==="base"&&!b.baseTrack&&current[id]?.kind==="habitat"&&current[id]?.owner===b.owner).map(([,b])=>b.owner);
+  if(!first)return lost.map(id=>crew[id].name+" lost an Outpost").join(" · ");
+  if(raid.defended){
+    const high=Math.max(...raid.force),leaders=players.filter(p=>high&&raid.force[p.id]===high);
+    return "Marauders "+raid.attack+" · Defence "+raid.defense+" · Repelled"+leaders.map(p=>" · "+crew[p.id].name+(leaders.length===1?" +1 VP":" · progress card choice")).join("");
+  }
+  const exposed=players.filter(p=>Object.values(previous).some(b=>b.owner===p.id&&!b.baseTrack&&b.kind==="base"));
+  const low=Math.min(...exposed.map(p=>raid.force[p.id]));
+  const affected=exposed.filter(p=>raid.force[p.id]===low);
+  return "Marauders "+raid.attack+" · Defence "+raid.defense+" · Breached"+affected.map(p=>" · "+crew[p.id].name+(lost.includes(p.id)?" lost an Outpost":" · Choose Outpost to downgrade")).join("");
+}

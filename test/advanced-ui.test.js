@@ -34,3 +34,13 @@ test("every technology card has approved graphics and an original help descripti
  for(const card of catalogue){assert.ok(progressArt[card.key]);assert.ok(cardDescriptions[card.key]);}
  assert.equal(Object.keys(progressArt).length,25);
 });
+
+test("raid notices identify immediate and deferred Outpost losses and rewards",async()=>{
+ const {raidSummary}=await import("../src/advanced.js"),crew=[{name:"Nova"},{name:"Vega"}],players=[{id:0},{id:1}];
+ const prior={a:{owner:0,kind:"base"},b:{owner:1,kind:"base"}},next={a:{owner:0,kind:"habitat"},b:prior.b};
+ const raid={attack:2,defense:1,defended:false,force:[0,1]};
+ assert.match(raidSummary(raid,prior,next,players,crew,true),/Nova lost an Outpost/);
+ assert.match(raidSummary(raid,prior,prior,players,crew,true),/Nova · Choose Outpost to downgrade/);
+ assert.equal(raidSummary(raid,prior,next,players,crew,false),"Nova lost an Outpost");
+ assert.match(raidSummary({...raid,defended:true,defense:2,force:[0,2]},prior,prior,players,crew,true),/Vega \+1 VP/);
+});

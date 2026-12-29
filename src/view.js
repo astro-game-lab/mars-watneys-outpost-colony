@@ -1,4 +1,4 @@
-import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions} from "./advanced.js";
+import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary} from "./advanced.js";
 import {tracks} from "./rules/development.js";
 import {ledgerFor} from "./profiles.js";
 import { mission } from "./mission.js";
@@ -231,16 +231,11 @@ let alertText = "",
 let reportedRaid=0,previousSites={};
 function showNotice() {
   const raid=s.lastRoll?.raid;
-  if(s.version===3 && raid && s.raid.arrivals>reportedRaid){
-    reportedRaid=s.raid.arrivals;
-    const high=Math.max(...raid.force);
-    const leaders=s.players.filter(p=>high&&raid.force[p.id]===high);
-    const sites=Object.values(previousSites);
-    const exposed=s.players.filter(p=>sites.some(b=>b.owner===p.id&&!b.baseTrack&&b.kind==="base"));
-    const low=Math.min(...exposed.map(p=>raid.force[p.id]));
-    const affected=raid.defended?leaders:exposed.filter(p=>raid.force[p.id]===low);
-    message="Marauders "+raid.attack+" · Defence "+raid.defense+(raid.defended?" · Repelled":" · Breached")+
-      affected.map(p=>" · "+crew[p.id].name+(raid.defended?(leaders.length===1?" +1 VP":" · track choice"):" · Outpost at risk")).join("");
+  if(s.version===3 && raid){
+    const first=s.raid.arrivals>reportedRaid;
+    if(first)reportedRaid=s.raid.arrivals;
+    const summary=raidSummary(raid,previousSites,s.buildings,s.players,crew,first);
+    if(summary)message=summary;
   }
   if(s.version===3)previousSites=s.buildings;
   if (message) {

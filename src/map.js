@@ -1,6 +1,7 @@
+import {helmet,wall,baseArt,pretty,marauderArt} from "./advanced.js";
 import {projects} from "./rules/projects.js";
 import { geometry } from "./rules/frontier.js";
-import { boardFor } from "./rules/world.js";
+import { boardFor, structureLabel } from "./rules/world.js";
 import { colors, terrains, resourceFile, sprite } from "./art.js";
 
 
@@ -37,6 +38,15 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
   }
   for (const v of graph.vertices.values()) include(coords(v), 30, 30);
   const targets = new Set(s.actions.flatMap(a=>{
+    if(mode==="deploy")return a.type==="deploy"?[a.vertex]:[];
+    if(mode==="march")return a.type==="relocate"&&a.vertex===selection?[a.to]:[];
+    if(mode==="claimBase")return a.type==="develop"&&a.track===selection?[a.vertex]:[];
+    if(a.type==="progressChoose"||a.type==="choose"){
+      const parts=String(a.target).split("|");
+      if(mode==="progressDevelop")return parts[0]===selection?[parts[1]]:[];
+      if(["research","commerce","security"].includes(parts[0]))return [];
+      return [parts[0]];
+    }
     if(mode==="relocate") return a.from===selection?[a.edge]:[];
     if(a.type==="moveRover") return [a.from];
     if(a.piece && mode.startsWith("piece-") && mode!=="piece-"+a.piece) return [];
@@ -90,6 +100,16 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
   let fills = "",
     art = "",
     hits = "";
+  if(s.version===3){
+    const route=(s.config.seats>4?[[-2,15],[-4,15],[-5,12],[-6,9],[-7,6],[-8,3],[-9,0],[-7,0]]:
+      [[-2,12],[-4,12],[-5,9],[-6,6],[-7,3],[-8,0],[-7,-3],[-6,0]]).map(([x,y])=>coords({x,y}));
+    const hex=Array.from({length:6},(_,i)=>[90*Math.sin(i*Math.PI/3),90*Math.cos(i*Math.PI/3)]).join(" ");
+    fills+='<g class="raid-route" stroke="#ffd2a3" fill="none">'+route.map((p,i)=>{
+      include(p,80,90);
+      return group(p,'<polygon points="'+hex+'"/><circle r="'+(i===0||i===7?11:5)+'" stroke-width="3" fill="'+(i===7?"none":"#ffd2a3")+'"/>');
+    }).join("")+'<polyline points="'+route.join(" ")+'" stroke-dasharray="2 10" stroke-width="3" stroke-linecap="round"/></g>';
+    art+=group(route[s.raid.position],'<g class="marauder" role="img" aria-label="Marauder">'+marauderArt()+'</g>');
+  }
   for(const [piece,[x,row]] of Object.entries(fixture?.frame??{})){
     if((piece==="travel"?s.travel:s.pirate)!=="frame")continue;
     const at=coords({x,y:row*3});
@@ -116,6 +136,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
     const [terrain, , color] = terrains[k] ?? frontierTerrain[k];
     const poly = '<polygon points="' + points + '" ';
     const blocked = s.pirate === id || s.travel===id;
+    if(s.envoy?.tile===id)art+=group(offset(coords(t),41,-29),'<circle r="16" fill="#162636" stroke="'+crew[s.envoy.owner].color+'" stroke-width="3"/>'+stamp("assets/trading-cargo-packages.webp",26));
     if(k==="hub")inspectTarget(coords(t),"hub","Resource hub · Choose the resource you receive when this tile produces.",24);
     const name = [terrain, number, blocked ? "Space Pirate" : ""]
       .filter(Boolean)
@@ -214,6 +235,10 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
           ? group([0, -3], stamp("assets/base.webp", 52))
           : stamp("assets/habitat.svg", 43));
     }
+    const unit=s.units?.[v];
+    if(unit)shape=helmet(unit.rank,unit.ready,crew[unit.owner].color);
+    if(piece?.baseTrack)shape=baseArt(piece.baseTrack,crew[piece.owner].color);
+    if(piece?.perimeter)shape+=wall(crew[piece.owner].color);
     if(s.fleet&&!piece){
       s.fleet.lanes.forEach((l,i)=>{
         if(l.beach!==v&&l.fort!==v)return;
@@ -258,10 +283,10 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
       '<circle r="22" ' +
         target(
           v,
-          piece
+          unit?"Guardian "+unit.rank+(unit.ready?" ready":" standby"):piece?.baseTrack?pretty(piece.baseTrack)+" Base":piece
             ? piece.owner === null
               ? "Neutral Habitat"
-              : piece.kind + " · " + crew[piece.owner].name
+              : structureLabel(piece) + " · " + crew[piece.owner].name
             : site?"Research station · "+site.number+" · "+site.supply+" data":"Empty Habitat site",
         ) +
         "/>",

@@ -94,7 +94,7 @@ try{
    const box=()=>page.getAttribute("#map","viewBox");
    assert.equal(await page.locator(".guide article:visible").count(),2);
    assert.equal(await page.locator(".costRow").count(),5);
-   assert.equal(await page.locator(".costRow").filter({hasText:"Base"}).locator(".stack").count(),5);
+   assert.equal(await page.locator(".costRow").filter({hasText:"Outpost"}).locator(".stack").count(),5);
    assert.equal(await button("Roll dice").evaluate(b=>b.getBoundingClientRect().width),88);
    console.log(engine.name(),"aligned profiles",await page.evaluate(()=>window.checkGuides()));
    await page.evaluate(()=>fixture("full"));

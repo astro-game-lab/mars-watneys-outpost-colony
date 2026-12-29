@@ -6,3 +6,13 @@
 - Desktop hands and controls scale to fit the available width. Phone hands still scroll in one row. A coloured ring marks the active player.
 - Trading Stations use round markers showing the resource or the 3:1 rate. Trade has a new card-and-arrow icon and a larger, high-contrast confirmation symbol.
 - The home screen has larger buttons and a left-aligned desktop title. The menu appears only during play.
+
+## 1.3.0-rc.1 — Ascendancy test candidate
+
+- New standalone Ascendancy game type for 3–6 players in solo and multiplayer.
+- Commodity economy, development tracks, Guardian ranks and readiness, Perimeters and specialized Bases.
+- Event die, Marauder route, raid defence and compulsory choices; progress-card effects and Trade Envoy.
+- Shared engine and UI, original Colony art, and backward-compatible Base/Frontier game state. Habitat → Outpost → Base terminology.
+- Expanded regression, complete-game simulation, browser, multiplayer and privacy qualification.
+
+Restricted testing candidate; not a stable release.

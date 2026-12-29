@@ -31,7 +31,7 @@ export const players = [
 export function pieces(board) {
   return [9, 5, 13, 7].map((index, i) => ({
     owner: players[i].id,
-    kind: i % 2 ? "Habitat" : "Base",
+    kind: i % 2 ? "Habitat" : "Outpost",
     vertex: board.tiles[index].corners[1],
     road: board.tiles[index].sides[1],
   }));

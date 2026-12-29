@@ -240,6 +240,21 @@ export function chooseBot(
   const pick = (list, score) =>
     best(list, (a) => (easy ? random() : score(a) + random() * 0.01));
   if (s.phase === "start") return first("start");
+  if(s.version===3){
+    const bundle=first("progressBundle");
+    if(bundle){
+      const pay={};
+      let left=s.progressChoice.quantity;
+      for(const [key,n] of Object.entries(hand)){
+        if(n&&left){pay[key]=Math.min(n,left);left-=pay[key];}
+      }
+      return {...bundle,pay};
+    }
+    if(s.phase==="progress")return s.actions.find(a=>a.target!=="done")??s.actions[0];
+    if(first("progressDiscard")&&!first("end")&&!first("playProgress"))return first("progressDiscard");
+    if(steps<12&&first("playProgress"))return first("playProgress");
+  }
+  if(s.phase==="retreat"||s.phase==="decision")return s.actions[0];
   const m = economy(s, id, hard);
   if (s.phase === "trade") return response(s, id, level, m);
   if (s.phase === "discard") {
@@ -247,7 +262,7 @@ export function chooseBot(
       left = { ...hand };
     for (let n = 0; n < s.owed[id]; n++) {
       const k = best(
-        types.filter((k) => left[k]),
+        (s.version===3 ? Object.keys(left) : types).filter((k) => left[k]),
         (k) => left[k] - (m.goal[k] || 0) + (easy ? random() : 0),
       );
       pay[k] = (pay[k] || 0) + 1;
@@ -286,6 +301,7 @@ export function chooseBot(
   if (["initialRoad", "freeRoad"].includes(s.phase))
     return pick(s.actions, m.road);
   if (s.phase === "roll") {
+    if (s.version===3) return first("roll");
     const blocked = graph.tiles
       .find((t) => t.id === s.pirate)
       .corners.some((v) => s.buildings[v]?.owner === id);
@@ -293,6 +309,18 @@ export function chooseBot(
     return first("roll");
   }
   if (steps >= 16) return first("end");
+  if(s.version===3){
+    const urgent=s.raid.position>=5;
+    const upgrade=pick(all("develop"),a=>a.vertex?10:p.tracks[a.track]+(a.track==="research"?1:0));
+    const force=Object.values(s.units).filter(g=>g.owner===id);
+    const defended=force.reduce((sum,g)=>sum+(g.ready?g.rank:0),0);
+    const goal=Math.max(1,Object.values(s.buildings).filter(b=>b.owner===id&&b.kind==="base").length);
+    const reserve=defended>=goal&&!urgent;
+    const build=(urgent && !easy ? first("ready") : null)??upgrade??
+      (reserve?null:first("ready")??first("promote")??first("deploy"))??
+      (hand.M>2?first("perimeter"):null)??(reserve&&defended>goal?first("chase"):null);
+    if(build)return build;
+  }
   if (first("base")) return pick(all("base"), (a) => m.yieldAt(a.vertex));
   if (first("habitat"))
     return pick(all("habitat"), (a) => m.openingScore(a.vertex));
@@ -337,6 +365,13 @@ export function chooseBot(
     return first("buy");
   if (first("road") && !m.ready && p.inventory.habitat)
     return pick(all("road"), m.road);
+  if(s.version===3){
+    const outposts=Object.values(s.buildings).some(b=>b.owner===id&&b.kind==="base");
+    const target=!outposts?costs.base:m.goal;
+    const trade=best(all("exchange").filter(a=>hand[a.take]<(target[a.take]??0)&&
+      hand[a.give]-a.rate>=(target[a.give]??0)),a=>-a.rate);
+    if(trade)return trade;
+  }
   const swap = exchange(s, id, m, hard);
   if (swap) return swap;
   if (first("buy")) return first("buy");

@@ -2,6 +2,11 @@ import { topology, smallRows, largeRows } from "../board.js";
 export const types = [..."PMOFW"];
 export const bag = (n = 0) => Object.fromEntries(types.map((k) => [k, n]));
 export const count = (h) => Object.values(h).reduce((a, b) => a + b, 0);
+// Wire keys are part of the original command and replay contracts.
+export const structureNames = Object.freeze({ habitat: "Habitat", base: "Outpost" });
+export function structureLabel(piece) {
+  return piece.kind === "base" && piece.baseTrack != null ? "Base" : structureNames[piece.kind];
+}
 export const buildingPoints = { habitat: 1, base: 2 };
 export const costs = {
   road: { P: 1, M: 1 },
@@ -287,7 +292,7 @@ function stationLayout(p, fixed, draw) {
   });
   return result;
 }
-export function world(fixed, draw, p = small) {
+export function world(fixed, draw, p = small, withDeck = true) {
   const terrain = [...p.terrain];
   const land = fixed ? terrain : shuffle(terrain, draw);
   const markers = p.preset.slice();
@@ -312,7 +317,7 @@ export function world(fixed, draw, p = small) {
     tiles,
     stations,
     pirate: barren[fixed || barren.length === 1 ? 0 : draw(barren.length)].id,
-    deck: shuffle(p.deck, draw),
+    deck: withDeck ? shuffle(p.deck, draw) : [],
   };
 }
 export function placePreset(s) {
@@ -367,7 +372,8 @@ export function longest(s, id, graph) {
   const used = new Set();
   function walk(v) {
     let best = used.size;
-    if (best && s.buildings[v] && s.buildings[v].owner !== id) return best;
+    const occupant=s.buildings[v]??s.units?.[v];
+    if (best && occupant && occupant.owner !== id) return best;
     for (const e of incident[v])
       if (s.roads[e.id] === id && !used.has(e.id)) {
         used.add(e.id);
@@ -392,23 +398,25 @@ export function score(s, graph) {
     5,
     s.route,
   );
-  s.army = s.fleet?null:award(
+  s.army = s.fleet || s.version===3 ? null : award(
     s.players.map((p) => p.played.filter((k) => k === "guardian").length),
     3,
     s.army,
   );
   for (const p of s.players) {
     p.points = 2 * Number(s.route === p.id) + 2 * Number(s.army === p.id);
+    if(s.version===3)p.points+=p.defender+(s.progressStock?.players[p.id].awards.length??0)+Number(s.envoy?.owner===p.id);
     if(s.research)p.points+=Math.floor(s.research.data[p.id]/2);
     if(graph&&s.expedition)p.points+=s.expedition.points[p.id];
     if(graph) p.points+=s.territories[p.id].bonus.length*s.bonusValue;
     for (const b of Object.values(s.buildings))
-      if (b.owner === p.id) p.points += buildingPoints[b.kind];
+      if (b.owner === p.id) p.points += buildingPoints[b.kind]+(s.version===3 && b.baseTrack ? 2 : 0);
   }
   const p = s.players[s.active];
   const hidden = p.cards.filter((c) => c.kind === "point").length;
   const level=s.projects?.[p.id]?.level??0;
   const lead=!s.projects||s.projects.every((a,i)=>i===p.id||level>(a?.level??0));
+  if (s.version===3 && s.phase!=="action") return;
   if (level===4||(lead&&!s.fleet?.lanes[p.id].lairs&&p.points + hidden >= (s.goal??10))) {
     p.points += hidden;
     s.phase = "finished";

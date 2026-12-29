@@ -1,3 +1,4 @@
+import {ledgerFor} from "./profiles.js";
 import { create, step, project } from "./rules/engine.js";
 import { quote } from "./rules/exchange.js";
 
@@ -19,6 +20,7 @@ export function local(config) {
         give,
         want,
         view.config.seats,
+        view.version===3?ledgerFor(view.config):undefined,
       );
       if (!units || Object.entries(want).some(([k, n]) => state.bank[k] < n))
         return null;

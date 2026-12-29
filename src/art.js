@@ -36,8 +36,9 @@ export const cards = {
   ],
 };
 export const label = (k) =>
-  terrains[k]?.[1] || cards[k]?.[0] || "Barren ground";
-export const resourceFile = (k) => "assets/" + label(k).toLowerCase() + ".svg";
+  ({electronics:"Electronics",lifeSupport:"Life Support",fuel:"Fuel"})[k] || terrains[k]?.[1] || cards[k]?.[0] || "Barren ground";
+export const advancedSprites = ["ac-electronics","ac-lifesupport","ac-fuel","ac-base-research","ac-base-commerce","ac-base-security","marauder",...Array.from({length:3},(_,i)=>["guardian-"+(i+1)+"-ready","guardian-"+(i+1)+"-standby"]).flat()].map(k=>"assets/"+k+".webp");
+export const resourceFile = k => ["electronics","lifeSupport","fuel"].includes(k) ? "assets/ac-"+label(k).toLowerCase().replaceAll(" ","")+".webp" : "assets/"+label(k).toLowerCase().replaceAll(" ","")+".svg";
 // A redraw replaces the SVG and card nodes. WebKit may evict their HTTP
 // cache entries offline. Keep a single object URL per sprite until unload.
 const sprites = new Map();
@@ -45,6 +46,7 @@ export const sprite = (file) => sprites.get(file) ?? file;
 export async function retainSprites() {
   const files = [
     ...(preview?["assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
+    ...advancedSprites,
     ...Object.keys(terrains)
       .filter((k) => terrains[k][1])
       .map(resourceFile),

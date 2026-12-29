@@ -6,6 +6,7 @@ export function camera(map, select) {
   const guides = map.parentElement.querySelector("#guides");
   const cardWidth = () => Math.min(336, Math.max(280, innerWidth - 24));
   const cardCenter = () => bounds.x + 14 + cardWidth()/2;
+  const extra=()=>guides?.children.length===3?cardWidth()+14:0;
   let origin,
     viewport,
     bounds = { x: 605, y: 560 };
@@ -24,7 +25,7 @@ export function camera(map, select) {
         origin.x = clamp(
           origin.x - dx,
           cx,
-          Math.max(scale === 1 ? 0 : w * 0.1, (cardCenter() + cardWidth()/2 + 16) * scale - w / 2),
+          Math.max(scale === 1 ? 0 : w * 0.1, (cardCenter() + extra() + cardWidth()/2 + 16) * scale - w / 2),
         );
       if (dy || viewport !== size)
         origin.y = clamp(
@@ -44,6 +45,7 @@ export function camera(map, select) {
       guides.style.setProperty("--card-x",cardCenter()+"px");
       guides.style.setProperty("--card-w",cardWidth()+"px");
       guides.style.setProperty("--card-h",Math.max(108,Math.min(550,(h-16)/scale))+"px");
+      guides.style.setProperty("--dev-card-h",Math.max(108,Math.min(740,(h-16)/scale))+"px");
     }
     const style = map.parentElement.style,
       offset = -top + "px";
@@ -176,14 +178,14 @@ export function camera(map, select) {
     guides?.addEventListener(event,e=>{if(e.pointerId===cardDrag?.id)cardDrag=null});
   function visit(index) {
     const b=map.getBoundingClientRect();
-    pan(origin.x-b.left-b.width/2+(index?1:-1)*cardCenter()*scale,
+    pan(origin.x-b.left-b.width/2+(index===1?cardCenter():-cardCenter()-(index===0?extra():0))*scale,
         origin.y-b.top-b.height/2);
   }
   guides?.addEventListener("focusin", e => {
     if (!e.target.matches(":focus-visible")) return;
     const card=e.target.closest(".guide"), a=card.getBoundingClientRect(), b=map.getBoundingClientRect();
     if(a.left<b.left || a.right>b.right || a.top<b.top || a.bottom>b.bottom)
-      visit(Number(card!==guides.firstElementChild));
+      visit([...guides.children].indexOf(card));
   });
   function crop(reset = true, nextBounds) {
     if (nextBounds) bounds = nextBounds;

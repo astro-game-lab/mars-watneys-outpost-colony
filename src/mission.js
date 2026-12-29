@@ -14,6 +14,12 @@ const guides = {
 
 export function mission(s) {
   const profile = resolveProfile(s.config);
+  if(s.version===3)return {title:"Ascendancy",objective:"Reach "+s.goal+" VP on your turn.",rows:[
+    ["Opening","Place a Habitat and Road. In reverse order place an Outpost and Road."],
+    ["Industry","Outposts can produce commodities. Invest in development to unlock abilities and claim Bases."],
+    ["Defence","Ready Guardians before the seventh Marauder advance. Defend every Outpost and Base together."],
+    ["Perimeters","Each protects two additional cards from discard on a seven."],
+    ...(s.config.seats>4?[["Paired play","The secondary player acts without a new roll."]]:[])]};
   const frontier = s.version === 2;
   const target = (s.goal ?? 10) + " VP";
   const objective = s.fleet ? "Reclaim your outpost and reach " + target + "." :
@@ -21,9 +27,9 @@ export function mission(s) {
     s.research ? "Reach " + target + ". If at least five stations are empty at turn end, most VP wins. Research data breaks ties. Remaining ties share victory." :
     "Be first to reach " + target + ".";
   const rows = [
-    ["Collect resources", "Matching rolls produce 1 resource per Habitat and 2 per Base." +
+    ["Collect resources", "Matching rolls produce 1 resource per Habitat and 2 per Outpost." +
       (s.tiles.some(t=>t.resource==="hub") ? " Choose the resource at a hub." : "")],
-    ["Trade and build", "Trade with players, supply or stations. Build routes and Habitats, upgrade to Bases or buy development cards."],
+    ["Trade and build", "Trade with players, supply or stations. Build routes and Habitats, upgrade to Outposts or buy development cards."],
   ];
   if (frontier) rows.push(guides[profile.scenarioId]);
   if (s.bonusValue) rows.push(["New territory", "+" + s.bonusValue + " VP for each new territory you settle outside your starting regions."]);

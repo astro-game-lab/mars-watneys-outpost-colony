@@ -1249,3 +1249,61 @@ body[data-phase] #panel button.primary svg.trade-art { width:44px; height:44px; 
   .guide article { padding-inline:8px }
   .guide .costRow { font-size:12px }
 }
+#guides:has(.track) .guide:first-child {left:calc(-1 * var(--card-x) - var(--card-w) - 14px)}
+#guides .guide:nth-child(3) {left:calc(-1 * var(--card-x))}
+.track {background:#203848; border:1px solid #78929c; border-radius:9px; margin:5px 0; padding:7px; font-size:13px}
+.track svg {width:20px; vertical-align:middle; margin-right:5px}
+.track i {display:inline-block; background:#192731; width:13px; height:8px; margin-left:4px}
+.track .lit {background:#ffa754}
+.track .now {outline:1px solid white}
+.track .stack {margin-right:2px}
+button.level {position:relative}
+button.level small {position:absolute; right:1px; bottom:0; background:#142530; color:white; padding:1px 4px; border-radius:5px}
+#turn-roll.advanced svg:nth-child(2) {background:#b12828; border-radius:4px}
+#turn-roll.advanced svg:nth-child(3) {background:#263f4f; color:white}
+#panel .red-die {background:#a72c2c}
+.track {display:block;background:#182a35;border-color:#9b815f;padding:8px;margin:5px 0;font-size:12px}
+.track header {position:static;display:flex;align-items:center;gap:5px;background:none;color:var(--track);padding:0;border:0;font-size:14px}
+.track header b:last-child {margin-left:auto;white-space:nowrap}
+.track-research {--track:#85d5b0}
+.track-commerce {--track:#f6cc80}
+.track-security {--track:#8dbef1}
+.track .track-steps {display:flex;gap:4px;margin:7px 0}
+.track .track-steps i {height:22px;line-height:20px;flex:1;width:auto;text-align:center;font-style:normal;border-radius:3px;border:1px solid #526777;color:#9dabb7;margin:0}
+.track .track-steps .lit {background:#355652;color:var(--track)}
+.track .track-steps .now {outline:1px solid var(--track)}
+.track-label {display:block;color:#9eb1c4;font-size:9px;letter-spacing:.06em;margin:4px 0 2px}
+.track-improvement {display:flex;align-items:center;gap:5px}
+.track-improvement svg {width:25px;height:25px}
+.track-draw {display:flex;justify-content:space-between;color:#c0cdd7;font-size:12px}
+.track-draw span {color:#e7a8a5}
+.track-next {border-top:1px solid #506071;padding-top:4px}
+.track-cost {display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.track-cost .stack {width:23px;height:32px}
+.track-cost .face {width:23px;height:32px}
+.track-cost .face img {max-width:21px;max-height:26px}
+.track-cost >span:last-child {font-size:11px;margin-left:auto}
+footer:has(.level) #market {min-width:0;overflow-x:auto;max-width:100%}
+footer:has(.level) .level {display:inline-flex;flex-shrink:0}
+.progress-option {display:inline-flex;align-items:center;gap:4px;margin-inline:6px;white-space:nowrap}
+
+.track p {margin:1px 0 3px}.track .track-steps {margin:4px 0}.track header {min-height:0;justify-content:flex-start}.track .track-next {padding-top:2px}
+/* Compact stacked references remain separate and readable at desktop scale. */
+#guides .guide:nth-child(3) article {max-height:var(--dev-card-h,var(--card-h))}
+.track-current {display:flex;justify-content:space-between;align-items:center;gap:6px}
+.track-current .track-improvement {flex:1;min-width:0;gap:3px}
+.track-current .track-label {text-align:left;margin:0;font-size:8px}
+.track .track-current strong,.track .track-next strong {font-size:12px;line-height:1.15}
+.track .track-draw {display:block;text-align:right;white-space:nowrap;font-size:10px;line-height:1.2}
+.track .track-improvement svg {flex:none;margin-right:0}
+.track-benefit {margin:3px 0}
+.track-benefit .track-label {margin:0;text-align:left}
+.track-benefit p {font-size:11px;text-align:left;line-height:1.2;margin:1px 0}
+.track-next-head {display:flex;gap:6px;align-items:center;justify-content:space-between}
+.track-next-head .track-label {white-space:nowrap;text-align:left;margin:0}
+.track .track-requirement {color:var(--track);font-size:9px;letter-spacing:0;display:block;text-align:left;line-height:1.1}
+.track-cost .stack,.track-cost .face {height:26px;width:20px}
+.track-cost .face img {max-height:22px;max-width:18px}
+#info .card-description {font-weight:400;color:#d5dce4;font-size:13px;max-width:540px}
+body[data-phase] footer button.level:disabled {display:inline-flex;opacity:.55}
+@media(max-width:350px){footer #market button.level {width:36px;min-width:36px;height:42px;min-height:42px}}

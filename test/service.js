@@ -8,11 +8,11 @@ import {spatial} from "../src/spatial.js";
 installSpatial(spatial);
 export {decision,chooseBot};
 export const source=await readFile("server/worker.js","utf8");
-export async function service(script=source,path=false,observe=()=>{}){
+export async function service(script=source,path=false,observe=()=>{},testProfiles){
  let mf,origin;
  async function restart(nextScript=script){
    if(mf)await mf.dispose();
-   mf=await runtime(path,0,nextScript);origin=(await mf.ready).origin;
+   mf=await runtime(path,0,nextScript,testProfiles);origin=(await mf.ready).origin;
  }
  await restart();
  function guest(){

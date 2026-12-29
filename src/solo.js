@@ -1,3 +1,4 @@
+import {ledgerFor} from "./profiles.js";
 import { create as initialize, project, step as apply } from "./rules/engine.js";
 import { boardFor } from "./rules/world.js";
 import { quote } from "./rules/exchange.js";
@@ -21,6 +22,11 @@ function validate(profile) {
 const reports = {
   start: "rolled for first seat",
   roll: "rolled",
+  ready:"readied a Guardian",promote:"promoted a Guardian",deploy:"deployed a Guardian",
+  chase:"sent a Guardian on patrol",relocate:"moved a Guardian",retreat:"retreated",
+  perimeter:"built a Perimeter",develop:"advanced development",choose:"made a choice",
+  playProgress:"played a progress card",progressChoose:"made a choice",progressBundle:"selected cards",
+  progressDiscard:"discarded a progress card",supplyExchange:"opened a supply exchange",
   end: "ended the turn",
   discard: "discarded",
   reserve:"reserved a Project",construct:"completed a Project level",
@@ -32,7 +38,7 @@ const reports = {
   station: "placed a Trading Station",
   hub: "selected a resource",
   habitat: "placed a Habitat",
-  base: "upgraded to a Base",
+  base: "upgraded to an Outpost",
   buy: "bought a card",
   exchange: "exchanged resources",
   batch: "exchanged resources",
@@ -79,6 +85,7 @@ export function solo({ profile, config }, draw) {
         give,
         want,
         view.config.seats,
+        view.version===3?ledgerFor(view.config):undefined,
       );
       return units && Object.entries(want).every(([k, n]) => state.bank[k] >= n)
         ? units

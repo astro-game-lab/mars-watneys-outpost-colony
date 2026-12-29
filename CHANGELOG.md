@@ -1,3 +1,7 @@
+# 1.2.1-rc.3
+
+- Enlarged the Trade confirmation icon and darkened its lines for better contrast on orange.
+
 # 1.2.1-rc.2
 
 - Restored the home header height and aligned the title with the left padding.

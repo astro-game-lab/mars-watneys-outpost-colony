@@ -1199,6 +1199,7 @@ body[data-frontier] #info button.take-choice .take-badge {
 }
 .take-choice img { background:#132230; border-radius:5px }
 body[data-phase] footer button.trade svg.trade-art { width:44px; height:44px }
+body[data-phase] #panel button.primary svg.trade-art { width:44px; height:44px; flex:none; stroke:currentColor }
 @media(min-width:721px) {
   body[data-phase] footer:not(:empty) {
     grid-template-columns:1fr auto 1fr; padding:5px 12px;

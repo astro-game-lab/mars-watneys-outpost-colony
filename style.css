@@ -57,6 +57,8 @@ footer {
 header {
   flex: none;
 }
+header:not(:has(> #menu)) > #crew { min-height:44px }
+header:not(:has(> #menu)) > strong { position:static }
 strong {
   position: absolute;
   left: 70px;
@@ -1222,9 +1224,8 @@ body[data-phase] footer button.trade svg.trade-art { width:44px; height:44px }
 }
 .guide:first-child { left:calc(-1 * var(--card-x)) }
 .guide > button, .guide article { pointer-events:auto }
-/* Keep the collapsed control aligned with the heading in world space. */
-.guide article[hidden] { display:flex !important; visibility:hidden; pointer-events:none }
-.guide > button { position:absolute; top:0; left:50%; transform:translateX(-50%); background:#172835; box-shadow:0 4px 10px #10182088 }
+/* Keep the collapsed control at the common board centreline in world space. */
+.guide > button { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#172835; box-shadow:0 4px 10px #10182088 }
 .guide article {
   display:flex; flex-direction:column; max-height:var(--card-h); padding:10px 14px;
   background:#172835; border:1px solid #607184; border-radius:14px;

@@ -7,6 +7,26 @@ import {readFileSync} from "node:fs";
 const worker=await runtime(false);
 const fixture=`
 import {create as game,project as seatView} from "./rules/engine.js";
+import {options as layouts,scenarios as profiles} from "./profiles.js";
+window.checkGuides=()=>{
+  const original=s;
+  let count=0;
+  for(const profile of [null,...profiles])for(const seats of [3,4,5,6]){
+    const gameType=profile?"frontier":"base",scenarioId=profile?.id;
+    for(const mode of layouts(gameType,seats,scenarioId)){
+      s=seatView(game({gameType,seats,mode,...(profile?{scenarioId,mapRevision:2025}:{})}),0);
+      guides();
+      const cards=[...document.querySelectorAll(".guide")];
+      for(const g of cards)g.querySelector("article button").click();
+      const [a,b]=cards.map(g=>g.firstElementChild.getBoundingClientRect());
+      if(a.y!==b.y)throw Error([scenarioId,seats,mode,a.y,b.y].join(" "));
+      count++;
+    }
+  }
+  s=original;
+  guides();
+  return count;
+};
 window.fixture=(kind)=>{
   clear();
   previousMap="";
@@ -59,6 +79,11 @@ try{
    await page.waitForSelector("#solo");
    assert.equal(await page.locator("#menu").isVisible(),false);
    assert.equal(await page.locator("#solo").evaluate(b=>getComputedStyle(b).fontSize),"16px");
+   for(const width of [375,320,1440]){
+     await page.setViewportSize({width,height:900});
+     assert.equal((await page.locator("header").boundingBox()).height,width===1440?58:54);
+     if(width===1440)assert.equal((await page.locator("header strong").boundingBox()).x,12);
+   }
    await page.click("#solo");
    await page.selectOption("#gameType","frontier");
    await page.selectOption("#opponents","3");
@@ -71,7 +96,9 @@ try{
    assert.equal(await page.locator(".costRow").count(),5);
    assert.equal(await page.locator(".costRow").filter({hasText:"Base"}).locator(".stack").count(),5);
    assert.equal(await button("Roll dice").evaluate(b=>b.getBoundingClientRect().width),88);
+   console.log(engine.name(),"aligned profiles",await page.evaluate(()=>window.checkGuides()));
    await page.evaluate(()=>fixture("full"));
+   assert.equal(await page.locator(".trade-art path:last-child").evaluate(p=>getComputedStyle(p).strokeWidth),"1.45px");
    for(const width of [1440,1024,721,320,375,430]){
      await page.setViewportSize({width,height:width===1440?900:width===320?568:600});
      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -96,6 +123,20 @@ try{
      assert.equal(await box(),b);
      assert.equal(await page.locator(".guide article:visible").count(),1);
      await button("Show Building costs").press("Enter");
+     assert.equal(await box(),b);
+     await button("Close Building costs").tap();
+     await button("Menu").click();await button("Mission").click();
+     const camera=await box();
+     await button("Close Mission").tap();
+     assert.equal(await box(),camera);
+     await shot("collapsed-"+width);
+     const buttons=await page.locator(".guide > button:visible").evaluateAll(bs=>bs.map(b=>b.getBoundingClientRect().y));
+     assert.equal(buttons.length,2);
+     assert.equal(buttons[0],buttons[1]);
+     await button("Show Mission").tap();
+     assert.equal(await box(),camera);
+     await button("Menu").click();await button("Building costs").click();
+     assert.equal(await page.locator(".guide article:visible").count(),2);
      assert.equal(await box(),b);assert.deepEqual(await state(),old);
      await button("Menu").click();await button("Mission").click();
      const rect=await page.locator(".guide:last-child article").boundingBox();
@@ -125,6 +166,7 @@ try{
          for(const end of [140,300]){
            touch("down",1,90);touch("down",2,200);touch("move",2,end);
            touch("up",1,90);touch("up",2,end);
+           window.checkGuides();
            results.push(map.clientWidth/map.viewBox.baseVal.width);
          }
          map.setPointerCapture=saved;

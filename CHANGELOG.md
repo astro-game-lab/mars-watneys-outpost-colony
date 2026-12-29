@@ -1,3 +1,8 @@
+# 1.2.1-rc.2
+
+- Restored the home header height and aligned the title with the left padding.
+- Lightened the Trade arrows and aligned the two collapsed reference buttons.
+
 # 1.2.1-rc.1
 
 - Pan to Building costs on the left and Mission on the right. Hide either card independently or jump to it from the game menu.

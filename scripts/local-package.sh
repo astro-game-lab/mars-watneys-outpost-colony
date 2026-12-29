@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 version=$(node -p "require('./package.json').version")
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+# Only qualification may package a candidate. The publication workflow
+# calls this script without arguments and still requires a stable version.
+if [[ ${1:-} == --qualification ]]; then
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+else
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+fi
 node scripts/package.js
 test -f public/index.html
 test -f public/ATTRIBUTIONS.md

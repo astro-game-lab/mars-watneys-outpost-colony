@@ -3,6 +3,9 @@ export function camera(map, select) {
   // never the camera. Re-evaluate bounds only on a pan or window resize.
   const phone = () => innerWidth <= 700;
   let scale = 1;
+  const guides = map.parentElement.querySelector("#guides");
+  const cardWidth = () => Math.min(336, Math.max(280, innerWidth - 24));
+  const cardCenter = () => bounds.x + 14 + cardWidth()/2;
   let origin,
     viewport,
     bounds = { x: 605, y: 560 };
@@ -21,7 +24,7 @@ export function camera(map, select) {
         origin.x = clamp(
           origin.x - dx,
           cx,
-          Math.max(scale === 1 ? 0 : w * 0.1, bounds.x * scale - w / 2),
+          Math.max(scale === 1 ? 0 : w * 0.1, (cardCenter() + cardWidth()/2 + 16) * scale - w / 2),
         );
       if (dy || viewport !== size)
         origin.y = clamp(
@@ -35,6 +38,13 @@ export function camera(map, select) {
       .map((v) => v / scale)
       .join(" ");
     if (map.getAttribute("viewBox") !== box) map.setAttribute("viewBox", box);
+    // The SVG viewBox and both HTML references share one world transform.
+    if (guides) {
+      guides.style.transform = `translate(${origin.x-left}px,${origin.y-top}px) scale(${scale})`;
+      guides.style.setProperty("--card-x",cardCenter()+"px");
+      guides.style.setProperty("--card-w",cardWidth()+"px");
+      guides.style.setProperty("--card-h",Math.max(108,Math.min(550,(h-16)/scale))+"px");
+    }
     const style = map.parentElement.style,
       offset = -top + "px";
     if (style.getPropertyValue("--crop-top") !== offset)
@@ -145,13 +155,45 @@ export function camera(map, select) {
     e.preventDefault();
   };
 
-  return (reset = true, nextBounds) => {
+  // A phone-sized reference leaves very little terrain exposed. Let users
+  // drag back from its heading or swipe sideways across its scrollable body.
+  let cardDrag;
+  guides?.addEventListener("pointerdown",e=>{
+    if(!e.isPrimary || e.button!==0 || e.target.closest("button")) return;
+    cardDrag={id:e.pointerId, x:e.clientX, y:e.clientY, horizontal:!!e.target.closest(".guide-copy")};
+    guides.setPointerCapture(e.pointerId);
+  });
+  guides?.addEventListener("pointermove",e=>{
+    if(e.pointerId!==cardDrag?.id) return;
+    const dx=cardDrag.x-e.clientX, dy=cardDrag.horizontal?0:cardDrag.y-e.clientY;
+    if(!cardDrag.moved && Math.hypot(dx,dy)<7)return;
+    cardDrag.moved=true;
+    pan(dx,dy);
+    cardDrag.x=e.clientX;
+    cardDrag.y=e.clientY;
+  });
+  for(const event of ["pointerup","pointercancel","lostpointercapture"])
+    guides?.addEventListener(event,e=>{if(e.pointerId===cardDrag?.id)cardDrag=null});
+  function visit(index) {
+    const b=map.getBoundingClientRect();
+    pan(origin.x-b.left-b.width/2+(index?1:-1)*cardCenter()*scale,
+        origin.y-b.top-b.height/2);
+  }
+  guides?.addEventListener("focusin", e => {
+    if (!e.target.matches(":focus-visible")) return;
+    const card=e.target.closest(".guide"), a=card.getBoundingClientRect(), b=map.getBoundingClientRect();
+    if(a.left<b.left || a.right>b.right || a.top<b.top || a.bottom>b.bottom)
+      visit(Number(card!==guides.firstElementChild));
+  });
+  function crop(reset = true, nextBounds) {
     if (nextBounds) bounds = nextBounds;
     if (!reset) return pan();
     scale = 1;
     touches.clear();
-    drag = pinch = null;
+    cardDrag = drag = pinch = null;
     origin = viewport = null;
     pan();
-  };
+  }
+  crop.visit=visit;
+  return crop;
 }

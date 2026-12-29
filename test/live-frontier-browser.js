@@ -7,7 +7,7 @@ const browser=await engine.launch({executablePath:web?process.env.WEBKIT_PATH:pr
 const trading=process.argv.includes("--trade");
 
 const staged=trading?(await import("./pending-fixtures.js")).fixture.replace(
- "grant(0,\"M\",2);",'s.phase="trade";s.offer={give:{M:1},want:{O:1},responses:{}};grant(0,"M",2);'):undefined;
+ "grant(0,\"M\",2);",'s.phase="trade";s.offer={give:{M:1},want:{O:1},responses:{}};grant(0,"M",4);'):undefined;
 const mf=await runtime(false,0,staged),url=(await mf.ready).origin;
 const click=(p,name)=>p.getByRole("button",{name,exact:true}).click();
 const until=async(condition,label)=>{
@@ -72,6 +72,43 @@ try{
    await until(()=>views.every(v=>v.phase==="action"),"trade close");
    assert.equal(faults.length,0);
    console.log("trade cadence ms",cadence,"cancel receipt and viewer updates passed");
+   const panel=host.locator("#panel"),trade=panel.locator("button.primary");
+   for(const width of [1440,320]){
+     await host.setViewportSize({width,height:width===320?568:900});
+     await host.locator("footer .trade").click();
+     assert.ok(await trade.isDisabled());
+     const height=(await panel.boundingBox()).height;
+     await host.locator("#hand button").nth(1).click();
+     await panel.locator(".ask").click();
+     await host.locator("#selector button").nth(2).click();
+     assert.ok(await trade.isEnabled());
+     const metrics=await host.evaluate(()=>["footer","#panel"].map(id=>{
+       const svg=document.querySelector(id+" .trade-art"),r=svg.getBoundingClientRect();
+       const b=svg.parentElement.getBoundingClientRect(),style=getComputedStyle(svg);
+       return [r.width,r.height,style.stroke,getComputedStyle(svg.parentElement).backgroundColor,
+         b.width,b.height,Math.abs(b.x+b.width/2-r.x-r.width/2),Math.abs(b.y+b.height/2-r.y-r.height/2)];
+     }));
+     console.log("Trade",width,JSON.stringify(metrics));
+     const [footer,confirm]=metrics;
+     const size=width===1440?88:44;
+     assert.deepEqual(footer.slice(0,3),[size,size,"rgb(252, 243, 228)"]);
+     assert.deepEqual(confirm.slice(0,6),[44,44,"rgb(37, 26, 20)","rgb(255, 199, 140)",44,44]);
+     assert.ok(confirm.slice(6).every(d=>d<0.1));
+     assert.equal((await panel.boundingBox()).height,height);
+     if(process.env.SHOTS)await panel.screenshot({path:process.env.SHOTS+"/"+engine.name()+width+".png"});
+     if(width===1440){
+       for(let i=0;i<3;i++)await host.locator("#hand button").nth(1).click();
+       assert.equal(await panel.locator(".supply svg").evaluate(e=>e.getBoundingClientRect().width),25);
+       assert.equal((await panel.boundingBox()).height,height);
+       await click(host,"Close panel");
+     }
+   }
+   await trade.click();
+   await until(()=>views.every(v=>v.phase==="trade"),"offer received");
+   await click(host,"Cancel offer");
+   await until(()=>views.every(v=>v.phase==="action"&&v.revision===3),"offer recovery");
+   assert.equal(faults.length,0);
+   console.log("offer submission and recovery passed");
  }else{
  assert.ok(cadence.every(t=>t>=2050&&t<3800));
  console.log("client count",n,"normal poll means ms",cadence);

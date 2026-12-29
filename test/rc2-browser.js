@@ -1,0 +1,77 @@
+// Owner-acceptance regression: real packaged UI, delayed first paint, route,
+ // reference cards and commodity faces, on both browser engines.
+import {runtime} from "../scripts/runtime.js";
+import {chromium,webkit} from "playwright";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const worker=await runtime(false);
+const fixture=`
+window.rc2Fixture=(kind)=>{
+  clearTimeout(timer); clear(); seat=0; s.active=0; s.phase="action"; s.revision++;
+  s.players[0].tracks={research:2,commerce:4,security:3};
+  Object.assign(s.players[0].hand,{P:3,M:2,O:1,F:1,W:1,electronics:3,lifeSupport:3,fuel:3});
+  s.actions=[{type:"end"},{type:"offer"}]; previousMap="";
+  if(kind==="notice")message="Marauders arrived · Attack 4 · Defence 5 · Colony defended successfully";
+  if(kind==="clear"){currentNotice="";clearTimeout(noticeTimer);}
+  if(kind==="trade")mode="trade";
+  if(kind==="discard"){s.phase="discard";s.owed=[5,0,0,0,0,0];s.actions=[{type:"discard"}];}
+  render(); clearTimeout(timer);
+};
+window.rc2Visit=index=>crop.visit(index);
+`;
+const close=(actual,expected,msg)=>assert.ok(Math.abs(actual-expected)<1.5,msg+": "+actual+" != "+expected);
+try{
+ for(const engine of [chromium,webkit]){
+  const b=await engine.launch({executablePath:engine===webkit?process.env.WEBKIT_PATH:process.env.BROWSER_PATH});
+  try{
+   const p=await b.newPage({viewport:{width:1920,height:1080},hasTouch:true});
+   const errors=[];p.on("pageerror",e=>errors.push(e.message));
+   await p.addInitScript(()=>{localStorage.setItem("colony.guestName","Nova123")});
+   let releaseModule;const gate=new Promise(r=>releaseModule=r);
+   let delayed=true;
+   await p.route("**/src/view.js",async r=>{
+    if(delayed)await gate;
+    return r.fulfill({contentType:"text/javascript",body:readFileSync("public/src/view.js","utf8")+fixture});
+   });
+   await p.goto((await worker.ready).origin,{waitUntil:"commit"});
+   await p.locator("#home form").waitFor();
+   const measure=()=>p.evaluate(()=>{const h=document.querySelector("body > header"),title=h.querySelector("strong"),home=document.querySelector("#home");return [h.getBoundingClientRect().height,title.getBoundingClientRect().left,home.getBoundingClientRect().height,document.querySelector("#crew").textContent.trim()]});
+   const before=await measure();assert.ok(before[0]>=58);assert.equal(before[1],12);assert.ok(before[2]>900);assert.equal(before[3],"Nova123");
+   delayed=false;releaseModule();await p.locator("#solo").waitFor();const after=await measure();
+   close(before[0],after[0],"initial header height");close(before[1],after[1],"initial header title");
+   close(before[2],after[2],"initial home height");
+   for(const [width,height,seats] of [[1920,1080,3],[1280,730,6],[390,730,3],[390,730,6]]){
+    await p.setViewportSize({width,height});await p.goto((await worker.ready).origin);
+    await p.click("#solo");await p.selectOption("#gameType","ascendancy");await p.selectOption("#opponents",String(seats-1));await p.selectOption("#layout","fixed");await p.click("#home .primary");await p.waitForSelector("#map .terrain");
+    await p.evaluate(()=>window.rc2Fixture("clear"));
+    const geometry=()=>p.evaluate(()=>{
+      const map=document.querySelector("#map"),route=map.querySelector(".raid-route"), picture=map.firstElementChild.getBBox();
+      const r=route.getBBox(), g=[...document.querySelectorAll("#guides .guide")], bounds=g.map(el=>el.getBoundingClientRect());
+      const m=map.getScreenCTM(), transform=x=>x*m.a+m.e;
+      const c=g[2].querySelector(".guide-copy"), face=[...document.querySelectorAll('#hand [data-resource="electronics"] .face,#hand [data-resource="lifeSupport"] .face,#hand [data-resource="fuel"] .face')].map(f=>{
+        const a=f.getBoundingClientRect(), i=f.querySelector("img").getBoundingClientRect();
+        return {background:getComputedStyle(f).backgroundImage,margin:Math.min(i.left-a.left,a.right-i.right,i.top-a.top,a.bottom-i.bottom)};
+      });
+      const routeCenters=[...route.querySelectorAll("g")].map(t=>{let [,x,y]=t.getAttribute("transform").match(/translate\(([^ ]+) ([^)]+)\)/);return [Number(x),Number(y)]});
+      return {gaps:[bounds[2].left-bounds[0].right,transform(r.x)-bounds[2].right,bounds[1].left-transform(picture.x+picture.width)],height:c.clientHeight,scroll:c.scrollHeight,face,routeCenters,view:map.getAttribute("viewBox"),scale:m.a,button:document.querySelector('button[title^="Commerce"] svg')?.getAttribute("viewBox")};
+    });
+    const a=await geometry();a.gaps.forEach(v=>close(v,28,"guide spacing")); assert.equal(a.routeCenters.length,8);
+    for(let i=1;i<8;i++)close(Math.hypot(a.routeCenters[i][0]-a.routeCenters[i-1][0],a.routeCenters[i][1]-a.routeCenters[i-1][1]),90*Math.sqrt(3),"adjacent stops");
+    assert.equal(a.button,"9 10 46 46");
+    assert.equal(a.face.length,9);assert.ok(a.face.every(f=>f.background.includes("linear-gradient")&&f.margin>=1.5));
+    await p.evaluate(()=>window.rc2Fixture("notice"));const n=await geometry();
+    await p.evaluate(()=>window.rc2Fixture("clear"));const c=await geometry();
+    if(width>700){assert.equal(a.height,a.scroll);assert.equal(n.height,a.height);assert.equal(n.scroll,n.height);assert.equal(c.height,a.height);}
+    close(a.scale,n.scale,"notice/map scale");close(a.scale,c.scale,"cleared/map scale");
+    await p.evaluate(()=>window.rc2Visit(2));
+    const dev=await p.locator("#guides .guide:nth-child(3)").boundingBox();assert.ok(dev.x>=-1&&dev.x+dev.width<=width+1);
+    await p.locator("#guides .guide:nth-child(3) article button").click();
+    await p.locator("#guides .guide:nth-child(3) > button").click();
+    await p.evaluate(()=>window.rc2Fixture("trade"));assert.ok((await geometry()).face.length>0);
+    await p.evaluate(()=>window.rc2Fixture("discard"));assert.ok((await geometry()).face.length>0);
+    assert.deepEqual(errors,[]);
+    console.log(engine.name(),width,seats,"RC2 opening, guide geometry, notice and commodity checks passed");
+   }
+  }finally{await b.close()}
+ }
+}finally{await worker.dispose()}

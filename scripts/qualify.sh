@@ -22,3 +22,4 @@ node test/advanced-privacy.js
 node test/advanced-browser.js
 node test/advanced-adapter.js
 node test/advanced-clicks.js
+node test/rc2-browser.js

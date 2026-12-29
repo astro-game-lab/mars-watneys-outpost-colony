@@ -7,6 +7,14 @@ export function camera(map, select) {
   const cardWidth = () => Math.min(336, Math.max(280, innerWidth - 24));
   const cardCenter = () => bounds.x + 14 + cardWidth()/2;
   const extra=()=>guides?.children.length===3?cardWidth()+14:0;
+  const centers=()=>{
+    if(bounds.guides && guides?.children.length===3) {
+      const gap=28, width=cardWidth(), half=width/2;
+      const development=bounds.guides.left-gap-half;
+      return [development-width-gap,bounds.guides.right+gap+half,development];
+    }
+    return [-cardCenter()-extra(),cardCenter(),-cardCenter()];
+  };
   let origin,
     viewport,
     bounds = { x: 605, y: 560 };
@@ -25,13 +33,14 @@ export function camera(map, select) {
         origin.x = clamp(
           origin.x - dx,
           cx,
-          Math.max(scale === 1 ? 0 : w * 0.1, (cardCenter() + extra() + cardWidth()/2 + 16) * scale - w / 2),
+          Math.max(scale === 1 ? 0 : w * 0.1, (Math.max(...centers().map(Math.abs)) + cardWidth()/2 + 16) * scale - w / 2),
         );
       if (dy || viewport !== size)
         origin.y = clamp(
           origin.y - dy,
           cy,
-          Math.max(scale === 1 ? 0 : h * 0.1, bounds.y * scale - h / 2),
+          Math.max(scale === 1 ? 0 : h * 0.1, Math.max(bounds.y,
+            !phone() && bounds.guides ? (guides?.children[2]?.offsetHeight??0)/2+24 : 0) * scale - h / 2),
         );
     }
     viewport = size;
@@ -43,6 +52,10 @@ export function camera(map, select) {
     if (guides) {
       guides.style.transform = `translate(${origin.x-left}px,${origin.y-top}px) scale(${scale})`;
       guides.style.setProperty("--card-x",cardCenter()+"px");
+      const [cost,mission,development]=centers();
+      guides.style.setProperty("--cost-x",cost+"px");
+      guides.style.setProperty("--mission-x",mission+"px");
+      guides.style.setProperty("--development-x",development+"px");
       guides.style.setProperty("--card-w",cardWidth()+"px");
       guides.style.setProperty("--card-h",Math.max(108,Math.min(550,(h-16)/scale))+"px");
       guides.style.setProperty("--dev-card-h",Math.max(108,Math.min(740,(h-16)/scale))+"px");
@@ -162,7 +175,8 @@ export function camera(map, select) {
   let cardDrag;
   guides?.addEventListener("pointerdown",e=>{
     if(!e.isPrimary || e.button!==0 || e.target.closest("button")) return;
-    cardDrag={id:e.pointerId, x:e.clientX, y:e.clientY, horizontal:!!e.target.closest(".guide-copy")};
+    const copy=e.target.closest(".guide-copy");
+    cardDrag={id:e.pointerId, x:e.clientX, y:e.clientY, horizontal:!!copy && (phone() || copy.scrollHeight>copy.clientHeight)};
     guides.setPointerCapture(e.pointerId);
   });
   guides?.addEventListener("pointermove",e=>{
@@ -178,8 +192,12 @@ export function camera(map, select) {
     guides?.addEventListener(event,e=>{if(e.pointerId===cardDrag?.id)cardDrag=null});
   function visit(index) {
     const b=map.getBoundingClientRect();
-    pan(origin.x-b.left-b.width/2+(index===1?cardCenter():-cardCenter()-(index===0?extra():0))*scale,
-        origin.y-b.top-b.height/2);
+    const card=guides?.children[index];
+    const centerY=index===2 && !phone()
+      ? Math.max(b.top+b.height/2,b.top+12+(card?.offsetHeight??0)*scale/2)
+      : b.top+b.height/2;
+    pan(origin.x-b.left-b.width/2+centers()[index]*scale,
+        origin.y-centerY);
   }
   guides?.addEventListener("focusin", e => {
     if (!e.target.matches(":focus-visible")) return;

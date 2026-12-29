@@ -15,6 +15,68 @@ const frontierTerrain = {
   unknown:["Unknown terrain",null,"white"], hub:["Resource hub",null,"#cd963e"],
 };
 const oldFog=new WeakMap();
+// The route is decorative only; its eight positions do not enter the graph.
+// Prefer the owner-approved S. A station may occupy its arrival hex on
+// another layout, so choose the closest unobstructed equivalent when needed.
+const marauderRoutes=new Map();
+export function marauderRoute(graph, stations) {
+  const large=graph.tiles.length===30, key=large+":"+stations.map(s=>s.edge).sort().join("|");
+  if(marauderRoutes.has(key))return marauderRoutes.get(key);
+  const preferred=large?[[-8,-9],[-6,-9],[-7,-6],[-8,-3],[-9,0],[-8,3],[-7,6],[-5,6]]:
+    [[-7,-9],[-5,-9],[-6,-6],[-7,-3],[-8,0],[-7,3],[-6,6],[-4,6]];
+  const point=([x,y])=>[x*45*Math.sqrt(3),y*45];
+  const coord=v=>point([v.x,v.y]);
+  const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const obstructions=stations.flatMap(({edge})=>{
+    const [a,b]=graph.edges.get(edge).ends.map(id=>coord(graph.vertices.get(id)));
+    const [x,y]=mid(a,b), dx=b[0]-a[0],dy=b[1]-a[1],sign=Math.sign(x*dy-y*dx);
+    const tip=[x+sign*dy*Math.sqrt(3)/2,y-sign*dx*Math.sqrt(3)/2];
+    const pad=Math.abs(x)>Math.abs(y)?[tip[0]+Math.sign(x)*72,tip[1]-9]:
+      [tip[0],tip[1]+Math.sign(y)*66-9];
+    return [tip,pad];
+  });
+  const clearPoint=p=>obstructions.every(q=>near(point(p),q)>=58);
+  function clearLink(a,b) {
+    const [x,y]=point(a),[u,v]=point(b),dx=u-x,dy=v-y;
+    return obstructions.every(([qx,qy])=>{
+      const t=Math.max(0,Math.min(1,((qx-x)*dx+(qy-y)*dy)/(dx*dx+dy*dy)));
+      return Math.hypot(qx-x-t*dx,qy-y-t*dy)>=38;
+    });
+  }
+  const adjacency=p=>Math.min(...graph.tiles.map(t=>near(point(p),coord(t))));
+  const valid=(p,i)=>p[0]<0 && (i===7?p[1]>=6&&Math.abs(adjacency(p)-90*Math.sqrt(3))<.1:adjacency(p)>200) && clearPoint(p);
+  let best, score=Infinity;
+  if(preferred.every((p,i)=>valid(p,i)&&(!i||clearLink(preferred[i-1],p))))best=preferred;
+  else{
+    const maxRow=large?12:9;
+    // Direction remains monotonic down the board after the initial rightward
+    // bend. The score preserves the approved shape and original scale.
+    function search(path, cost) {
+      if(cost>=score)return;
+      const i=path.length;
+      if(i===8){best=path;score=cost;return;}
+      const [x,y]=path.at(-1);
+      const moves=i===1?[[2,0]]:[[-1,3],[1,3],[2,0],[-2,0]];
+      for(const [dx,dy] of moves){
+        const p=[x+dx,y+dy];
+        if(p[1]>maxRow||p[0]<-12||p[0]>-3||path.some(q=>q[0]===p[0]&&q[1]===p[1])||
+           !valid(p,i)||!clearLink(path.at(-1),p))continue;
+        const delta=near(point(p),point(preferred[i]))/45;
+        search([...path,p],cost+delta*delta+(dy===0&&i!==1?1:0));
+      }
+    }
+    for(let y=-maxRow;y<=-3;y+=3)for(let x=-12;x<=-5;x++){
+      const parity=(graph.tiles[0].x-graph.tiles[0].y/3)&1;
+      if(((x-y/3)&1)!==parity||!valid([x,y],0))continue;
+      const delta=near(point([x,y]),point(preferred[0]))/45;
+      search([[x,y]],delta*delta);
+    }
+  }
+  if(!best)throw Error("No unobstructed Marauder route");
+  if(marauderRoutes.size>=64)marauderRoutes.clear();
+  marauderRoutes.set(key,best);
+  return best;
+}
 export function renderMap(map, s, crew, selection, landing, seat, mode="") {
   const fixture=s.version===2?geometry(s):null;
   const previous=oldFog.get(map);
@@ -101,8 +163,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
     art = "",
     hits = "";
   if(s.version===3){
-    const route=(s.config.seats>4?[[-2,15],[-4,15],[-5,12],[-6,9],[-7,6],[-8,3],[-9,0],[-7,0]]:
-      [[-2,12],[-4,12],[-5,9],[-6,6],[-7,3],[-8,0],[-7,-3],[-6,0]]).map(([x,y])=>coords({x,y}));
+    const route=marauderRoute(graph,s.stations).map(([x,y])=>coords({x,y}));
     const hex=Array.from({length:6},(_,i)=>[90*Math.sin(i*Math.PI/3),90*Math.cos(i*Math.PI/3)]).join(" ");
     fills+='<g class="raid-route" stroke="#ffd2a3" fill="none">'+route.map((p,i)=>{
       include(p,80,90);
@@ -380,6 +441,13 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
       tile.onfocus = () => paint(tile.dataset.id);
       tile.onblur = () => paint();
     }
+  }
+  if (s.version === 3 && map.isConnected) {
+    const route = map.querySelector(".raid-route").getBBox();
+    // Use the actual visual artwork (including station pads), not a symmetric
+    // pan safety rectangle. Keep the same gutter on both sides of the board.
+    const picture = map.firstElementChild.getBBox();
+    bounds.guides = {left:route.x, right:picture.x+picture.width};
   }
   return bounds;
 }

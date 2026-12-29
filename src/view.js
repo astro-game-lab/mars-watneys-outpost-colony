@@ -1438,7 +1438,7 @@ function bottom() {
     dev+=(s.progress?.[seat]?.hand??[]).map(c=>btn(icon(c.key),()=>{
       clear();mode="progressCard";selection=c.id;render();
     },!["action","roll"].includes(s.phase),"dev",pretty(c.key))).join("");
-    trackControls=trackKeys.map(k=>btn(icon(k)+"<small>"+p.tracks[k]+"</small>",()=>{
+    trackControls=trackKeys.map(k=>btn((k==="commerce"?icon(k).replace('viewBox="0 0 64 64"','viewBox="9 10 46 46"'):icon(k))+"<small>"+p.tracks[k]+"</small>",()=>{
       clear();mode="level";selection=k;render();
     },!["action","roll"].includes(s.phase),"level",pretty(k)+" level "+p.tracks[k])).join("");
     if(has("supplyExchange"))dev+=btn("Supply",()=>send(legal("supplyExchange")));
@@ -1691,13 +1691,7 @@ document.addEventListener("keydown", (e) => {
 const testTable =
   ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) &&
   location.search === "?test-table";
-// Bound the startup wait, but keep late sprites for future offline redraws.
-let deadline;
-await Promise.race([
-  retainSprites(),
-  new Promise((resolve) => {
-    deadline = setTimeout(resolve, 1500);
-  }),
-]);
-clearTimeout(deadline);
+// Start sprite caching in parallel with the ready home UI. The initial HTML
+// already reserves the header height and shows the matching home composition.
+void retainSprites();
 homeScreen(testTable);

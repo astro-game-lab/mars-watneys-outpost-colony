@@ -16,3 +16,10 @@
 - Expanded regression, complete-game simulation, browser, multiplayer and privacy qualification.
 
 Restricted testing candidate; not a stable release.
+
+## 1.3.0-rc.2 — Ascendancy acceptance fixes
+
+- Reserve the home header and backdrop on first paint and restore the cached display name without waiting for sprite loading.
+- Give the Marauder track a compact S-shaped route; space the map-side references evenly.
+- Keep the desktop Development guide full-height during transient notices; enlarge the Commerce button graphic.
+- Give commodity cards opaque dark-grey gradient faces, light inset margins and smaller artwork for clean stacking.

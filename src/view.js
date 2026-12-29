@@ -898,7 +898,13 @@ function progressPanel(){
   if(dieChoice!==c.id){dieChoice=c.id;controls.fill(1);}
   const choices=s.actions.filter(a=>a.type==="progressChoose");
   const bundle=legal("progressBundle");
-  if(bundle)return removable(give)+btn((c.mode==="give"?"Give ":"Discard ")+count(give)+" / "+c.quantity,()=>send({...bundle,pay:give}),count(give)!==c.quantity);
+  if(bundle){
+    const countLabel=(c.mode==="give"?"Give ":"Discard ")+count(give)+" / "+c.quantity;
+    // The confirmation is intentionally hidden until the bundle is complete,
+    // but the required count must remain visible even before the first tap.
+    return '<span class="bundle-count">'+countLabel+'</span>'+removable(give)+
+      btn(countLabel,()=>send({...bundle,pay:give}),count(give)!==c.quantity);
+  }
   if(choices.some(a=>/^[1-6]:[1-6]$/.test(a.target))){
     const pair=choices.find(a=>a.target===controls.join(":"));
     return controls.map((n,i)=>btn(die(n,true),()=>{controls[i]=n%6+1;render();},false,i?"red-die":"",i?"Cycle red die":"Cycle white die")).join("")+

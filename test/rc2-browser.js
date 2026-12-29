@@ -17,6 +17,10 @@ window.rc2Fixture=(kind)=>{
   if(kind==="clear"){currentNotice="";clearTimeout(noticeTimer);}
   if(kind==="trade")mode="trade";
   if(kind==="discard"){s.phase="discard";s.owed=[5,0,0,0,0,0];s.actions=[{type:"discard"}];}
+  if(kind==="disruption"||kind==="gift"){
+    s.phase="progress";s.progressChoice={id:"bundle1",actor:0,kind:"bundle",card:kind==="disruption"?"disruption":"gift",mode:kind==="gift"?"give":"discard",quantity:2};
+    s.actions=[{type:"progressBundle",choiceId:"bundle1"}];
+  }
   render(); clearTimeout(timer);
 };
 window.rc2Visit=index=>crop.visit(index);
@@ -83,6 +87,16 @@ try{
     await p.locator("#guides .guide:nth-child(3) > button").click();
     await p.evaluate(()=>window.rc2Fixture("trade"));assert.ok((await geometry()).face.length>0);
     await p.evaluate(()=>window.rc2Fixture("discard"));assert.ok((await geometry()).face.length>0);
+    for(const [kind,verb] of [["disruption","Discard"],["gift","Give"]]){
+      await p.evaluate(k=>window.rc2Fixture(k),kind);
+      assert.equal(await p.locator("#panel .bundle-count").innerText(),verb+" 0 / 2");
+      assert.equal(await p.locator("#panel button:enabled").count(),0);
+      await p.locator('#hand button[aria-label^="Power "]').click();
+      assert.equal(await p.locator("#panel .bundle-count").innerText(),verb+" 1 / 2");
+      await p.locator('#hand button[aria-label^="Electronics "]').click();
+      assert.equal(await p.locator("#panel .bundle-count").innerText(),verb+" 2 / 2");
+      assert.equal(await p.getByRole("button",{name:verb+" 2 / 2",exact:true}).count(),1);
+    }
     assert.deepEqual(errors,[]);
     console.log(engine.name(),width,seats,"RC2 opening, guide geometry, notice and commodity checks passed");
    }

@@ -25,3 +25,4 @@ Restricted testing candidate; not a stable release.
 - Give commodity cards opaque dark-grey gradient faces, light inset margins and smaller artwork for clean stacking.
 - Render the Trade Envoy above the resource artwork without obscuring the number.
 - Scale map Guardian chits slightly below Habitat size and inset the helmet artwork inside the ring while retaining rank and readiness.
+- Show the required card count at the start of compulsory progress-card discards and gifts, rather than a blank panel.

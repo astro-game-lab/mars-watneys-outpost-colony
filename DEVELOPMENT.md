@@ -30,3 +30,9 @@ Protect main and version tags. Require review for workflow and script changes. L
 4. Verify SHA256SUMS with `sha256sum -c SHA256SUMS` alongside the downloaded archive. Extract into an empty folder. Run `python3 -m http.server 8080 --bind 127.0.0.1` there for solo play. GitHub provides the tagged source for local multiplayer development. This build excludes the hosted service.
 
 If a run stops after reserving the tag, inspect any partial draft and tag manually. Never retarget a published tag. Use a new reviewed version if necessary. Keep main still during publication because GitHub ref checks and release edits are separate operations.
+
+## Browser regression checks
+
+The manual qualification includes the compact and desktop controls, camera and multiplayer placement checks. For a longer keyboard playthrough of Base and the nine Frontier scenarios, build once and run `node test/playthrough.js chromium` and `node test/playthrough.js webkit`. These local tests use projected seat choices and accelerate bot delays. Their browser instrumentation stays outside the packaged client.
+
+Candidate builds use `bash scripts/local-package.sh --qualification` in a clean workspace. The default release command still accepts stable versions only.

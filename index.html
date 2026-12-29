@@ -8,7 +8,7 @@
   <title>Mars: Watney's Outpost - Colony</title>
   <link rel="stylesheet" href="style.css" />
   <header>
-    <button id="menu" aria-label="Menu">
+    <button hidden id="menu" aria-label="Menu">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
         <path
           d="M3 5h18M3 12h18M3 19h18"
@@ -28,13 +28,13 @@
       tabindex="0"
       aria-label="Colony board. Arrow keys pan. Tab explores targets."
     ></svg>
+    <div id="guides"></div>
     <div id="turn-roll" role="img" hidden></div>
   </main>
   <section id="notice" role="status"></section>
   <section id="selector"></section>
   <section id="panel"></section>
   <footer></footer>
-  <dialog id="reference" aria-labelledby="costTitle"></dialog>
   <section id="results" hidden></section>
   <script type="module" src="src/view.js"></script>
 </html>

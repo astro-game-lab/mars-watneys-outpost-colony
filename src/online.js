@@ -219,7 +219,6 @@ export function online(root, back, begin, intent = {}) {
       intent.op === "accept" ? { op: "accept", data: { id: intent.id } } : null,
     closed = false,
     last = "";
-  const menu = document.querySelector("#menu");
   const bar = document.querySelector("#crew");
   const stop = () => {
     closed = true;
@@ -241,7 +240,6 @@ export function online(root, back, begin, intent = {}) {
     depart();
     back();
   };
-  menu.onclick = exit;
   const backButton = root.querySelector("#back");
   backButton.onclick = exit;
   const button = (label, op, id = "", extra = "") =>

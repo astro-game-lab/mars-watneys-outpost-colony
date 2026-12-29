@@ -32,13 +32,12 @@ function team(profile, seats, game) {
 export function soloHome(root, begin, live) {
   function landing() {
     root.innerHTML =
-      '<form class="solo landing"><small>ASTRO GAME LAB</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
+      '<form class="solo landing"><small>ASTRO GAME LAB · 1.2.1-rc.1</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
       '<section id="inbox" aria-live="polite"></section>' +
       '<button id="solo" type="button" class="primary">Play solo</button> <button type="button" id="create">Start multiplayer game</button> <button type="button" id="join">Join multiplayer game</button> ' +
       "</form>";
     const tools = document.querySelector("#tools");
     const bar = document.querySelector("#crew");
-    const menu = document.querySelector("#menu");
     const stop = homeFeed(root.querySelector("#inbox"), (intent) =>
       goOnline(intent),
     );
@@ -59,24 +58,8 @@ export function soloHome(root, begin, live) {
     root.querySelector("#solo").onclick = startSolo;
     for (const op of ["create", "join"])
       root.querySelector("#" + op).onclick = () => goOnline({ op });
-    menu.onclick = () => {
-      tools.hidden = !tools.hidden;
-      tools.replaceChildren();
-      if (tools.hidden) return;
-      for (const [title, run] of [
-        ["Start solo game", startSolo],
-        ["Start multiplayer game", () => goOnline({ op: "create" })],
-        ["Join multiplayer game", () => goOnline({ op: "join" })],
-      ]) {
-        const button = document.createElement("button");
-        button.textContent = title;
-        button.onclick = run;
-        tools.append(button);
-      }
-    };
   }
   function setup() {
-    document.querySelector("#menu").onclick = landing;
     root.innerHTML =
       '<form class="solo"><small>SINGLE PLAYER</small><h2>Start game</h2>' +
       '<div class="field">Colour <select aria-label="Colour" id="color">' +

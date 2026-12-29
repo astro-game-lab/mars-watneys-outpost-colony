@@ -21,7 +21,7 @@ const files = [
   ...["armour","cache","convoy","data","hub","outpost","research","rover","travel",
       "project-0","project-1","project-2","project-3","project-4","project-5","project-6"]
     .map(name => "assets/" + name + ".svg"),
-  ..."channel atlas spatial board art bot preview selection camera local map schedule solo solo-home view online rules/actions rules/engine rules/exchange rules/world rules/frontier rules/research rules/territory rules/projects candidates profiles setup inventory"
+  ..."channel mission atlas spatial board art bot preview selection camera local map schedule solo solo-home view online rules/actions rules/engine rules/exchange rules/world rules/frontier rules/research rules/territory rules/projects candidates profiles setup inventory"
     .split(" ")
     .map((x) => "src/" + x + ".js"),
 ];

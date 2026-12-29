@@ -267,6 +267,10 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
         "/>",
     );
   }
+  let stationChits="";
+  const occupiedTips=[];
+  const obstructions=graph.tiles.filter(t=>t.id===s.travel || t.id===s.pirate ||
+    s.fleet && fixture.markers.some(m=>m.type==="convoy" && m.at===t.id)).map(coords);
   s.stations.forEach(({ resource: k, edge }) => {
     const link = graph.edges.get(edge),
       ends = link.ends.map(point),
@@ -285,27 +289,24 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
       y - (sign * dx * distance) / side,
     ];
     const apex = along(altitude);
-    const pos = along(fixture?altitude*.72:altitude+15);
-    const pad = fixture ? along(altitude+40) :
+    // A shared open hex can contain a Pirate or several triangle tips.
+    const overlaps = ([a,b]) => Math.hypot(a-apex[0],b-apex[1]) < 44;
+    const inset = obstructions.some(overlaps) || occupiedTips.some(overlaps);
+    const pos = inset ? along(altitude-43) : apex;
+    occupiedTips.push(apex);
+    const pad = fixture ? along(altitude+64) :
       Math.abs(x) > Math.abs(y)
         ? [pos[0] + Math.sign(x) * 72, pos[1]]
         : [pos[0], pos[1] + Math.sign(y) * 66];
     include(pos, 34, 22);
     include([pad[0], pad[1] - 15], 32, 40);
-    const any = k === "any",
-      rate = any ? "3:1" : "2:1";
+    const any = k === "any";
     // Coastal triangles share the terrain layer under every road and building.
     fills +=
       `<g class="station-art"><polygon points="${[ends[0], apex, ends[1]].join(" ")}" fill="#926144" stroke="#ffcc92" stroke-width="2"/>` +
       group(
-        along(altitude / 3),
-        stamp("assets/trading-cargo-packages.webp", fixture?25:36),
-      ) +
-      group(
-        pos,
-        '<rect pointer-events="all" class="rate" x="-33" y="-19" width="66" height="38" rx="9" fill="#162635" stroke="#ffbf7f" stroke-width="2"/>' +
-          (any ? "" : group([-16, 0], stamp(resourceFile(k), 30))) +
-          `<text x="${any ? 0 : 14}" y="6" fill="white">${rate}</text>`,
+        along(inset?14:altitude / 3),
+        stamp("assets/trading-cargo-packages.webp", inset?15:fixture?25:36),
       ) +
       group(
         [pad[0], pad[1] - 9],
@@ -315,7 +316,14 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="") {
             : ""),
       ) +
       "</g>";
+    stationChits += group(
+        pos,
+        `<circle pointer-events="all" class="rate" r="${inset?12:17}" fill="#162635" stroke="#ffbf7f" stroke-width="2"/>` +
+          (any ? `<text y="5" font-size="${inset?11:15}" fill="white">3:1</text>` : stamp(resourceFile(k),inset?19:28)),
+      );
   });
+  // A neighbouring triangle or its landing animation cannot paint over a rate.
+  fills += stationChits;
   if (selection && s.phase !== "pirate" && (graph.vertices.has(selection)||graph.edges.has(selection))) {
     const edge = graph.edges.get(selection);
     const center = edge ? mid(...edge.ends.map(point)) : point(selection);

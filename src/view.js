@@ -1,3 +1,4 @@
+import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
 import { geometry, roverCost } from "./rules/frontier.js";
 import { roads } from "./rules/actions.js";
@@ -88,7 +89,7 @@ const glyphs = {
   "Reveal hand":
     "M2 12Q12 -2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   "End Turn": "M4 4v16l12-8ZM20 4v16",
-  Trade: "M3 8h18l-5-5m5 13H3l5 5",
+  Mission: "M7 8a5 5 0 1 1 7.5 4.3Q12 14 12 16M12 20v.2",
   Supply: "M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 5l10 5",
   Counteroffer: "M9 4 2 11l7 7v-5q9 0 13 7Q22 8 9 8Z",
   Play: "M6 3v18l15-9Z",
@@ -98,6 +99,14 @@ const glyphs = {
   cancel: "M5 5l14 14M19 5 5 19",
 };
 function symbol(name) {
+  if (name === "Trade")
+    return `<svg class="trade-art" viewBox="0 0 44 44" fill="none" stroke="#fcf3e4" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <rect x="5" y="8" width="13" height="19" rx="1.5"/>
+      <path stroke-width=".9" d="M12.5 14.5l-3 4h2l-1 3 3-4h-2Z"/>
+      <rect x="26" y="17" width="13" height="19" rx="1.5"/>
+      <path stroke-width=".9" d="M32.5 23.5q-3 4-3 5a3 3 0 0 0 6 0q0-1-3-5Z"/>
+      <path stroke-width="2.5" d="M21 10q9-6 13 3m-5-1 5 1 1-5M23 34q-9 6-13-3m5 1-5-1-1 5"/>
+    </svg>`;
   if (name === "Buy card")
     return '<svg class="deckArt" aria-hidden="true" viewBox="0 0 32 32" stroke-linejoin="round"><g stroke="#ffdfab" stroke-width="1.5"><rect x="3" y="6" width="18" height="23" rx="3" fill="#774529" transform="rotate(-10 12 17)"/><rect x="10" y="2" width="19" height="25" rx="3" fill="#25425b"/></g><circle cx="19.5" cy="14.5" r="7.5" fill="#be5030"/><path fill="#fff2c9" d="M19.5 7l2 5 5 .5-4 3.5 1.2 5-4.2-2.8-4.2 2.8 1.2-5-4-3.5 5-.5z"/></svg>';
   if (name === "Station")
@@ -118,20 +127,41 @@ function costArt(type) {
   if (type === "buy") return symbol("Buy card");
   return `<img alt="" src="${sprite(type === "base" ? "assets/base.webp" : "assets/habitat.svg")}">`;
 }
-function showCosts() {
-  const dialog = $("#reference");
-  dialog.innerHTML =
-    `<form method="dialog"><h2 id="costTitle">Building costs</h2><button aria-label="Close building costs" title="Close building costs">${symbol("cancel")}</button></form>` +
-    Object.entries(s?.version===2?{...costs,rover:roverCost}:costs)
-      .map(
-        ([type, price]) =>
-          `<div class="costRow">${costArt(type)}<div>${caption[type]}<br>${type === "buy" ? "?" : (buildingPoints[type] ?? 0)} VP</div><div>${bin(price)}</div></div>`,
-      )
-      .join("");
-  dialog.innerHTML += `<div class="costNotes">A Base replaces an existing Habitat.<br>Play at most one development card per turn. Cards bought this turn must wait.<br>Victory point cards count automatically and can win the game immediately on purchase.</div>`;
-  if(s?.version===2) dialog.querySelector(".costNotes").prepend(s.research?"Each pair of Research data earns 1 VP. No Longest route. ":"Rovers count toward Longest route. Switch between Roads and Rovers at your own building. ");
-  if(s?.fleet)dialog.querySelector(".costNotes").textContent="A Guardian converts the first ordinary Rover on your outpost route. No route or army awards. Reclaim your outpost and reach 10 VP.";
-  dialog.showModal();
+function guides() {
+  const {title, objective, rows} = mission(s);
+  const prices = s.version === 2 ? {...costs, rover:roverCost} : costs;
+  const build = Object.entries(prices).map(([type, price]) =>
+    `<div class="costRow">${costArt(type)}<div>${caption[type]}<small>${type==="buy"?"?":buildingPoints[type]??0} VP</small></div><div>${
+      Object.entries(price).map(([k,n])=>bin({[k]:1}).repeat(n)).join("")
+    }</div></div>`).join("") +
+    '<p>A Base replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>';
+  const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>Habitat 1 VP · Base 2 VP</p>` +
+    rows.map(([heading,copy])=>`<h3>${heading}</h3><p>${copy}</p>`).join("");
+  put("#guides", [build,brief].map((content,i)=>{
+    const name=i?"Mission":"Building costs";
+    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${symbol(name)}</button>
+      <article><div class="guide-title"><h2>${name}</h2><button aria-label="Close ${name}" title="Close ${name}">${symbol("cancel")}</button></div>
+      <div class="guide-copy" tabindex="0">${content}</div></article></aside>`;
+  }).join(""));
+  for(const guide of document.querySelectorAll(".guide")){
+    const article=guide.querySelector("article"), show=guide.firstElementChild;
+    const close=article.querySelector("button");
+    const toggle=hidden=>{
+      article.hidden=hidden;
+      show.hidden=!hidden;
+      (hidden?show:close).focus({preventScroll:true});
+    };
+    close.onclick=()=>toggle(true);
+    show.onclick=()=>toggle(false);
+  }
+}
+function visitGuide(index) {
+  menu="";
+  render();
+  const guide=$("#guides").children[index];
+  if (!guide.firstElementChild.hidden) guide.firstElementChild.click();
+  crop.visit(index);
+  guide.querySelector("article button").focus({preventScroll:true});
 }
 function btn(title, fn, disabled = false, style = "", aria = "") {
   const key = handlers.push(fn) - 1;
@@ -156,6 +186,7 @@ function btn(title, fn, disabled = false, style = "", aria = "") {
 }
 // The scroll strip has one keyboard stop per badge. Ignore drag-generated clicks.
 const crewStrip = $("#crew");
+const gameMenu = $("#menu");
 let badgePress;
 crewStrip.addEventListener("pointerdown", (e) => {
   badgePress = { x: e.clientX, y: e.clientY, left: crewStrip.scrollLeft };
@@ -223,8 +254,7 @@ function choose(next = "") {
 }
 function homeScreen(setup = false) {
   handlers = [];
-  $("#menu").removeAttribute("aria-expanded");
-  $("#menu").onclick = () => homeScreen();
+  gameMenu.remove();
   put("#crew", "<span>Local test table</span>");
   if (!setup) {
     put("#crew", "<span>Single player</span>");
@@ -384,6 +414,8 @@ function enter() {
   home.hidden = true;
   home.replaceChildren();
   $("main").hidden = false;
+  $("header").prepend(gameMenu);
+  gameMenu.hidden = false;
   $("#menu").onclick = () => {
     menu = menu ? "" : "main";
     render();
@@ -394,11 +426,12 @@ function enter() {
       ? 0
       : decision(controller.view(null));
   s = controller.view(seat);
+  guides();
   render();
   crop(true);
 }
 function leave() {
-  $("#reference").close();
+  put("#guides");
   controller?.close?.();
   clearTimeout(timer);
   clearTimeout(noticeTimer);
@@ -539,7 +572,7 @@ function send(action,remaining=[]) {
     if (action.type === "pirate")
       message =
         action.victim === null
-          ? (result.fleet?"Theft skipped":action.tile==="frame"?"Travel Pirate on frame · No theft":"Pirate moved · No theft")
+          ? (result.fleet?"Skipped taking a resource":action.tile==="frame"?"Travel Pirate on frame · Nothing taken":"Pirate moved · Nothing taken")
           : (action.takeData?"Pirate took Research data from ":"Pirate took one card from ") + crew[action.victim].name;
     if (result.lastAward?.revision === result.revision)
       message =
@@ -616,6 +649,11 @@ function inspect(id) {
       return;
     }
     if(id?.startsWith("e") && ["initialRoad","freeRoad","action","roll"].includes(s.phase)){
+      if(s.phase==="initialRoad") {
+        const pieces=s.actions.filter(a=>a.edge===id && ["road","rover"].includes(a.type));
+        if(pieces.length===1) return send(pieces[0]);
+        if(!pieces.length) return;
+      }
       if(selection===id) return choose();
       if(!s.actions.some(a=>a.from===id || (a.edge===id && a.type!=="moveRover")) &&
          s.rovers[id]!==seat && s.roads[id]!==seat) return;
@@ -698,7 +736,7 @@ function header() {
       .map((id) => {
         const p = s.players[id];
         return (
-          `<div data-seat="${id}" class="badge ${id === s.active ? "active" : ""}">` +
+          `<div style="--player:${crew[id].color}" data-seat="${id}" class="badge ${id === s.active ? "active" : ""}">` +
           btn(
             avatar(id),
             () => displayPlayer(id),
@@ -725,7 +763,7 @@ function header() {
     menu = "leave";
     render();
   });
-  content += btn("Building costs", showCosts);
+  content += btn("Building costs", () => visitGuide(0)) + btn("Mission", () => visitGuide(1));
   if (menu === "leave")
     content = "Leave this game? " + btn("Leave game", leave, false, "danger");
   put("#tools", menu ? content : "");
@@ -922,8 +960,7 @@ function instructions() {
       return "Place recovered station · "+s.expedition.pending[seat].map(k=>k==="any"?"3:1":label(k)+" 2:1").join(" · ");
     }
     if(s.phase==="station") return "Place Trading Station · "+(s.station==="any"?"3:1":label(s.station)+" 2:1");
-    if(s.fleet&&s.phase==="pirate")return "Take a card"+s.actions.map(a=>a.victim===null?
-      btn(symbol("cancel"),()=>send(a),false,"","Skip theft"):btn(avatar(a.victim),()=>send(a),false,"primary","Steal from "+crew[a.victim].name)).join("");
+    if(s.fleet&&s.phase==="pirate") return takeChoices(s.actions);
     if(s.phase==="pirate"&&!selection) return piratePanel();
     if(s.phase==="initialRoad"||s.phase==="freeRoad")
       return (s.phase==="freeRoad"?"Free route · "+s.remaining+" left · ":"")+
@@ -949,27 +986,7 @@ function instructions() {
         (s.config.fair ? "Fair " : "") +
         "Space Pirate · Choose a highlighted tile"
       );
-    return (
-      (selection==="frame"?"Move to frame":"Move Pirate") +
-      s.actions
-        .filter((a) => a.tile === selection)
-        .map((a) =>
-          a.victim === null
-            ? btn("No theft", () => send(a), false, "primary")
-            : s.research?btn(avatar(a.victim)+'<img alt="" src="'+sprite(a.takeData?"assets/data.svg":"assets/trading-cargo-packages.webp")+'">',
-              ()=>send(a),false,"primary theft-choice","Take "+(a.takeData?"data":"card")+" from "+crew[a.victim].name)
-            : crew[a.victim].name +
-              btn(
-                avatar(a.victim),
-                () => send(a),
-                false,
-                "primary",
-                crew[a.victim].name,
-              ),
-        )
-        .join("") +
-      btn("Back", () => choose())
-    );
+    return takeChoices(s.actions.filter(a=>a.tile===selection));
   }
   if (s.phase === "trade") return responses();
   if (mode === "inspect") return inspection();
@@ -989,18 +1006,40 @@ function instructions() {
     : "";
 }
 let controllerPlan = [];
+const unknownBadge = '<svg class="take-badge" aria-hidden="true" viewBox="0 0 24 24"><g stroke="#272432"><rect x="1" y="1" width="14" height="18" rx="2" fill="#b69572"/><rect x="5" y="3" width="14" height="18" rx="2" fill="#dec39c"/><rect x="9" y="5" width="14" height="18" rx="2" fill="#fff2d2"/></g><path fill="none" stroke="#841e22" stroke-width="2.4" stroke-linecap="round" d="M13.5 11a2.6 2.6 0 1 1 4 2.3L16 15m0 3h.01"/></svg>';
+function takeChoices(actions) {
+  const groups = new Map();
+  for(const a of actions) {
+    if(a.victim===null) continue;
+    const id=a.victim;
+    const badge=!s.research?"":a.takeData?
+      `<img class="take-badge" alt="" src="${sprite("assets/data.svg")}">`:unknownBadge;
+    const action=btn(avatar(id)+badge,()=>send(a),false,"primary take-choice",
+      (a.takeData?"Take Research data from ":"Take a resource from ")+crew[id].name);
+    groups.set(id,(groups.get(id)??"")+action);
+  }
+  const skip=actions.find(a=>a.victim===null);
+  return (s.fleet?"":btn("Back",()=>choose()))+
+    '<span class="choice-label">'+(s.research?"Take from:":"Take resource from:")+'</span>'+
+    [...groups].map(([id,buttons])=>`<span class="player-choice">${buttons}${crew[id].name}</span>`).join("")+
+    (skip?s.fleet?btn(symbol("cancel"),()=>send(skip),false,"","Skip taking a resource"):
+      btn("Take nothing",()=>send(skip),false,"primary"):"");
+}
 function responses() {
   if (seat !== s.active)
     return mode === "counter"
       ? "Choose what you want in return"
       : "Incoming offer from " + crew[s.active].name;
   return (
-    s.players
+    (has("settle")?'<span class="choice-label">Trade with:</span>':"") + s.players
       .filter((p) => p.id !== seat)
       .map(({ id }) => {
         const reply = s.offer.responses[id];
         const accept = legal("settle", (a) => a.partner === id);
-        const name = avatar(id) + crew[id].name;
+        const actionable = accept && reply.type === "accept";
+        const icon = actionable ? btn(avatar(id), () => send(accept), false,
+          "primary", "Trade with " + crew[id].name) : avatar(id);
+        const name = '<span class="player-choice">'+icon+crew[id].name;
         if (
           reply?.type === "counter" &&
           legal("decline", (a) => a.partner === id)
@@ -1010,26 +1049,13 @@ function responses() {
             " asks for " +
             bin(reply.request, mine().hand) +
             btn("Accept", () => send(accept), !accept, "primary") +
-            btn("Reject", () => send({ type: "decline", partner: id }))
+            btn("Reject", () => send({ type: "decline", partner: id })) + "</span>"
           );
         const status =
           { accept: "Accepted", counter: "Countered", reject: "Rejected" }[
             reply?.type
           ] || "Pending";
-        return (
-          name +
-          " · " +
-          status +
-          (accept
-            ? btn(
-                symbol("confirm"),
-                () => send(accept),
-                false,
-                "primary",
-                "Trade with " + crew[id].name,
-              )
-            : "")
-        );
+        return name + " · " + status + "</span>";
       })
       .join("") + btn("Cancel offer", () => send({ type: "cancel" }))
   );
@@ -1164,7 +1190,7 @@ function incoming() {
 function cardInfo() {
   const k = selection;
   const help = {
-    guardian: s.fleet?"Convert the nearest ordinary Rover on your route":"Move the Pirate and try to steal",
+    guardian: s.fleet?"Convert the nearest ordinary Rover on your route":"Move the Pirate and take from an eligible player",
     roads: s.version===2?"Build two free Roads or Rovers":"Build up to two free Roads",
     plenty: "Take two supply cards",
     monopoly: "Collect one type from all opponents",
@@ -1340,6 +1366,7 @@ function bottom() {
         : "") +
       "</div>",
   );
+  fitFooter();
   $("#hand").scrollLeft = scroll;
   if (waiting() || controller.paused) {
     $("footer")
@@ -1349,7 +1376,7 @@ function bottom() {
   }
 }
 function results() {
-  $("#reference").close();
+  put("#guides");
   $("#results").hidden = false;
   $("header").setAttribute("inert", "");
   tools.hidden = true;
@@ -1418,6 +1445,18 @@ function showProduction() {
   }
 }
 
+// Measure only the permanent row. Its contextual neighbours stay at 1x.
+function fitFooter() {
+  const footer = $("footer");
+  if (!footer.firstElementChild || innerWidth<=720) return;
+  const [market,hand,actions]=[...footer.children].map(el=>el.offsetWidth);
+  const room=footer.clientWidth-38;
+  const balanced=hand+2*Math.max(market,actions);
+  const scale=Math.min(2,room/(market+hand+actions+4));
+  footer.style.setProperty("--size",scale.toFixed(3));
+  footer.classList.toggle("crowded",balanced*scale>room);
+}
+window.addEventListener("resize", fitFooter);
 function fitCrew() {
   const strip = $("#crew");
   if (!s || s.players.length <= 4 || !strip.firstElementChild) return;
@@ -1511,7 +1550,6 @@ function render() {
 }
 document.addEventListener("keydown", (e) => {
   if (
-    !$("#reference").open &&
     e.key === "Escape" &&
     s &&
     !locked &&

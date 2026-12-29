@@ -164,9 +164,9 @@ export async function walk(page, final) {
               ...document.querySelectorAll("#info .primary"),
             ].find((b) =>
               a.victim === null
-                ? b.getAttribute("aria-label") === "No theft"
+                ? b.getAttribute("aria-label") === "Take nothing"
                 : b.getAttribute("aria-label") ===
-                  ["Vega", "Atlas", "Nova"][a.victim],
+                  "Take a resource from " + ["Vega", "Atlas", "Nova"][a.victim],
             );
             victim.click();
             break;

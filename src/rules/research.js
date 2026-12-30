@@ -66,6 +66,7 @@ export function researchProduction(research,roll){
 }
 export function researchThefts(s,graph,research){
   const actor=s.active;
+  if(s.version===4&&!s.raid.arrivals)return [];
   const connected=research.sites.some(v=>v.linked.includes(actor));
   const land=new Set(researchTerrain(graph).landTargets);
   const out=[];
@@ -73,6 +74,7 @@ export function researchThefts(s,graph,research){
     const travel=t.kind==="open";
     if(travel?(!connected||t.id===s.travel):(!land.has(t.id)||t.id===s.pirate))continue;
     const piece=travel?"travel":"land";
+    if(s.version===4&&s.chasePiece&&s.chasePiece!==piece)continue;
     const owners=new Set(travel?t.sides.map(e=>s.rovers[e]):t.corners.map(v=>s.buildings[v]?.owner));
     const len=out.length;
     for(const victim of owners){
@@ -82,7 +84,7 @@ export function researchThefts(s,graph,research){
     }
     if(len===out.length)out.push({type:"pirate",piece,tile:t.id,victim:null});
   }
-  if(connected&&s.travel!=="frame")out.push({type:"pirate",piece:"travel",tile:"frame",victim:null});
+  if(connected&&s.travel!=="frame"&&(s.version!==4||s.chasePiece!=="land"))out.push({type:"pirate",piece:"travel",tile:"frame",victim:null});
   const lost=a=>s.players[a.victim]?.losses??Infinity;
   const min=Math.min(...out.map(lost));
   return s.config.fair?out.filter(a=>lost(a)===min):out;
@@ -97,9 +99,9 @@ export function stealData(s,graph,research,action){
 }
 // Input scores include buildings, army and hidden VP, excluding route and data.
 // A remaining tie is explicit until an official further tiebreak is verified.
-export function researchResult(research,scores,active,endOfTurn){
+export function researchResult(research,scores,active,endOfTurn,goal=14){
   const points=scores.map((n,i)=>n+Math.floor(research.data[i]/2));
-  if(points[active]>=14)return {points,winners:[active]};
+  if(points[active]>=goal)return {points,winners:[active]};
   if(!endOfTurn||research.sites.filter(s=>!s.supply).length<5)return {points,winners:[]};
   const max=Math.max(...points);
   const top=points.flatMap((p,i)=>p===max?[i]:[]);

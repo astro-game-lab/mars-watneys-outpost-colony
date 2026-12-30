@@ -14,7 +14,7 @@ Use Node.js 24. Run commands from the repository root. The supported client and 
 
 The browser and the authoritative Worker share the rules engine in src/rules. Validate commands against the current actor and revision. Render only the projection intended for that seat. Keep undisclosed cards, rewards and queued choices out of diagnostics.
 
-The scenario registry in src/profiles.js selects the legal setup options. src/spatial.js builds boards from src/atlas.js. The renderer in src/map.js uses graph coordinates. src/camera.js handles pan and zoom. src/solo.js runs the in-memory adapter. src/online.js connects to the Worker through the local emulator.
+The scenario registry in src/profiles.js and src/v4-profiles.js selects legal setup options and immutable capabilities. V4 profiles compose Frontier and Ascendancy within the existing engine; new scenario state and mandatory continuation modules preserve deterministic replay and project only viewer-authorized data. src/spatial.js builds boards from src/atlas.js. The renderer in src/map.js uses graph coordinates. src/camera.js handles pan and zoom. src/solo.js runs the in-memory adapter. src/online.js connects to the Worker through the local emulator.
 
 Miniflare keeps local service data under .live when launched with npm run live. Stop the server before cleaning that directory. It may contain session and game data. Do not commit or share it. The development server is intended for one trusted machine. Do not expose it to a public interface.
 
@@ -33,6 +33,10 @@ If a run stops after reserving the tag, inspect any partial draft and tag manual
 
 ## Browser regression checks
 
-The manual qualification includes the compact and desktop controls, camera and multiplayer placement checks. For a longer keyboard playthrough of Base and the nine Frontier scenarios, build once and run `node test/playthrough.js chromium` and `node test/playthrough.js webkit`. These local tests use projected seat choices and accelerate bot delays. Their browser instrumentation stays outside the packaged client.
+The manual qualification includes the compact and desktop controls, camera and multiplayer placement checks. For a longer keyboard playthrough of Base and the original nine Frontier scenarios, build once and run `node test/playthrough.js chromium` and `node test/playthrough.js webkit`. These local tests use projected seat choices and accelerate bot delays. Their browser instrumentation stays outside the packaged client.
 
 Candidate builds use `bash scripts/local-package.sh --qualification` in a clean workspace. The default release command still accepts stable versions only.
+
+## Dominion and Sentinel Outbreak qualification
+
+The extended manual suite verifies all 40 new setup configurations, complete projected games and the solo adapter, actual packaged browser openings/choices/geometry, independent multiplayer clients and private forced-choice restart/receipt tests. For the broader stress matrix, run `BOT_LEVEL=Easy node test/dominion-games.js`, `BOT_LEVEL=Hard node test/dominion-games.js`, and the full SQLite replay suite `node test/dominion-live.js` (optional `SHARDS=4 SHARD=0` through shard 3 in four separate processes). The latter uses a local-only accelerated rate limiter; the validation suite tests normal rate policy. No test hooks are shipped. Legacy schema 1–3 snapshots remain readable; schema 4 is never migrated destructively.

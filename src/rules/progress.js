@@ -6,6 +6,12 @@ import {ledgerFor,commodities} from "../profiles.js";
 import {move,holds,validBundle,roads,inventory} from "./actions.js";
 import {unitActions,unitStep,reserves,destinations} from "./units.js";
 import {upgrades,develop} from "./development.js";
+import {usesProgress} from "../v4-profiles.js";
+import * as F from "./frontier.js";
+import {topologyView} from "./topology.js";
+import {swapNumberTokens} from "./v4-numbers.js";
+import {homeVertex} from "./v4-pipeline.js";
+import {encounterRemote,encounterUpgrade} from "./v4-encounters.js";
 
 const records = [
  ["research","control",2],["research","efficiency",2],["research","fortification",1],
@@ -19,8 +25,15 @@ const records = [
 ];
 export const catalogue=Object.freeze(records.map(([pile,key,copies,publicAward=false])=>Object.freeze({pile,key,copies,publicAward})));
 const keys=s=>ledgerFor(s.config).keys;
-const graph=s=>boardFor(s.config.seats).graph;
-const profile=s=>boardFor(s.config.seats);
+function profile(s){
+  if(s.version!==4)return boardFor(s.config.seats);
+  const t=topologyView(F.geometry(s));
+  return {vertices:t.vertices.map(v=>v.id),edges:t.edges,
+    incident:Object.fromEntries(t.vertices.map(v=>[v.id,t.incident(v.id)])),
+    graph:{tiles:t.tiles,vertices:{get:t.vertex},edges:{get:t.edge}}};
+}
+const graph=s=>profile(s).graph;
+const owns=(s,e,id)=>s.roads[e.id]===id||s.version===4&&s.rovers[e.id]===id;
 const order=(s,actor)=>s.players.map((_,i)=>(actor+i+1)%s.players.length).filter(i=>i!==actor);
 const pay=(s,id,bundle)=>{if(Object.keys(bundle).length)move(s.players[id].hand,s.bank,bundle,s.config.seats,ledgerFor(s.config))};
 const transfer=(s,from,to,bundle)=>{if(Object.keys(bundle).length)move(from,to,bundle,s.config.seats,ledgerFor(s.config))};
@@ -34,7 +47,7 @@ const target=(s,flow,kind,targets,extra={})=>{
   s.phase="progress";return true;
 };
 const finish=s=>{s.progressFlow=null;s.phase="action";};
-const baseSites=(s,id)=>Object.entries(s.buildings).filter(([_,b])=>b.owner===id&&b.kind==="habitat");
+const baseSites=(s,id)=>Object.entries(s.buildings).filter(([_,b])=>b.owner===id&&b.kind==="habitat"&&(s.version!==4||encounterUpgrade(s,_)));
 function legalUpgradeSites(s,id){
   const priority=baseSites(s,id).some(([_,b])=>b.rebuild);
   if(!priority&&!inventory(s,id).base)return [];
@@ -42,7 +55,7 @@ function legalUpgradeSites(s,id){
 }
 function deploySites(s,id){
   const {vertices,incident}=profile(s);
-  return vertices.filter(v=>!s.units[v]&&!s.buildings[v]&&incident[v].some(e=>s.roads[e.id]===id));
+  return vertices.filter(v=>!s.units[v]&&!s.buildings[v]&&(s.version!==4||homeVertex(s,v))&&incident[v].some(e=>owns(s,e,id)));
 }
 function promoteSites(s,id){
   return unitActions(s,s.players[id],["promote"]).filter(a=>a.type==="promote").map(a=>a.vertex);
@@ -50,16 +63,33 @@ function promoteSites(s,id){
 function perimeterSites(s,id){
   return unitActions(s,s.players[id],["perimeter"]).filter(a=>a.type==="perimeter").map(a=>a.vertex);
 }
-function routeChoices(s,id){return roads(s,id).map(a=>a.edge)}
+function routeChoices(s,id,kind=null){
+  return roads(s,id).filter(a=>!kind||a.type===kind)
+    .map(a=>s.version===4?a.type+"|"+a.edge:a.edge);
+}
+function placeFree(s,id,target){
+  if(s.version!==4){s.roads[target]=id;return;}
+  const [type,edge]=target.split("|");
+  F.commitRoute(s,id,{type,edge});
+}
 function openRoads(s){
   const {edges,incident}=profile(s);
+  if(s.version===4){
+    const g=F.geometry(s),out=[];
+    for(const [kind,routes] of [["road",s.roads],["rover",s.rovers]])for(const [edge,id] of Object.entries(routes)){
+      if(!F.canRemoveRoute(s,edge,id))continue;
+      if(g.edges[edge].ends.some(v=>![s.buildings[v],s.units[v]].some(b=>b?.owner===id)&&
+        g.incident[v].filter(e=>routes[e]===id).length===1))out.push(kind+"|"+edge);
+    }
+    return out;
+  }
   return Object.entries(s.roads).filter(([e,id])=>graph(s).edges.get(e).ends.some(v=>
     ![s.buildings[v],s.units[v]].some(b=>b?.owner===id)&&
     incident[v].filter(e=>s.roads[e.id]===id).length===1)).map(([e])=>e);
 }
-const numberSites=s=>s.tiles.filter(t=>[3,4,5,9,10,11].includes(t.number)).map(t=>t.id);
+const numberSites=s=>s.tiles.filter(t=>[3,4,5,9,10,11].includes(t.number)&&(s.version!==4||!s.scenario.encounters?.remote.includes(t.id))).map(t=>t.id);
 const envoySites=(s,id)=>s.tiles.filter((t,i)=>types.includes(t.resource)&&graph(s).tiles[i].corners.some(v=>s.buildings[v]?.owner===id)).map(t=>t.id);
-const pirateSites=s=>s.pirate===null?[]:s.tiles.filter(t=>t.id!==s.pirate).map(t=>t.id);
+const pirateSites=s=>s.version===4?(s.raid.arrivals?s.tiles.filter(t=>F.land(t)&&t.id!==s.pirate).map(t=>t.id):[]):s.pirate===null?[]:s.tiles.filter(t=>t.id!==s.pirate).map(t=>t.id);
 function aggregateTiles(s,id,key) {
   return s.tiles.filter((tile,i)=>tile.resource===key&&graph(s).tiles[i].corners.some(v=>s.buildings[v]?.owner===id)).length;
 }
@@ -103,7 +133,7 @@ export function progressView(s,viewer){
       supplyExchange:!!eligibleSupply(s,viewer).length}:{})};
 }
 export function progressActions(s,id){
-  if(s.version!==3||!s.progressStock||!Number.isInteger(id)||!s.players[id])return [];
+  if(!usesProgress(s)||!s.progressStock||!Number.isInteger(id)||!s.players[id])return [];
   const p=s.players[id];
   if(s.phase==="progress"){
     const f=s.progressFlow;if(!f||f.actor!==id)return [];
@@ -114,7 +144,7 @@ export function progressActions(s,id){
   const out=[];
   for(const cardId of stockPlayer(s,id).privateIds){
     const key=cardKey(s,cardId);
-    if(s.phase==="roll"?key==="control":key!=="control"&&(key!=="levy"||s.pirate!==null))
+    if(s.phase==="roll"?key==="control":key!=="control"&&(key!=="levy"||(s.version===4?s.raid.arrivals>0:s.pirate!==null)))
       out.push({type:"playProgress",cardId});
   }
   if(s.phase==="action"){
@@ -124,7 +154,7 @@ export function progressActions(s,id){
   }
   return out;
 }
-export function cannotEnd(s){return s.version===3&&s.progressStock.players[s.active].privateIds.length>4}
+export function cannotEnd(s){return usesProgress(s)&&s.progressStock.players[s.active].privateIds.length>4}
 export function clearProgressTurn(s,id){
   delete s.players[id].tradeContract;delete s.players[id].supplyPartners;
 }
@@ -192,9 +222,9 @@ export function playProgress(s,id,action){
     case "clearance":started=begin("edge",openRoads(s));break;
     case "intelligence":started=begin("player",choicePlayer(s,id,i=>stockPlayer(s,i).privateIds.length>0));break;
     case "mobilization":for(const unit of Object.values(s.units))if(unit.owner===id&&!unit.ready){unit.ready=true;unit.activated=s.turn;}break;
-    case "displacement":started=begin("vertex",Object.entries(s.units).filter(([v,g])=>g.owner!==id&&profile(s).incident[v].some(e=>s.roads[e.id]===id)).map(([v])=>v));break;
+    case "displacement":started=begin("vertex",Object.entries(s.units).filter(([v,g])=>g.owner!==id&&(s.version!==4||!encounterRemote(s,v))&&profile(s).incident[v].some(e=>owns(s,e,id))).map(([v])=>v));break;
     case "levy":started=begin("tile",pirateSites(s));break;
-    case "defection":started=begin("player",choicePlayer(s,id,i=>Object.values(s.units).some(u=>u.owner===i)));break;
+    case "defection":started=begin("player",choicePlayer(s,id,i=>Object.entries(s.units).some(([v,u])=>u.owner===i&&(s.version!==4||!encounterRemote(s,v)))));break;
     case "solidarity":nextBundle(s,{...flow,queue:order(s,id).filter(i=>s.players[i].points>p.points)});return;
     case "disruption":nextBundle(s,{...flow,queue:order(s,id).filter(i=>s.players[i].points>=p.points)});return;
     default:throw Error("Card not playable");
@@ -229,11 +259,12 @@ export function resolveProgress(s,id,action,draw){
     case "fortification":unitStep(s,p,{type:"perimeter",vertex:t},()=>{});break;
     case "recalibration":
       if(!f.first){target(s,f,"tile",numberSites(s).filter(v=>v!==t),{first:t});return {}}
+      else if(s.version===4&&s.scenario.numbers)swapNumberTokens(s,f.first,t);
       else{const a=s.tiles.find(x=>x.id===f.first),b=s.tiles.find(x=>x.id===t);[a.number,b.number]=[b.number,a.number];}
       break;
     case "expansion":pay(s,id,{F:1,W:2});s.buildings[t]={owner:id,kind:"base"};break;
     case "route-engineering":
-      if(t!=="done"){s.roads[t]=id;nextRoad(s,{...f,remaining:f.remaining-1});return {}}break;
+      if(t!=="done"){placeFree(s,id,t);nextRoad(s,{...f,remaining:f.remaining-1});return {}}break;
     case "refit":
       if(t!=="done"){unitStep(s,p,{type:"promote",vertex:t},()=>{});nextRefit(s,{...f,remaining:f.remaining-1});return {}}break;
     case "supply-exchange":
@@ -269,9 +300,12 @@ export function resolveProgress(s,id,action,draw){
       break;
     case "clearance":
       if(f.kind==="edge"){
-        const own=s.roads[t]===id;delete s.roads[t];
-        if(own&&routeChoices(s,id).length){target(s,f,"replacement-edge",[...routeChoices(s,id),"done"],{optional:true});return {}}
-      }else if(t!=="done")s.roads[t]=id;
+        const [kind,edge]=s.version===4?t.split("|"):["road",t];
+        const routes=kind==="rover"?s.rovers:s.roads,own=routes[edge]===id;delete routes[edge];
+        if(s.version===4&&kind==="rover")s.fresh=s.fresh.filter(e=>e!==edge);
+        const replacements=routeChoices(s,id,s.version===4?kind:null);
+        if(own&&replacements.length){target(s,f,"replacement-edge",[...replacements,"done"],{optional:true});return {}}
+      }else if(t!=="done")placeFree(s,id,t);
       break;
     case "intelligence":
       if(f.kind==="player"){
@@ -291,7 +325,7 @@ export function resolveProgress(s,id,action,draw){
       }break;
     case "defection":
       if(f.kind==="player"){
-        const other=Number(t);target(s,{...f,actor:other},"remove-guardian",Object.keys(s.units).filter(v=>s.units[v].owner===other));return {};
+        const other=Number(t);target(s,{...f,actor:other},"remove-guardian",Object.keys(s.units).filter(v=>s.units[v].owner===other&&(s.version!==4||!encounterRemote(s,v))));return {};
       }
       if(f.kind==="remove-guardian"){
         const unit=s.units[t];delete s.units[t];const legal=defectionSites(s,f.owner,unit.rank);

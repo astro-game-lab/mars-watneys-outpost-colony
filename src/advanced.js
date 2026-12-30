@@ -16,6 +16,7 @@ const paths={
   research:"M9 2h6m-5 0v8L3 21h18L14 10V2M7 15h10",
   security:"M12 2 3 6v6q1 6 9 10 8-4 9-10V6Z",
   commerce:"M8 3h8v8H8zM2 13h9v8H2zm11 0h9v8h-9zM12 3v3M6 13v3m12-3v3",
+  confront:"M12 2 3 6v6q1 6 9 10 8-4 9-10V6ZM8 8l8 8m0-8-8 8",
   ready:"M3 13l6 6L21 5", deploy:"M12 3v18M3 12h18",promote:"M4 12l8-8 8 8M4 21l8-8 8 8",
   relocate:"M3 12h18M13 4l8 8-8 8",chase:"M2 5l7 7-7 7M12 5l7 7-7 7",
   perimeter:"M3 4h4v4h3V4h4v4h3V4h4v16H3z",progressDiscard:"M5 5h14l-2 16H7zM9 2h6M9 10l6 6m0-6-6 6",

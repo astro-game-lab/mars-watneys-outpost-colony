@@ -1,4 +1,7 @@
 import {boardFor, count, types} from "./world.js";
+import {v4Spec} from "../v4-profiles.js";
+import {remoteVertex} from "./v4-pipeline.js";
+import {encounterDefense} from "./v4-encounters.js";
 import {downgrade} from "./units.js";
 import {newDecisions, enqueue, answer, choiceView} from "./decisions.js";
 
@@ -69,11 +72,13 @@ export function event(s,draw){
   if(++s.raid.position<7)return false;
   s.raid.position=0;
   s.raid.arrivals++;
-  if(s.pirate===null)s.pirate=s.tiles.find(t=>t.resource==="B").id;
+  if(s.version===4){
+    if(s.raid.arrivals===1){s.pirate=s.starts.land;s.travel=s.starts.travel;}
+  }else if(s.pirate===null)s.pirate=s.tiles.find(t=>t.resource==="B").id;
   const force=s.players.map(()=>0);
-  for(const g of Object.values(s.units)){
-    if(g.ready)force[g.owner]+=g.rank;
-    g.ready=false;
+  for(const [vertex,g] of Object.entries(s.units)){
+    if(g.ready&&(s.version!==4||!remoteVertex(s,vertex)&&encounterDefense(s,vertex)))force[g.owner]+=g.rank;
+    if(s.version!==4||encounterDefense(s,vertex))g.ready=false;
   }
   const attack=count(s.players.map(p=>sites(s,p.id).length)), defense=count(force);
   const report={attack,defense,force,defended:defense>=attack};

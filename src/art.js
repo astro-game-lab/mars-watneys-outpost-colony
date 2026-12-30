@@ -51,7 +51,7 @@ const sprites = new Map();
 export const sprite = (file) => sprites.get(file) ?? file;
 export async function retainSprites() {
   const files = [
-    ...(preview?["assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
+    ...(preview?["assets/sentinel.svg","assets/supply-pod.svg","assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
     ...advancedSprites,
     ...Object.keys(terrains)
       .filter((k) => terrains[k][1])
@@ -78,12 +78,12 @@ export const image = (k) => `<svg aria-hidden="true" viewBox="-16 -16 32 32">
   <path d="${cards[k][1]}" fill="#ffc77e" stroke="#16232b" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
 // One instance per card. Keep the leading edges visible even in large bundles.
-export function stack(k, n, held = n) {
+export function stack(k, n, held = n, file = resourceFile(k)) {
   const step = n <= 5 ? 5 : 3;
   const faces = Array.from(
     { length: n },
     (_, i) =>
-      `<span class="face${i < n - held ? " missing" : ""}" style="left:${i * step}px;--offset:${n > 1 ? i * Math.min(step, 14 / (n - 1)) : 0}px"><img alt="" draggable="false" src="${sprite(resourceFile(k))}"></span>`,
+      `<span class="face${i < n - held ? " missing" : ""}" style="left:${i * step}px;--offset:${n > 1 ? i * Math.min(step, 14 / (n - 1)) : 0}px"><img alt="" draggable="false" src="${sprite(file)}"></span>`,
   );
   return n
     ? `<span class="stack" data-resource="${k}" aria-hidden="true" style="--spread:${(n - 1) * step}px">${faces.join("")}</span>`

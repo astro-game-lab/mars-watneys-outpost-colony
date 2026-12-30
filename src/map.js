@@ -1,6 +1,7 @@
+import {usesProgress,v4Spec} from "./v4-profiles.js";
 import {helmet,wall,baseArt,pretty,marauderArt} from "./advanced.js";
 import {projects} from "./rules/projects.js";
-import { geometry } from "./rules/frontier.js";
+import { geometry, frontier } from "./rules/frontier.js";
 import { boardFor, structureLabel } from "./rules/world.js";
 import { colors, terrains, resourceFile, sprite } from "./art.js";
 
@@ -19,7 +20,8 @@ const oldFog=new WeakMap();
 // represent exactly seven advances of one hex-edge length. The last position
 // is the apex of an unused coastal triangle, at the adjacent virtual hex centre.
 const marauderRoutes=new Map();
-export function marauderRoute(graph, stations) {
+export function marauderRoute(graph, stations, expanded=false) {
+  if(expanded)return dominionRaidRoute(graph,stations);
   const large=graph.tiles.length===30, key=large+":"+stations.map(s=>s.edge).sort().join("|");
   if(marauderRoutes.has(key))return marauderRoutes.get(key);
   const preferred=[[-6,-4],[-6,-2],[-7,-1],[-7,1],[-6,2],[-6,4],[-5,5],[-4,6]]
@@ -130,8 +132,63 @@ export function marauderRoute(graph, stations) {
   marauderRoutes.set(key,value);
   return value;
 }
+// Decorative path follows the external lattice of the actual scenario.
+// Only the destination meets the map; every step is exactly 90 world units.
+export function dominionRaidRoute(graph,stations){
+  const key="v4:"+graph.tiles.map(t=>t.id).join(";")+":"+stations.map(s=>s.edge).sort().join(";");
+  if(marauderRoutes.has(key))return marauderRoutes.get(key);
+  const xy=([x,y])=>[x*45*Math.sqrt(3),y*45], coord=v=>[v.x,v.y];
+  const vertices=[...graph.vertices.values()].map(coord);
+  const tiles=graph.tiles.map(coord);
+  const minX=Math.min(...vertices.map(p=>p[0])), maxX=Math.max(...vertices.map(p=>p[0]));
+  const minY=Math.min(...vertices.map(p=>p[1])), maxY=Math.max(...vertices.map(p=>p[1]));
+  const centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
+  const offsets=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]];
+  const distance=(a,b)=>Math.hypot((a[0]-b[0])*45*Math.sqrt(3),(a[1]-b[1])*45);
+  const nearest=(p,list)=>Math.min(...list.map(q=>distance(p,q)));
+  const stationsSet=new Set(stations.map(s=>s.edge));
+  const apex=(e)=>{
+    const [a,b]=e.ends.map(v=>coord(graph.vertices.get(v)));
+    const ground=coord(graph.tiles.find(t=>t.id===e.tiles[0]));
+    return [Math.round(a[0]+b[0]-ground[0]),Math.round(a[1]+b[1]-ground[1])];
+  };
+  const stationTips=stations.map(s=>apex(graph.edges.get(s.edge)));
+  const links=new Map(),occupied=new Set(tiles.map(String));
+  const parity=(tiles[0][0]-tiles[0][1]/3)&1;
+  for(let row=Math.floor(minY/3)-4;row<=Math.ceil(maxY/3)+4;row++)
+    for(let x=minX-8;x<=Math.ceil(centerX);x++){
+      if(((x-row)&1)!==parity||occupied.has(String([x,3*row])))continue;
+      const corners=offsets.map(([dx,dy])=>[x+dx,row*3+dy]);
+      for(let i=0;i<6;i++)for(const [a,b] of [[corners[i],corners[(i+1)%6]],[corners[(i+1)%6],corners[i]]]){
+        const k=String(a);if(!links.has(k))links.set(k,new Map());links.get(k).set(String(b),b);
+      }
+    }
+  const clear=p=>p[0]<centerX&&nearest(p,vertices)>=48&&nearest(p,tiles)>=80&&nearest(p,stationTips)>=52;
+  let best,score=Infinity;
+  function search(path,edge,cost){
+    if(cost>=score)return;
+    if(path.length===8){best={edge:edge.id,stops:path,pads:{}};score=cost;return;}
+    const from=path[0];
+    const choices=path.length===1?offsets.map(([x,y])=>[from[0]+x,from[1]+y]):[...links.get(String(from))?.values()??[]];
+    for(const p of choices){
+      if(!links.has(String(p))||!clear(p)||path.some(q=>String(q)===String(p)))continue;
+      const height=Math.max(0,minY-p[1],p[1]-maxY);
+      const gap=Math.abs(p[0]-minX+1);
+      search([p,...path],edge,cost+gap*.7+height*3+(p[1]>from[1]?1:0));
+    }
+  }
+  for(const e of graph.edges.values()){
+    if(e.tiles.length!==1||stationsSet.has(e.id))continue;
+    const end=apex(e);
+    if(end[0]>=centerX||!clear(end))continue;
+    search([end],e,Math.abs(end[0]-minX)+Math.abs(end[1]-centerY-3)*.3);
+  }
+  if(!best)throw Error("No unobstructed Dominion raid route");
+  if(marauderRoutes.size>=64)marauderRoutes.clear();
+  marauderRoutes.set(key,best);return best;
+}
 export function renderMap(map, s, crew, selection, landing, seat, mode="", raidArrival=false) {
-  const fixture=s.version===2?geometry(s):null;
+  const fixture=frontier(s)?geometry(s):null;
   const previous=oldFog.get(map);
   const fog=new Set();
   let dx=0,dy=0;
@@ -156,9 +213,11 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     if(mode==="deploy")return a.type==="deploy"?[a.vertex]:[];
     if(mode==="march")return a.type==="relocate"&&a.vertex===selection?[a.to]:[];
     if(mode==="claimBase")return a.type==="develop"&&a.track===selection?[a.vertex]:[];
-    if(a.type==="progressChoose"||a.type==="choose"){
+    if(a.type==="guardian"&&s.outbreak&&mode!=="clearSentinel")return [];
+    if(a.type==="progressChoose"||a.type==="choose"||a.type==="effectChoose"){
       const parts=String(a.target).split("|");
       if(mode==="progressDevelop")return parts[0]===selection?[parts[1]]:[];
+      if(s.version===4&&parts.length===2&&/^(?:e|v|t)/.test(parts[1]))return [parts[1]];
       if(["research","commerce","security"].includes(parts[0]))return [];
       return [parts[0]];
     }
@@ -167,6 +226,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     if(a.piece && mode.startsWith("piece-") && mode!=="piece-"+a.piece) return [];
     return [a.edge || a.vertex || a.tile];
   }));
+  const sentinel=(r,count)=>'<circle r="'+r+'" fill="#101a22" stroke="#b7bec2" stroke-width="2"/>'+stamp("assets/sentinel.svg",r*1.9)+(count?'<g transform="translate('+r*.72+' '+r*.72+')"><circle r="11" fill="#0e1a24" stroke="#ffc78c" stroke-width="1.5"/><text y="5" font-size="15" fill="white">'+count+'</text></g>':"");
   let inspections="";
   function inspectTarget([x,y],kind,description,r=20){
     inspections+=`<circle cx="${x}" cy="${y}" r="${r}" tabindex="0" role="button" class="chit" data-chit="${kind}" aria-label="${description}"/>`;
@@ -215,8 +275,8 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
   let fills = "",
     art = "",
     hits = "",raidLayout;
-  if(s.version===3){
-    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations);
+  if(usesProgress(s)){
+    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations,s.version===4);
     const route=stops.map(([x,y])=>coords({x,y}));
     const end=route.at(-1), [a,b]=graph.edges.get(edge).ends.map(point);
     const xmin=Math.min(...route.map(p=>p[0]))-28,xmax=Math.max(...route.map(p=>p[0]))+28;
@@ -231,7 +291,9 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       route.map((p)=>{
         include(p,28,28);
         return group(p,'<circle class="raid-stop" r="5" stroke-width="2.5" fill="#ffd2a3"/>');
-      }).join("")+'</g>';
+      }).join("")+
+      group([(a[0]+end[0]+b[0])/3,(a[1]+end[1]+b[1])/3],
+        '<g class="raid-arrival-marker" style="filter:grayscale(1)" aria-hidden="true">'+stamp("assets/marauder.webp",fixture?25:36)+'</g>')+'</g>';
     art+=group(route[raidArrival?7:s.raid.position],'<g class="marauder" role="img" aria-label="Marauder">'+marauderArt()+'</g>');
   }
   for(const [piece,[x,row]] of Object.entries(fixture?.frame??{})){
@@ -259,6 +321,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       points = t.corners.map(point).join(" ");
     const [terrain, , color] = terrains[k] ?? frontierTerrain[k];
     const poly = '<polygon points="' + points + '" ';
+    const infected=s.outbreak?.occupied[id]??0, dry=s.pipeline&&!s.pipeline.complete&&s.pipeline.dry.includes(id);
     const blocked = s.pirate === id || s.travel===id;
     if(k==="hub")inspectTarget(coords(t),"hub","Resource hub · Choose the resource you receive when this tile produces.",24);
     const name = [terrain, number, blocked ? "Space Pirate" : ""]
@@ -286,7 +349,22 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
         : "";
     fills += poly + `class="terrain" fill="${color}" fill-opacity=".5"/>`;
     if(k==="unknown") fog.add(id);
-    art += group(coords(t), token);
+    const unnumbered=s.productionNumbers&&["P","M","O","F","W"].includes(k)&&number===null;
+    art += group(coords(t), (infected||dry||unnumbered?'<g opacity=".48">':"")+
+      (unnumbered?stamp(resourceFile(k),108):token)+(infected||dry||unnumbered?"</g>":""));
+    if(infected){
+      art+=group(coords(t),'<g class="sentinel-outbreak">'+sentinel(24,infected)+'</g>');
+      if(!targets.has(id))inspectTarget(coords(t),"sentinel","Sentinels · "+infected+" on this hex. Production is blocked. Play a Guardian card to clear one.",24);
+    }
+    if(dry)art+=group(coords(t),'<path d="M-18 18L18 -18" stroke="#40474a" stroke-width="4"/>');
+    if(s.pipeline&&Object.hasOwn(s.pipeline.sites,id)){
+      const built=s.pipeline.sites[id],state=s.pipeline.complete?"flowing":built?"built":"unbuilt";
+      const at=offset(coords(t),41,-29),fill=state==="flowing"?"#4bc4ff":state==="built"?"#919ca1":"none";
+      art+=group(at,'<g class="pipeline-chit" data-state="'+state+'"><circle r="16" fill="#162636" stroke="#cfdbdc" stroke-width="2"/><path transform="scale(.8)" d="M0 -10C-4 -3 -9 2 -9 7A9 9 0 0 0 9 7C9 2 4 -3 0 -10Z" fill="'+fill+'" stroke="#c5e4eb" stroke-width="1.7"/></g>');
+      if(!targets.has(id))inspectTarget(at,"pipeline","Pipeline · "+(state==="flowing"?"Water flowing":state==="built"?"Built, awaiting network completion":"Ready two Guardians at this site to build."),16);
+    }
+    if(s.effect?.destination===id||s.effect?.kind==="number-source"&&selection===id)art+=group(coords(t),'<circle class="number-transfer" r="33" fill="none" stroke="#ffd54d" stroke-width="4"/>');
+
     // Layer the Trade Envoy over the resource artwork, beside the number.
     if(s.envoy?.tile===id)art+=group(offset(coords(t),41,-29),'<g class="trade-envoy" role="img" aria-label="Trade Envoy"><circle r="16" fill="#162636" stroke="'+crew[s.envoy.owner].color+'" stroke-width="3"/>'+stamp("assets/trading-cargo-packages.webp",26)+'</g>');
     if(fixture && k!=="unknown" && previous?.profile===s.config.profileId && previous.revision<s.revision && previous.fog.has(id))
@@ -314,7 +392,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     const line = '<polyline points="' + [a, b].join(" ") + '" ';
     if (owner !== undefined)
       art +=
-        line + `class="road" stroke="${crew[owner].color}" stroke-width="10"/>`;
+        line + `class="road" ${s.outbreak?.blockedRoads.includes(id)?'opacity=".35"':""} stroke="${crew[owner].color}" stroke-width="10"/>`;
     else art += group(mid(a, b), '<circle r="3" fill="#ffdaaa"/>');
     const reward=s.expedition?.rewards[id];
     if(reward){
@@ -324,7 +402,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
         reward.resource==="any"?'<text y="5" font-size="14" fill="white">3:1</text>':stamp(resourceFile(reward.resource),29);
       const at=mid(a,b);
       const pos=targets.has(id)?offset(at,(a[1]-b[1])*.5,(b[0]-a[0])*.5):at;
-      const benefit=reward.kind==="point"?"1 VP":reward.kind==="card"?"a development card":
+      const benefit=reward.kind==="point"?"1 VP":reward.kind==="card"?(usesProgress(s)?"a progress card":"a development card"):
         reward.resource==="any"?"a 3:1 trade station":"a 2:1 "+terrains[reward.resource][1]+" station";
       inspectTarget(pos,"reward","Reach this edge with a Rover to collect "+benefit+".");
       if(pos!==at)art+=`<path d="M${at}L${pos}" stroke="#e6ae6c" stroke-width="2"/>`;
@@ -402,6 +480,18 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
         '<text y="17" font-size="13" fill="white">×'+site.supply+'</text>'+
         site.linked.map((id,i)=>'<circle cx="'+((i-(site.linked.length-1)/2)*10)+'" cy="23" r="5" stroke="#132433" fill="'+crew[id].color+'"/>').join("")+'</g>';
     }
+    if(s.supplyPods?.locations.includes(v)){
+      const pos=piece||unit?[25,-25]:[0,0];
+      shape+=group(pos,'<g class="supply-pod"><circle r="18" fill="#162330" stroke="#f8d2a0" stroke-width="2"/>'+stamp("assets/supply-pod.svg",35)+'</g>');
+      if(!targets.has(v))inspectTarget(offset(point(v),...pos),"supply-pod","Supply Pod · Reach this location by a route to discover its reward.",18);
+    }
+    const encounter=s.encounters?.locations.find(t=>t.vertex===v);
+    if(encounter){
+      const pos=piece||unit?[25,-25]:[0,0];
+      shape+=group(pos,'<g class="sentinel-encounter">'+sentinel(piece||unit?15:19,encounter.rank)+'</g>');
+      if(!targets.has(v)&&!unit)inspectTarget(offset(point(v),...pos),"encounter","Rogue Sentinel · "+(encounter.rank?"Known rank "+encounter.rank:"Rank concealed until confrontation.")+" A ready Guardian can confront it.",18);
+    }
+    if(s.outbreak?.blockedBuildings.includes(v))shape='<g opacity=".45">'+shape+'</g>';
     art += group(point(v), shape);
     hits += group(
       point(v),
@@ -507,7 +597,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       tile.onblur = () => paint();
     }
   }
-  if (s.version === 3 && map.isConnected) {
+  if (usesProgress(s) && map.isConnected) {
     const route = map.querySelector(".raid-route").getBBox();
     // Use the actual visual artwork (including station pads), not a symmetric
     // pan safety rectangle. Keep the same gutter on both sides of the board.

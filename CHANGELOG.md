@@ -1,3 +1,44 @@
+# 1.4.0 — Dominion
+
+- Play Dominion, the new combined game type with ten scenarios, spanning exploration, resource development, Guardians, specialized Bases and cooperative challenges.
+- Explore Supply Pods, production-number transfers, Water Lifeline pipeline construction and Forbidden Zone Guardian encounters.
+- Play Sentinel Outbreak, the tenth Frontier scenario, with accumulating and spreading Sentinels and Guardian recovery.
+- Retain Base, Frontier and Ascendancy rules and the shared solo and live multiplayer engine.
+- Includes the accepted RC2–RC4 interface, resource choice, marker and legal Habitat inspection refinements.
+
+Owner acceptance completed on December 30, 2026.
+
+# 1.4.0-rc.4 — Board inspection and marker refinements
+
+- Add a small monochrome Marauder graphic to the arrival triangle, using Trading Station artwork sizing.
+- Reduce the droplet artwork within all three Pipeline marker states without changing the rings or the hit targets.
+- Prevent invalid Habitat site selection while retaining cost inspection for valid sites with insufficient resources and independent Guardian actions.
+
+# 1.4.0-rc.3 — Resource choice refinements
+
+- Use directly clickable resource-card faces, without a surrounding square button, for Supply rewards and special Trading Station placement.
+- Clarify the station interaction: choose a location and resource for a trading station.
+- Verify selection, accessibility, and card geometry in packaged browser tests.
+
+# 1.4.0-rc.2 — Owner acceptance refinements
+
+- Constrain selected Rover/Road artwork to normal contextual-panel size.
+- Render special chit explanations without a redundant empty top dock or camera shift.
+- Highlight the selected Guardian deployment vertex distinctly before confirmation.
+- Render secured Supply Pods as display-only, resource-sized opaque stacked cards beside the hand.
+- Add packaged desktop/mobile browser regressions covering these interactions.
+
+# 1.4.0-rc.1 — Dominion and Sentinel Outbreak
+
+- Add Dominion, combining Frontier routes and exploration with the Ascendancy commodity economy, development tracks, Guardians, specialist Bases, progress cards and Marauder defence on a single Martian map.
+- Ten Dominion scenarios: Beyond the Outpost, Across the Barrens, Uncharted Lands, Lost Expedition, Science Exchange, Salvage Fields, Deep Frontier, Dwindling Reserves, Water Lifeline and Forbidden Zone.
+- Add Supply Pods and private rewards, Open/Secure choices and lasting retained benefits, production-number transfers, shared pipeline construction and remote Guardian encounters.
+- Add Sentinel Outbreak to Frontier for 3–4 players: accumulating and spreading Sentinels, blocked production and routes, Guardian clearing, direct resource-taking on a seven and no ordinary pirate.
+- Reuse current game dialogs and map, bottom hand and action panels, progress cards and dynamic Mission/Building costs/Development guides. New special markers match the existing artwork scale; transparent terrain, fog, pipe droplets, Sentinel chits and retained Supply Pod stack use familiar visual categories.
+- Preserve Base, the existing nine Frontier scenarios, Ascendancy and legacy wire/storage schemas. New profiles select supported player-count/layout combinations and use the shared validated engine in solo and authoritative live multiplayer.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.3.0 — Ascendancy
 
 - Add Ascendancy as a standalone game type for 3–6 players, with solo bots and live multiplayer, using the shared rules engine and interface.

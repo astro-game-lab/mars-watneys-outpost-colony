@@ -1,5 +1,20 @@
 import { boardFor, requireRule } from "./world.js";
+import {geometry} from "./frontier.js";
+import {topologyView} from "./topology.js";
+import {v4Spec} from "../v4-profiles.js";
+import {homeVertex,permittedRemoteUnit} from "./v4-pipeline.js";
+import {encounterDestinations,recordCrossing,confrontAllowed,confront} from "./v4-encounters.js";
 
+// Existing v3 profile is unchanged. V4 reads the same topology through
+// a neutral adapter; only its mixed route traversal changes.
+function network(s){
+  if(s.version!==4)return boardFor(s.config.seats);
+  const t=topologyView(geometry(s));
+  return {vertices:t.vertices.map(v=>v.id),edges:t.edges,
+    incident:Object.fromEntries(t.vertices.map(v=>[v.id,t.incident(v.id)])),
+    graph:{tiles:t.tiles,vertices:{get:t.vertex},edges:{get:t.edge}}};
+}
+const owns=(s,e,id)=>s.roads[e.id]===id||s.version===4&&s.rovers[e.id]===id;
 const prices = {
   deploy: {O:1,W:1}, promote: {O:1,W:1}, ready: {F:1}, perimeter: {M:2}
 };
@@ -15,29 +30,34 @@ export function reserves(s,id) {
 
 // Expand only through open or friendly junctions. A rival can be a target,
 // but never a bridge to another part of the network.
-export function destinations(s,from,unit,retreat=false) {
-  const {incident}=boardFor(s.config.seats);
+function ordinaryDestinations(s,from,unit,retreat=false) {
+  const {incident}=network(s);
   const seen=new Set([from]), queue=[from], result=[];
   for(const v of queue) for(const edge of incident[v]){
-    if(s.roads[edge.id]!==unit.owner)continue;
+    if(!owns(s,edge,unit.owner))continue;
     const next=edge.ends.find(x=>x!==v);
     if(seen.has(next)) continue;
     seen.add(next);
     const other=s.units[next], b=s.buildings[next];
-    if(!other && !b)result.push(next);
-    if(other && other.owner!==unit.owner && !retreat && other.rank<unit.rank)
+    if(!other && !b && (s.version!==4||permittedRemoteUnit(s,next)))result.push(next);
+    if(other && other.owner!==unit.owner && !retreat && other.rank<unit.rank && (s.version!==4||permittedRemoteUnit(s,next)))
       result.push(next);
     if((other??b)?.owner===unit.owner || (!other&&!b))queue.push(next);
   }
   return result;
 }
 
+export function destinations(s,from,unit,retreat=false){
+ if(s.version===4&&s.scenario.encounters)
+   return encounterDestinations(s,from,unit,retreat,()=>ordinaryDestinations(s,from,unit,retreat));
+ return ordinaryDestinations(s,from,unit,retreat);
+}
 export function unitActions(s,p,free=[]) {
   const out=[], stock=reserves(s,p.id);
   const can=type=>free.includes(type)||Object.entries(prices[type]).every(([k,n])=>p.hand[k]>=n);
-  const {vertices,incident,graph}=boardFor(s.config.seats);
+  const {vertices,incident,graph}=network(s);
   if(stock.ranks[0] && can("deploy"))for(const vertex of vertices){
-    if(!s.buildings[vertex] && !s.units[vertex] && incident[vertex].some(e=>s.roads[e.id]===p.id))
+    if(!s.buildings[vertex] && !s.units[vertex] && (s.version!==4||homeVertex(s,vertex))&&incident[vertex].some(e=>owns(s,e,p.id)))
       out.push({type:"deploy",vertex});
   }
   if(stock.perimeter && can("perimeter"))for(const [vertex,b] of Object.entries(s.buildings)){
@@ -49,9 +69,18 @@ export function unitActions(s,p,free=[]) {
     if(stock.ranks[g.rank] && g.promoted!==s.turn && (g.rank===1||p.tracks.security>=3) && can("promote"))
       out.push({type:"promote",vertex});
     if(!g.ready || g.activated===s.turn)continue;
+    if(s.version===4&&confrontAllowed(s,vertex,p.id))out.push({type:"confront",vertex});
     for(const to of destinations(s,vertex,g))
       out.push({type:"relocate",vertex,to});
-    if(s.pirate!==null && graph.vertices.get(vertex).tiles.includes(s.pirate))
+    if(s.version===4){
+      const caps=v4Spec(s.config).capabilities;
+      if(s.raid.arrivals){
+        if(caps.landPirate&&s.pirate!==null&&graph.vertices.get(vertex).tiles.includes(s.pirate))
+          out.push({type:"chase",vertex,piece:"land"});
+        if(caps.travelPirate&&s.travel!==null&&graph.vertices.get(vertex).tiles.includes(s.travel))
+          out.push({type:"chase",vertex,piece:"travel"});
+      }
+    }else if(s.pirate!==null && graph.vertices.get(vertex).tiles.includes(s.pirate))
       out.push({type:"chase",vertex});
   }
   return out;
@@ -73,9 +102,11 @@ export function unitStep(s,p,c,pay) {
     case "perimeter":s.buildings[vertex].perimeter=true;break;
     case "ready":g.ready=true;g.activated=s.turn;break;
     case "promote":g.rank++;g.promoted=s.turn;break;
-    case "chase":g.ready=false;s.phase="pirate";s.resume="action";break;
+    case "chase":g.ready=false;s.phase="pirate";s.resume="action";if(s.version===4)s.chasePiece=c.piece;break;
+    case "confront":confront(s,vertex,p.id);break;
     case "relocate":{
       const unit=s.units[to];
+      if(s.version===4)recordCrossing(s,vertex,to,g);
       delete s.units[vertex];
       g.ready=false;s.units[to]=g;
       if(unit && destinations(s,to,unit,true).length){

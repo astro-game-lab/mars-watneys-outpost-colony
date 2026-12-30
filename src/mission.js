@@ -14,6 +14,28 @@ const guides = {
 
 export function mission(s) {
   const profile = resolveProfile(s.config);
+  if(s.version===4){
+    const advanced=s.config.gameType==="dominion", rows=[
+      ["Opening",advanced?"Place a Habitat, then an Outpost in reverse order"+(profile.placement.rounds===3?", then a Habitat":"")+". Connect each with a legal Road or Rover.":"Place two Habitats with legal Roads or Rovers."],
+      ["Routes","Connect Roads and Rovers through your own structures. Move one eligible Rover per turn."],
+      ...(advanced?[["Development","Outposts yield commodities on matching rolls. Upgrade tracks, play progress cards and ready Guardians."],["Defence","Prepare for the seventh Marauder advance. Perimeters increase your discard limit."]]:[["Sentinels","New buildings deploy Sentinels; after 18 have deployed, they spread and suppress production. Play Guardian cards to clear them. On a seven take a resource directly from an eligible player."]]),
+    ];
+    const extra={
+      "beyond-the-outpost":"Settle other territories for bonus victory points.",
+      "across-the-barrens":"Cross the barrens to establish remote Habitats.",
+      "uncharted-lands":"Place your own Trading Station during setup.",
+      "lost-expedition":"Recover edge rewards, including a choice of progress deck.",
+      "science-exchange":"Connect Research Stations. Two Research data earn 1 VP. Five empty stations trigger the final score comparison; Research data breaks ties.",
+      "salvage-fields":"Discover fog, recover Supply Pods and settle newly discovered territories.",
+      "deep-frontier":"Choose to open a discovered Supply Pod or secure it for lasting benefits.",
+      "dwindling-reserves":"Supply production numbers to newly reached land; when reserve runs out transfer a number from home.",
+      "water-lifeline":"Ready two Guardians at a pipeline site to complete it. Completing the network restores dry Food production.",
+      "forbidden-zone":"Send a Guardian across once, explore and confront hidden-rank Sentinels. Six successful encounters also win.",
+    };
+    if(extra[profile.scenarioId])rows.push(["Scenario",extra[profile.scenarioId]]);
+    if(s.config.seats>4)rows.push(["Paired play","The secondary player acts without rolling again."]);
+    return {title:(advanced?"Dominion":"Frontier")+" · "+profile.label,objective:"Reach "+s.goal+" VP on your turn."+(s.encounters?" Or clear six Sentinels.":""),rows};
+  }
   if(s.version===3)return {title:"Ascendancy",objective:"Reach "+s.goal+" VP on your turn.",rows:[
     ["Opening","Place a Habitat and Road. In reverse order place an Outpost and Road."],
     ["Industry","Outposts can produce commodities. Invest in development to unlock abilities and claim Bases."],

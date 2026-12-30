@@ -1,3 +1,4 @@
+import {usesProgress} from "./v4-profiles.js";
 import {ledgerFor} from "./profiles.js";
 import {pollDelay} from "./schedule.js";
 import {resolveProfile} from "./profiles.js";
@@ -203,7 +204,7 @@ export function homeFeed(inbox, open) {
     loop.stop();
   };
 }
-const gameName = c => c.gameType==="ascendancy"?"Ascendancy · ": c.gameType==="frontier"?"Frontier · "+resolveProfile(c).label+" · ":"Base · ";
+const gameName = c => c.gameType==="dominion"?"Dominion · "+resolveProfile(c).label+" · ":c.gameType==="ascendancy"?"Ascendancy · ": c.gameType==="frontier"?"Frontier · "+resolveProfile(c).label+" · ":"Base · ";
 const layoutName = (mode) =>
   mode === "fixed" ? "Standard layout" : "Random layout";
 export function layoutField(id = "layout") {
@@ -618,7 +619,7 @@ function remote(id, initial) {
         give,
         want,
         data.view.config.seats,
-        data.view.version===3?ledgerFor(data.view.config):undefined,
+        usesProgress(data.view)?ledgerFor(data.view.config):undefined,
       );
     },
     send(command,remaining=[]) {

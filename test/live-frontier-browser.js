@@ -39,7 +39,7 @@ try{
  await click(host,"Start multiplayer game");
  await host.selectOption("#total",String(n));
  await host.selectOption("#gameType","frontier");
- assert.equal(await host.locator("#scenario option").count(),9);
+ assert.equal(await host.locator("#scenario option").count(),10);
  await host.selectOption("#scenario",trading?"territories":"uncharted-lands");
  const title=trading?/Frontier · .*Territories/:/Frontier · Uncharted Lands/;
  if(!trading)assert.equal(await host.inputValue("#layout"),"variable");

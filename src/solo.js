@@ -1,3 +1,4 @@
+import {usesProgress} from "./v4-profiles.js";
 import {ledgerFor} from "./profiles.js";
 import { create as initialize, project, step as apply } from "./rules/engine.js";
 import { boardFor } from "./rules/world.js";
@@ -21,6 +22,7 @@ function validate(profile) {
 }
 const reports = {
   start: "rolled for first seat",
+  effectChoose:"resolved a scenario choice",confront:"confronted a Sentinel",takeResource:"took a resource",
   roll: "rolled",
   ready:"readied a Guardian",promote:"promoted a Guardian",deploy:"deployed a Guardian",
   chase:"sent a Guardian on patrol",relocate:"moved a Guardian",retreat:"retreated",
@@ -85,7 +87,7 @@ export function solo({ profile, config }, draw) {
         give,
         want,
         view.config.seats,
-        view.version===3?ledgerFor(view.config):undefined,
+        usesProgress(view)?ledgerFor(view.config):undefined,
       );
       return units && Object.entries(want).every(([k, n]) => state.bank[k] >= n)
         ? units

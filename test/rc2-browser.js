@@ -99,7 +99,7 @@ try{
       await p.evaluate(()=>window.rc2Fixture("arrival"));
       const position=await location();assert.equal(position.marker,position.positions[7]);
       close((await geometry()).scale,a.scale,"raid notice scale");
-      await p.waitForFunction(()=>document.querySelector(".marauder").parentElement.getAttribute("transform")===document.querySelector(".raid-route .raid-stop").parentElement.getAttribute("transform"),undefined,{timeout:7000});
+      await p.waitForFunction(()=>document.querySelector(".marauder").parentElement.getAttribute("transform")===document.querySelector(".raid-route .raid-stop").parentElement.getAttribute("transform"),undefined,{timeout:7000,polling:100});
       assert.equal((await location()).marker,position.positions[0]);
       await p.evaluate(()=>window.rc2Fixture("clear"));
     }

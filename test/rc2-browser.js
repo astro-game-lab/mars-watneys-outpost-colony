@@ -59,7 +59,9 @@ try{
         const a=f.getBoundingClientRect(), i=f.querySelector("img").getBoundingClientRect();
         return {background:getComputedStyle(f).backgroundImage,margin:Math.min(i.left-a.left,a.right-i.right,i.top-a.top,a.bottom-i.bottom)};
       });
-      const routeCenters=[...route.querySelectorAll("g")].map(t=>{let [,x,y]=t.getAttribute("transform").match(/translate\(([^ ]+) ([^)]+)\)/);return [Number(x),Number(y)]});
+      // The arrival triangle now also has a decorative Marauder group. Measure
+      // only the eight actual route-stop circles and their translated parents.
+      const routeCenters=[...route.querySelectorAll(".raid-stop")].map(t=>{let [,x,y]=t.parentElement.getAttribute("transform").match(/translate\(([^ ]+) ([^)]+)\)/);return [Number(x),Number(y)]});
       return {gaps:[bounds[2].left-bounds[0].right,transform(r.x)-bounds[2].right,bounds[1].left-transform(picture.x+picture.width)],height:c.clientHeight,scroll:c.scrollHeight,face,routeCenters,view:map.getAttribute("viewBox"),scale:m.a,button:document.querySelector('button[title^="Commerce"] svg')?.getAttribute("viewBox")};
     });
     const above=await p.evaluate(()=>{

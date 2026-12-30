@@ -1343,3 +1343,43 @@ body[data-phase] footer button.level:disabled {display:inline-flex;opacity:.55}
 @media(max-width:700px) {
   #info .effect-prompt { max-width:174px; line-height:1.2; white-space:normal }
 }
+
+/* Spectator header uses the same single row as the normal game; the
+   observer identity remains visible beside the scrollable public players. */
+body[data-spectator] > header{display:flex;flex-wrap:nowrap;gap:6px;min-width:0}
+body[data-spectator] > header > #menu{flex:none}
+body[data-spectator] > header > strong{position:static;flex:none;max-width:25vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-spectator] #crew{flex:1;min-width:0;overflow-x:auto;justify-content:safe flex-end;overscroll-behavior-x:contain;scrollbar-width:none}
+body[data-spectator] #crew .badge:first-child{position:static;transform:none;margin-right:0}
+body[data-spectator] #crew .badge{max-width:none;flex:none;cursor:pointer}
+body[data-spectator] #crew .badge:first-child span{max-width:none}
+#spectator-nickname{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex:0 0 auto;max-width:min(32vw,180px);min-width:0;white-space:nowrap;margin-left:6px}
+#spectator-nickname svg{flex:none}
+#spectator-nickname .guest{overflow:hidden;text-overflow:ellipsis}
+#spectator-count{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;font-size:13px;color:#ffc78c;margin-inline:8px}
+#spectator-count svg{width:18px;height:18px}
+.public-turn{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center}
+.spectator-invite-input{max-width:220px;width:min(40vw,220px);flex:none;color:inherit;background:#172531;border:1px solid #8c786a;border-radius:5px;padding:8px}
+body[data-spectator] footer{display:none!important}
+body[data-spectator] .info-dock{display:block;position:relative;flex:none}
+/* Transient public messages overlay the map immediately below the normal
+   top info panel. An empty notice occupies no space, and neither the
+   map bounds nor the dice's anchored position change. */
+body[data-spectator] #notice{position:absolute;inset:100% 0 auto;z-index:3;min-height:30px;max-height:16dvh;box-sizing:border-box;padding:5px 8px;justify-content:center;border-bottom:1px solid var(--border);pointer-events:none}
+body[data-spectator] #notice:empty{display:none!important}
+body[data-spectator] .chit-note{z-index:4}
+body[data-spectator] #info{min-height:34px}
+.private-lock{width:15px;height:15px;vertical-align:-2px;margin-right:4px;color:#ffc78c}
+.list-live{font-size:12px;color:#b8dcb4;font-weight:650}
+.game-row small{color:#d4d8dc;letter-spacing:0;font-weight:400}
+#watch-recovery{color:var(--sun)}
+@media(max-width:1150px){
+ body[data-spectator] > header > strong{display:none}
+}
+@media(max-width:700px){
+ body[data-spectator] > header{gap:3px}
+ body[data-spectator] #info{display:flex;flex-direction:column;gap:3px}
+ body[data-spectator] #info .public-turn{font-size:12px}
+ #spectator-nickname{margin-left:3px}
+ #spectator-nickname svg{width:18px;height:18px}
+}

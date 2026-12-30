@@ -188,7 +188,7 @@ export function dominionRaidRoute(graph,stations){
   marauderRoutes.set(key,best);return best;
 }
 export function renderMap(map, s, crew, selection, landing, seat, mode="", raidArrival=false) {
-  const fixture=frontier(s)?geometry(s):null;
+  const fixture=frontier(s)?(s.geometry??geometry(s)):null;
   const previous=oldFog.get(map);
   const fog=new Set();
   let dx=0,dy=0;
@@ -234,6 +234,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
   // Keep the centre and full radius of a legal placement free for play.
   const offset=([x,y],dx,dy)=>[x+dx,y+dy];
   const target = (id, name) => {
+    if(seat===null)return `tabindex="0" role="button" data-id="${id}" aria-label="${name}" class="passive"`;
     const owner = s.buildings[id]?.owner ?? s.roads[id] ?? s.rovers?.[id];
     if (
       s.buildings[id]?.owner === null ||
@@ -323,7 +324,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     const poly = '<polygon points="' + points + '" ';
     const infected=s.outbreak?.occupied[id]??0, dry=s.pipeline&&!s.pipeline.complete&&s.pipeline.dry.includes(id);
     const blocked = s.pirate === id || s.travel===id;
-    if(k==="hub")inspectTarget(coords(t),"hub","Resource hub · Choose the resource you receive when this tile produces.",24);
+    if(k==="hub")inspectTarget(coords(t),"hub",seat===null?"Resource hub · Linked player chooses a resource when this tile produces.":"Resource hub · Choose the resource you receive when this tile produces.",24);
     const name = [terrain, number, blocked ? "Space Pirate" : ""]
       .filter(Boolean)
       .join(" ");
@@ -371,7 +372,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       art+=poly+'class="fog-reveal" fill="white"/>';
     hits +=
       poly +
-      (targets.has(id)
+      (targets.has(id)||seat===null
         ? target(id, name)
         : `role="img" data-id="${id}" aria-label="${name}" class="terrain-hit"`) +
       "/>";

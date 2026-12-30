@@ -41,3 +41,16 @@ for engine in chromium webkit; do
 done
 PROFILE=sentinel-outbreak:3:variable node test/dominion-live.js
 PROFILE=uncharted-lands:6:variable node test/dominion-live.js
+
+# Spectator privacy, live transport, native contract and browser acceptance.
+node test/spectator-live.js
+node test/spectator-rc2.js
+node test/spectator-expiry.js
+node test/spectator-terminal.js
+node test/spectator-native.js
+node test/spectator-multi-room.js
+for engine in chromium webkit; do
+  node test/spectator-browser.js "$engine"
+  node test/spectator-rc2-browser.js "$engine"
+  node test/spectator-profile-browser.js "$engine"
+done

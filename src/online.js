@@ -46,6 +46,12 @@ async function api(op, data = {}, keepalive = false) {
     clearTimeout(timeout);
   }
 }
+async function watchApi(op,data={}){
+  const response=await fetch("/api/spectator/v1/"+op,{method:"POST",
+    headers:{"Content-Type":"application/json","X-Colony":"1"},body:JSON.stringify(data),signal:AbortSignal.timeout(9000)});
+  const result=await response.json();if(response.status>=500||response.status===429)throw Error(result.error||"Connection unavailable");
+  return result;
+}
 function lifecycle(run, invalidate = () => {}) {
   let timer,
     stopped = false,
@@ -91,7 +97,7 @@ function lifecycle(run, invalidate = () => {}) {
 // Display only. A nickname never authorizes an online seat.
 const guestKey = "colony.guestName";
 const validName = (name) =>
-  typeof name === "string" && /^[A-Za-z]{1,9}[0-9]{3}$/.test(name);
+  typeof name === "string" && /^[A-Za-z]{1,9}[0-9]{3,5}$/.test(name);
 let fetching, knownName;
 try {
   const cached = localStorage.getItem(guestKey);
@@ -136,7 +142,7 @@ export function homeFeed(inbox, open) {
   const bar = document.querySelector("#crew");
   let closed = false,
     last = "",
-    reject = "";
+    reject = null;
   function unavailable() {
     if (closed) return;
     last = "";
@@ -150,16 +156,16 @@ export function homeFeed(inbox, open) {
     async () => {
       try {
         if (reject) {
-          const id = reject;
-          reject = "";
-          await api("reject", { id });
+          const job = reject;
+          reject = null;
+          await (job.watch?watchApi("reject",{id:job.id}):api("reject",{id:job.id}));
           if (closed) return;
         }
         const x = await directory();
         if (closed) return;
         if (!x.name) throw Error();
         showGuest(bar, x.name);
-        const key = JSON.stringify([x.invites]);
+        const key = JSON.stringify([x.invites,x.watchInvites]);
         if (key !== last) {
           last = key;
           inbox.replaceChildren();
@@ -168,24 +174,24 @@ export function homeFeed(inbox, open) {
             b.type = "button";
             b.textContent = title;
             b.onclick = () => {
-              if (op === "reject") {
-                reject = room.id;
+              if (op === "reject"||op==="watch-reject") {
+                reject = {id:room.id,watch:op==="watch-reject"};
                 loop.wake();
               } else open({ op, id: room.id });
             };
             inbox.append(b);
           };
-          for (const room of x.invites) {
+          for (const [room,watch] of [...x.invites.map(r=>[r,false]),...(x.watchInvites??[]).map(r=>[r,true])]) {
             const line = document.createElement("p");
             line.textContent =
-              room.host +
-              " invited you · " +
+              (watch?room.inviter??room.host:room.host) +
+              (watch?" invited you to spectate · ":" invited you to join · ") +
               room.config.seats +
               " seats · " +
               gameName(room.config)+layoutName(room.config.mode);
             inbox.append(line);
-            add("Accept", room, "accept");
-            add("Reject", room, "reject");
+            add("Accept", room, watch?"watch-accept":"accept");
+            add("Reject", room, watch?"watch-reject":"reject");
           }
         }
         return x.room ? 3000 : 6000;
@@ -215,7 +221,12 @@ export function layoutField(id = "layout") {
   <p id="layout-help">Standard uses preset starting positions. Random lets you choose where to start.</p>`;
 }
 
+const lockIcon='<svg class="private-lock" role="img" aria-label="Private game" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>';
+function gameRows(games,selected,watch=false){
+  return games.map(g=>`<label class="game-row"><input type="radio" name="game" value="${g.id}" ${selected===g.id?"checked":""}><span><span class="host">${g.private?lockIcon:""}${g.host} · <span class="list-live">${g.inviteStatus==="pending"?"Invited":watch?"In progress":"Waiting"}</span></span>${gameName(g.config)}<br><small>${watch?g.config.seats:g.players.length+g.bots.length+"/"+g.config.seats} players · ${layoutName(g.config.mode)}</small></span></label>`).join("")||"<p>No games available</p>";
+}
 export function online(root, back, begin, intent = {}) {
+  if(intent.op==="watch"||intent.op==="watch-accept")return watchOnline(root,back,begin,intent);
   active = true;
   let pending =
       intent.op === "accept" ? { op: "accept", data: { id: intent.id } } : null,
@@ -228,7 +239,7 @@ export function online(root, back, begin, intent = {}) {
   };
   const creating = intent.op === "create";
   let selected = "",
-    sending = false;
+    sending = false, joinChoices=[];
   showGuest(bar);
   root.innerHTML = `<form class="solo multiplayer">
     <small>Multiplayer</small><h2>${creating ? "Start game" : "Join game"}</h2>
@@ -293,22 +304,9 @@ export function online(root, back, begin, intent = {}) {
     sync();
   }
   function joinForm(games) {
-    if (!games.some((g) => g.id === selected)) selected = "";
-    body.innerHTML =
-      (games
-        .map(
-          (g) => `
-      <label class="game-row"><input type="radio" name="game" value="${g.id}" ${selected === g.id ? "checked" : ""}>
-      <span><span class="host">${g.host} · ${g.players.length + g.bots.length}/${g.config.seats} players</span>
-      ${settings(g)}</span></label>`,
-        )
-        .join("") || "<p>No games available</p>") +
-      button(
-        "Join game",
-        "join",
-        "",
-        "class=primary " + (selected ? "" : "disabled"),
-      );
+    joinChoices=games;
+    if(!games.some(g=>g.id===selected))selected="";
+    body.innerHTML=gameRows(games,selected)+button("Join game","join","","class=primary "+(selected?"":"disabled"));
   }
   body.onchange = (e) => {
     if (e.target.name !== "game") return;
@@ -321,7 +319,7 @@ export function online(root, back, begin, intent = {}) {
     const r = x.room;
     showGuest(bar, x.name);
     // Unrelated directory updates must not reset form values or invite focus.
-    const signature = JSON.stringify(r || (creating ? "create" : x.public));
+    const signature = JSON.stringify(r || (creating ? "create" : x.joinable??x.public));
     if (signature === last) return;
     last = signature;
     body.classList.toggle("setup-options", !r);
@@ -330,7 +328,7 @@ export function online(root, back, begin, intent = {}) {
     if (!r) {
       title.textContent = creating ? "Start game" : "Join game";
       if (creating) createForm();
-      else joinForm(x.public);
+      else joinForm(x.joinable??x.public);
       return;
     }
     selected = "";
@@ -461,7 +459,7 @@ export function online(root, back, begin, intent = {}) {
     }
     if (op === "invite") data.name = value("invite").trim();
     if (op === "ready") data.ready = el.textContent === "Ready";
-    pending = { op, data };
+    pending = { op:op==="join"&&joinChoices.find(g=>g.id===data.id)?.private?"accept":op, data };
     busy(true);
     status.textContent = "Checking…";
     loop.wake();
@@ -475,6 +473,7 @@ function remote(id, initial) {
     closed = false,
     stale = false,
     issue = "",
+    ended = false,
     notify = () => {},
     attempt = 0;
   const seat = data.seat;
@@ -501,6 +500,10 @@ function remote(id, initial) {
         if (!sent && !x.error && x.revision === data.view.revision)
           x.view = data.view;
         if (!x.view) {
+          if(x.closed==="abandoned"||x.error==="Unavailable"){
+            ended=true;issue=x.closed==="abandoned"?"Game abandoned after 24 hours of inactivity.":"Game ended or is no longer available.";
+            stale=true;loop.stop();notify();return;
+          }
           stale = true;
           issue = x.error || "Session unavailable";
           notify();
@@ -524,7 +527,7 @@ function remote(id, initial) {
           stale ||
           issue ||
           x.error ||
-          data.closed !== x.closed ||
+          data.closed !== x.closed || data.spectators!==x.spectators || data.canInviteSpectator!==x.canInviteSpectator ||
           data.remaining !== x.remaining ||
           data.away.join() !== x.away.join();
         data = x;
@@ -573,6 +576,10 @@ function remote(id, initial) {
   return {
     remote: true,
     seat,
+    get ended(){return ended;},get endReason(){return issue;},
+    get spectators(){return data.spectators??0;},
+    get canInviteSpectator(){return !!data.canInviteSpectator;},
+    async inviteSpectator(name){return api("invite-spectator",{id,name});},
     crew,
     takeDepartures: () => departures.splice(0),
     view: () => data.view,
@@ -631,4 +638,133 @@ function remote(id, initial) {
       loop.wake();
     },
   };
+}
+
+// Dedicated observer adapter. No seat proof, player heartbeat or command path.
+function watchOnline(root,back,begin,intent){
+  let closed=false,selected=intent.id??"",choices=[],connecting=false,adapter=null,admissionError="",confirmRelease=false,recoveryError="";
+  active=false;
+  root.innerHTML='<form class="solo multiplayer"><small>Multiplayer</small><h2>Watch game</h2><p role="status">Connecting…</p><div id="watch-recovery" hidden></div><div class="choices"></div><button type="button" id="back">Back</button></form>';
+  const body=root.querySelector(".choices"),status=root.querySelector("[role=status]"),recovery=root.querySelector("#watch-recovery");
+  const blocked="Leave your player game before watching";
+  function renderStatus(message){
+    status.textContent=admissionError||message;
+    recovery.hidden=admissionError!==blocked;
+    if(recovery.hidden){recovery.replaceChildren();return;}
+    recovery.innerHTML=confirmRelease
+      ?'<p>Leaving ends your previous player session, even if open in another tab. A bot takes your place, or the game closes if nobody remains.</p><button type="button" class="danger" id="confirm-release">Confirm leave</button><button type="button" id="cancel-release">Cancel</button>'
+      :'<button type="button" id="release-session">Leave previous game</button>';
+    if(recoveryError){const note=document.createElement("p");note.textContent=recoveryError;recovery.append(note);}
+    recovery.querySelector("#release-session")?.addEventListener("click",()=>{confirmRelease=true;recoveryError="";renderStatus("");});
+    recovery.querySelector("#cancel-release")?.addEventListener("click",()=>{confirmRelease=false;renderStatus("");});
+    recovery.querySelector("#confirm-release")?.addEventListener("click",async()=>{
+      if(connecting)return;
+      connecting=true;recovery.querySelector("#confirm-release").disabled=true;
+      try{
+        const result=await api("release-player-session");
+        if(closed)return;
+        if(!result.left)throw Error(result.error||"Unable to leave previous game");
+        page=crypto.randomUUID();proof=crypto.randomUUID();fetching=null;
+        admissionError="";confirmRelease=false;renderStatus("Previous game left. Select a game to watch.");
+      }catch{if(!closed){admissionError=blocked;confirmRelease=false;recoveryError="Could not leave the previous game. Try again.";renderStatus("");}}
+      finally{connecting=false;if(!closed){paint();loop.wake();}}
+    });
+  }
+  const stop=()=>{closed=true;loop.stop();};
+  root.querySelector("#back").onclick=()=>{stop();adapter?.close();back();};
+  root.querySelector("form").onsubmit=e=>e.preventDefault();
+  function paint(){
+    if(!choices.some(g=>g.id===selected))selected="";
+    body.innerHTML=gameRows(choices,selected,true)+'<button class="primary" type="button" id="watch-game" '+(selected?"":"disabled")+'>Watch game</button>';
+    body.onchange=e=>{if(e.target.name==="game"){selected=e.target.value;body.querySelector("#watch-game").disabled=false;}};
+    body.querySelector("#watch-game").onclick=()=>connect(selected);
+  }
+  let signature="";
+  async function connect(id){
+    if(closed||connecting)return;
+    connecting=true;admissionError="";confirmRelease=false;recoveryError="";renderStatus("Connecting…");body.querySelector("#watch-game")?.setAttribute("disabled","");
+    const candidate=watchRemote(id,view=>{
+      if(closed)return;
+      stop();adapter=view;begin(view);
+    },err=>{
+      if(closed)return;
+      connecting=false;admissionError=err;renderStatus("");candidate.close();loop.wake();paint();
+    });
+    adapter=candidate;
+  }
+  const loop=lifecycle(async()=>{
+    if(closed||connecting)return 6000;
+    try{
+      const x=await directory();if(closed)return 6000;
+      if(!x.name)throw Error();
+      showGuest(document.querySelector("#crew"),x.name);
+      choices=x.watchable??[];
+      const sig=JSON.stringify(choices);if(sig!==signature||!body.firstElementChild){signature=sig;paint();}
+      // A directory refresh must never erase an admission error or reset an
+      // in-progress confirmation (especially on a touch screen).
+      if(!admissionError&&x.playerSession&&!choices.length)admissionError=blocked;
+      if(!admissionError||(!connecting&&admissionError===blocked&&recovery.hidden))renderStatus(choices.length?"Select a game to watch.":"");
+      if(intent.op==="watch-accept"){intent={op:"watch"};if(choices.some(g=>g.id===selected))void connect(selected);}
+      return 6000;
+    }catch{if(!admissionError)renderStatus("Connection unavailable. Reconnecting…");throw Error();}
+  });
+  loop.wake();
+}
+function watchRemote(id,begin,fail){
+  let ws,timer,timeout,closed=false,started=false,inFlight=false,generation=0,attempt=0,seq=0,notify=()=>{},data,name="",issue="Connecting…",ended=false;
+  const crew=[],queue=[];
+  const stopTimers=()=>{clearTimeout(timer);clearTimeout(timeout);};
+  function schedule(){
+    if(closed||ended)return;clearTimeout(timer);
+    timer=setTimeout(connect,Math.min(15000,1000*2**Math.min(attempt++,4))+Math.random()*300);
+  }
+  const adapter={remote:true,spectator:true,seat:null,crew,get nickname(){return name;},get ended(){return ended;},
+    view:()=>data?.view,get paused(){return true;},get warning(){return issue;},
+    takeEvents:()=>queue.splice(0),
+    watch(fn){notify=fn;},close(){closed=true;generation++;stopTimers();try{ws?.close();}catch{}window.removeEventListener("pagehide",hide);window.removeEventListener("online",reconnect);}
+  };
+  function hide(){adapter.close();}
+  function reconnect(){if(!closed&&!ended&&(!ws||ws.readyState>1)){stopTimers();void connect();}}
+  window.addEventListener("pagehide",hide);window.addEventListener("online",reconnect);
+  async function connect(){
+    if(closed||ended||inFlight)return;
+    inFlight=true;const epoch=++generation;
+    try{
+      const admission=await watchApi("admit",{id});
+      if(closed||epoch!==generation)return;
+      if(admission.error){if(!started){fail(admission.error);return;}ended=true;issue="Game ended or access is no longer available.";notify();return;}
+      name=admission.name;
+      const url=new URL("/api/spectator/v1/stream",location.href);url.protocol=location.protocol==="https:"?"wss:":"ws:";url.searchParams.set("id",id);url.searchParams.set("since",seq);
+      ws=new WebSocket(url,["colony.v1","ticket."+admission.ticket]);
+      timeout=setTimeout(()=>{if(closed||epoch!==generation)return;if(!started){ws?.close();fail("Game not available yet. Try again.");}},20000);
+      ws.onmessage=e=>{
+        if(closed||epoch!==generation)return;
+        let frame;try{frame=JSON.parse(e.data);}catch{return;}
+        if(frame.protocol!==1||frame.matchId!==id)return;
+        if(frame.type==="welcome")return;
+        if(frame.type==="terminal"){ended=true;issue="Game ended.";if(started)notify();else fail(issue);return;}
+        if(frame.type!=="snapshot"||!frame.snapshot?.view||frame.seq<seq)return;
+        clearTimeout(timeout);
+        if(frame.baseSeq!==undefined){
+          if(frame.seq===seq)return;
+          if(!data||frame.baseSeq!==seq){try{ws.close(1012,"Resync");}catch{}return;}
+          const merged={...data.view,...frame.snapshot.view};
+          for(const key of frame.removed??[])delete merged[key];
+          frame.snapshot.view=merged;
+        }
+        if(frame.seq>seq)for(const batch of frame.events??[])if(batch.seq>seq)queue.push(...batch.events);
+        seq=frame.seq;data=frame.snapshot;
+        for(const [i,n] of data.names.entries())crew[i]={name:n,bot:data.bots.includes(i),color:colors[data.view.config.assignment?.colors[i]??i]};
+        issue=frame.resyncRequired?"Reconnected · missed notices refreshed":"";
+        attempt=0;
+        if(!started){started=true;begin(adapter);}else notify();
+        if(data.closed)ended=true;
+      };
+      ws.onclose=()=>{if(closed||ended||epoch!==generation)return;issue="Disconnected · reconnecting…";if(started)notify();schedule();};
+      ws.onerror=()=>{if(!closed&&epoch===generation)try{ws.close();}catch{}};
+    }catch{if(!closed&&epoch===generation){issue="Disconnected · reconnecting…";if(started)notify();schedule();}}
+    finally{inFlight=false;}
+  }
+  void connect();
+  return adapter;
 }

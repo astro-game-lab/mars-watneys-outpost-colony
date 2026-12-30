@@ -6,7 +6,7 @@ import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
 import { geometry, roverCost, frontier } from "./rules/frontier.js";
 import { roads, inspectableHabitat } from "./rules/actions.js";
-import { online, layoutField } from "./online.js";
+import { online, layoutField, showGuest } from "./online.js";
 import { soloHome } from "./solo-home.js";
 import { camera } from "./camera.js";
 import { renderMap } from "./map.js";
@@ -42,7 +42,8 @@ function clearChitNote() {
   infoDock.querySelector(".chit-note")?.remove();
 }
 const crop = camera(map, (el) => {
-  if(!el?.dataset.chit)return inspect(el?.dataset.id);
+  if(!el?.dataset.chit&&!controller?.spectator)return inspect(el?.dataset.id);
+  if(!el||!el.getAttribute("aria-label"))return;
   if(!map.contains(el))return;
   clearChitNote();
   const note=document.createElement("span");
@@ -90,6 +91,8 @@ const bin = (bundle, hand) =>
         `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${stack(k, n, hand?.[k])}</span>`,
     )
     .join("");
+const eye='<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
+let guideSeat=null,inviteDraft="",inviteNotice="",spectatorQueue=[],spectatorNoticeTimer,spectatorRoll=null;
 const glyphs = {
   Open:"M3 7l9-5 9 5-9 5ZM3 7v10l9 5 9-5V7M12 12v10M5 10l-3-5m17 5 3-5",
   Secure:"M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v3",
@@ -125,6 +128,8 @@ function symbol(name) {
     return `<img alt="" src="${sprite("assets/trading-cargo-packages.webp")}">`;
   if (name === "Reject")
     return '<svg class="stop" aria-hidden="true" viewBox="0 0 24 24"><polygon points="8,1 16,1 23,8 23,16 16,23 8,23 1,16 1,8" fill="#bd302b" stroke="#fff3e7" stroke-width="1.5"/><path stroke="white" stroke-width="3" d="M6 12h12"/></svg>';
+  if(name==="Invite spectator")return eye;
+  if(name==="Send spectator invitation")return '<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8"><path d="M3 5h18v14H3zM3 5l9 7 9-7M16 15h5m-2.5-2.5v5"/></svg>';
   const key = /Cancel/.test(name)
     ? "cancel"
     : /^Discard/.test(name)
@@ -149,7 +154,7 @@ function guides() {
     (usesProgress(s)?advancedCosts():'<p>An Outpost replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>');
   const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>Habitat 1 VP · Outpost 2 VP</p>` +
     rows.map(([heading,copy])=>`<h3>${heading}</h3><p>${copy}</p>`).join("");
-  put("#guides", [build,brief,...(usesProgress(s)?[reference(s,seat)]:[])].map((content,i)=>{
+  put("#guides", [build,brief,...(usesProgress(s)?[reference(s,controller?.spectator?s.active:seat)]:[])].map((content,i)=>{
     const name=i===2?"Development":i?"Mission":"Building costs";
     return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${i===2?icon("research"):symbol(name)}</button>
       <article><div class="guide-title"><h2>${name}</h2><button aria-label="Close ${name}" title="Close ${name}">${symbol("cancel")}</button></div>
@@ -301,6 +306,8 @@ function homeScreen(setup = false) {
           adapter.watch((changed, sameOffer, expired, command) => {
             if (controller !== adapter) return;
             const next = adapter.view();
+            if(adapter.spectator){if(adapter.ended&&next?.phase!=="finished"){leave();const inbox=$("#inbox");if(inbox)inbox.textContent="Game ended or access is no longer available.";return;}if(next){s=next;render();}return;}
+            if(adapter.ended){const reason=adapter.endReason;leave();const inbox=$("#inbox");if(inbox)inbox.textContent=reason;return;}
             if (changed) {
               const preserve = menu;
               const simultaneous =
@@ -459,6 +466,9 @@ function enter() {
       : decision(controller.view(null));
   s = controller.view(seat);
   reportedRaid=0;previousSites={};raidArrivalShown=false;
+  guideSeat=null;inviteDraft=inviteNotice="";spectatorQueue=[];spectatorRoll=null;
+  document.body.toggleAttribute("data-spectator",!!controller.spectator);
+  if(controller.spectator)infoDock.append($("#notice"));
   guides();
   render();
   crop(true);
@@ -468,6 +478,10 @@ function leave() {
   controller?.close?.();
   clearTimeout(timer);
   clearTimeout(noticeTimer);
+  clearTimeout(spectatorNoticeTimer);spectatorNoticeTimer=null;spectatorQueue=[];spectatorRoll=null;
+  $("#spectator-tag")?.remove();$("#spectator-nickname")?.remove();$("#spectator-count")?.remove();
+  $("main").after($("#notice"));
+  delete document.body.dataset.spectator;
   currentNotice = "";raidArrivalShown=false;
   clear();
   s = controller = null;
@@ -546,6 +560,7 @@ function schedule() {
   }, botDelay(s.phase));
 }
 function send(action,remaining=[]) {
+  if(controller?.spectator)return;
   if (
     !action ||
     locked ||
@@ -766,6 +781,7 @@ function inspect(id) {
   render();
 }
 function displayPlayer(id) {
+  if(controller.spectator){if(mode==="player"&&viewedPlayer===id){mode="";guideSeat=null;}else{mode="player";viewedPlayer=id;guideSeat=id;}render();return;}
   if (mode === "player" && viewedPlayer === id) return dismissDetails();
   if (s.phase !== "pirate") clear();
   mode = "player";
@@ -773,6 +789,7 @@ function displayPlayer(id) {
   render();
 }
 function dismissDetails() {
+  if(controller.spectator){mode="";guideSeat=null;render();return;}
   if (s.phase !== "pirate") return choose();
   mode = "";
   render();
@@ -802,7 +819,7 @@ const trophy = `<svg class="trophy" viewBox="0 0 20 20" aria-hidden="true">
 function header() {
   put(
     "#crew",
-    [seat, ...s.players.map((p) => p.id).filter((id) => id !== seat)]
+    (controller.spectator?s.players.map(p=>p.id):[seat, ...s.players.map((p) => p.id).filter((id) => id !== seat)])
       .map((id) => {
         const p = s.players[id];
         return (
@@ -810,10 +827,10 @@ function header() {
           btn(
             avatar(id),
             () => displayPlayer(id),
-            locked ||
+            !controller.spectator&&(locked ||
               controller.paused ||
               !!botFailure ||
-              !["roll", "action", "pirate"].includes(s.phase),
+              !["roll", "action", "pirate"].includes(s.phase)),
             "identity",
             crew[id].name +
               ", " +
@@ -827,6 +844,11 @@ function header() {
       })
       .join(""),
   );
+  $("#spectator-tag")?.remove();$("#spectator-nickname")?.remove();$("#spectator-count")?.remove();
+  if(controller.spectator){
+    const nickname=document.createElement("span");nickname.id="spectator-nickname";showGuest(nickname,controller.nickname);$("header").append(nickname);
+  }
+  else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",controller.spectators+" spectators");tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
   tools.hidden = !menu;
   $("#menu").setAttribute("aria-expanded", String(!!menu));
   let content = btn("Leave game", () => {
@@ -835,9 +857,21 @@ function header() {
   });
   content += btn("Building costs", () => visitGuide(0)) + btn("Mission", () => visitGuide(1));
   if(usesProgress(s))content+=btn(icon("research"),()=>visitGuide(2),false,"","Development");
+  if(!controller.spectator&&controller.remote&&controller.canInviteSpectator)
+    content+=btn("Invite spectator",()=>{menu="invite-spectator";inviteDraft=inviteNotice="";render();});
   if (menu === "leave")
-    content = "Leave this game? " + btn("Leave game", leave, false, "danger");
+    content = (controller.spectator?"Stop watching this game? ":"Leave this game? ") + btn("Leave game", leave, false, "danger")+btn("Back",()=>{menu="main";render();});
+  if(menu==="invite-spectator"){
+    content=btn("Back",()=>{menu="main";render();})+'<span>Invite spectator:</span><input class="spectator-invite-input" aria-label="Spectator nickname" maxlength="16">'+btn("Send spectator invitation",async()=>{
+      const adapter=controller;if(!inviteDraft.trim())return;
+      try{const result=await adapter.inviteSpectator(inviteDraft.trim());if(controller!==adapter)return;inviteNotice=result.error||"Invitation sent";if(!result.error)inviteDraft="";}
+      catch{if(controller!==adapter)return;inviteNotice="Invitation unavailable";}
+      render();
+    },false,"primary")+'<span id="spectator-invite-notice" role="status"></span>';
+  }
   put("#tools", menu ? content : "");
+  const field=tools.querySelector(".spectator-invite-input");if(field){field.value=inviteDraft;field.oninput=()=>{inviteDraft=field.value;};$("#spectator-invite-notice").textContent=inviteNotice;}
+
 }
 function cost(type, action) {
   const price = costs[type],
@@ -1625,14 +1659,14 @@ let previousMap = "";
 // A turn always passes to a different seat, even before its first roll.
 // Rebuild from the projection so a refresh or a changed dock keeps the marks.
 function showProduction() {
-  const roll = s.lastRoll;
+  const roll = controller.spectator?(spectatorRoll??s.lastRoll):s.lastRoll;
   const total =
     roll && !roll.opening && roll.actor === (s.primary ?? s.active)
       ? count(roll.dice)
       : 0;
   const display = $("#turn-roll");
   display.classList.toggle("advanced",usesProgress(s));
-  display.hidden = !total || s.phase === "finished";
+  display.hidden = (controller.spectator?!roll:!total) || s.phase === "finished";
   if (!display.hidden) {
     display.setAttribute("aria-label", "Dice: " + roll.dice.join(" and "));
     display.innerHTML = roll.dice.map((n) => die(n, true)).join("")+(roll.event?icon(roll.event):"");
@@ -1642,7 +1676,7 @@ function showProduction() {
   for (const token of map.querySelectorAll(".token")) {
     const match =
       token.dataset.tile !== s.pirate && !s.outbreak?.occupied[token.dataset.tile] && !(s.pipeline&&!s.pipeline.complete&&s.pipeline.dry.includes(token.dataset.tile)) &&
-      total !== 7 &&
+      (!controller.spectator||roll?.revision===s.lastRoll?.revision)&&total !== 7 &&
       +token.dataset.number === total;
     token.classList.toggle(
       "producing",
@@ -1666,7 +1700,7 @@ function fitFooter() {
 window.addEventListener("resize", fitFooter);
 function fitCrew() {
   const strip = $("#crew");
-  if (!s || s.players.length <= 4 || !strip.firstElementChild) return;
+  if (!s || controller?.spectator || s.players.length <= 4 || !strip.firstElementChild) return;
   const [self, ...others] = Array.from(
     strip.children,
     (b) => b.getBoundingClientRect().width,
@@ -1678,7 +1712,81 @@ function fitCrew() {
   );
 }
 window.addEventListener("resize", fitCrew);
+function spectatorInfo(){
+  if(mode==="player"&&Number.isInteger(viewedPlayer)){
+    const p=s.players[viewedPlayer],i=p.inventory;
+    const detail=avatar(p.id)+crew[p.id].name+" · "+p.points+" VP · "+
+      (5-i.habitat-Number(!!s.fleet?.lanes[p.id].lairs))+" Habitats · "+((v4Spec(s.config)?.capabilities.outposts??4)-i.base)+" Outposts · "+(15-i.road)+" Roads"+
+      (frontier(s)?" · "+(15-i.rover)+" Rovers":"")+
+      (usesProgress(s)?" · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · "+Object.values(s.units).filter(u=>u.owner===p.id).length+" Guardians"+(s.progress[p.id]?.awards.length?" · "+s.progress[p.id].awards.map(pretty).join(" "):""):" · "+p.played.length+" Guardians")+
+      (s.projects?.[p.id]?" · "+projects[s.projects[p.id].id].name+" level "+s.projects[p.id].level:"")+
+      (s.fleet?" · "+s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences":"")+
+      (s.expedition?" · "+s.expedition.points[p.id]+" reward VP":"")+
+      (s.research?" · "+s.research.data[p.id]+" Research data":"")+
+      (s.supplyPods?" · "+s.supplyPods.secured[p.id]+" secured Supply Pods":"")+
+      (s.encounters?" · "+s.encounters.counts[p.id]+" Sentinels cleared":"")+
+      (s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+
+      (s.route===p.id?" · "+award.route:"")+(s.army===p.id?" · Largest Army":"");
+    return '<span class="public-turn">'+detail+close(dismissDetails)+'</span>';
+  }
+  const phases={roll:"Waiting to roll",action:"Build, play cards or trade",initialHabitat:"Placing starting Habitat",initialRoad:"Placing starting route",start:"Opening dice",discard:"Resolving discard choices",trade:"Trading",pirate:"Moving the Space Pirate",finished:"Game complete"};
+  return '<span class="public-turn">'+avatar(s.active)+crew[s.active].name+"’s turn · "+(phases[s.phase]??"Game in progress")+'</span>';
+}
+function nextSpectatorEvent(){
+  if(spectatorNoticeTimer||!spectatorQueue.length||!controller?.spectator)return;
+  const e=spectatorQueue.shift();let text="";
+  if(e.type==="dice"){
+    spectatorRoll=e.roll;
+    text=crew[e.roll.actor]?.name+" rolled "+e.roll.dice.join(" + ")+(e.roll.event?" · "+pretty(e.roll.event):"");
+    if(e.roll.raid){const r=e.roll.raid,h=Math.max(...r.force);const leaders=r.force.flatMap((n,i)=>h>0&&n===h?[i]:[]);text="Marauders "+r.attack+" · Defence "+r.defense+" · "+(r.defended?"Repelled":"Breached")+(r.defended&&leaders.length===1?" · "+crew[leaders[0]].name+" +1 VP":"");}
+  }else if(e.type==="award")text=award[e.award.award]+(e.award.holder===null?" unclaimed":" · "+crew[e.award.holder]?.name);
+  else if(e.type==="outpostLost")text=crew[e.actor]?.name+" lost an Outpost";
+  else if(e.type==="structure"&&e.actor!==null)text=crew[e.actor]?.name+" built "+(structureNames[e.kind]??pretty(e.kind));
+  else if(e.type==="route")text=crew[e.actor]?.name+" built a "+pretty(e.kind);
+  else if(e.type==="trade")text=crew[e.actor]?.name+" traded"+(Number.isInteger(e.partner)?" with "+crew[e.partner]?.name:"");
+  else if(e.type==="project")text=crew[e.actor]?.name+" · "+projects[e.id]?.name+" · Level "+e.level;
+  else if(e.type==="research")text=crew[e.actor]?.name+" · Research data "+(e.change>0?"+":"")+e.change;
+  else if(e.type==="podSecured")text=crew[e.actor]?.name+" secured a Supply Pod";
+  else if(e.type==="pipelineCredit")text=crew[e.actor]?.name+" · Pipeline +"+e.change+" VP";
+  else if(e.type==="pipelineComplete")text="Pipeline network complete · Food production restored";
+  else if(e.type==="encounterCleared")text=crew[e.actor]?.name+" cleared a Sentinel";
+  else if(e.type==="outbreak")text="Sentinels · "+e.deployed+" deployed · "+e.cleared+" cleared";
+  else if(e.type==="convoy")text="Pirate convoy · Power "+e.power+(e.safe?" · Safe stop":"");
+  else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?"Rovers lost: "+e.lost:"Defence removed");
+  currentNotice=text||"";
+  spectatorNoticeTimer=setTimeout(()=>{spectatorNoticeTimer=null;currentNotice="";if(controller?.spectator)render();},e.type==="dice"?1600:1000);
+}
+function renderSpectator(){
+  document.body.toggleAttribute("data-frontier",frontier(s));
+  document.body.toggleAttribute("data-spectator",true);
+  handlers=[];
+  const strip=$("#crew"),scroll=strip.scrollLeft;
+  strip.classList.remove("compact");strip.classList.toggle("large",s.players.length>4);
+  header();strip.scrollLeft=scroll;
+  if(usesProgress(s)){
+    const guide=$("#guides .guide:nth-child(3)");
+    if(guide){const id=guideSeat??s.active,content=reference(s,id),copy=guide.querySelector(".guide-copy");
+      guide.querySelector("h2").textContent="Development · "+crew[id].name;
+      if(copy.dataset.frame!==content){copy.innerHTML=content;copy.dataset.frame=content;}
+    }
+  }
+  put("#info",spectatorInfo());
+  put("#selector");put("#panel");put("footer");
+  spectatorQueue.push(...controller.takeEvents());
+  nextSpectatorEvent();
+  // Retain the last observed roll across notices and the following turn,
+  // when advanced games clear lastRoll. A reconnect may supply a newer one.
+  if(!spectatorNoticeTimer&&!spectatorQueue.length&&s.lastRoll&&(!spectatorRoll||s.lastRoll.revision>=spectatorRoll.revision))spectatorRoll=s.lastRoll;
+  if(!spectatorRoll&&s.lastRoll)spectatorRoll=s.lastRoll;
+  put("#notice",controller.warning||currentNotice);
+  const key="watch:"+s.revision+":"+crew.map(p=>p.name).join("|");
+  let bounds;if(previousMap!==key){bounds=renderMap(map,s,crew,"","",null);previousMap=key;}
+  showProduction();document.body.dataset.phase=s.phase;
+  if(s.phase==="finished"){clearTimeout(spectatorNoticeTimer);spectatorNoticeTimer=null;spectatorQueue=[];results();}
+  crop(false,bounds);
+}
 function render() {
+  if(controller?.spectator)return renderSpectator();
   clearChitNote();
   document.body.toggleAttribute("data-frontier",frontier(s));
   if(usesProgress(s)){
@@ -1691,6 +1799,7 @@ function render() {
   }
   handlers = [];
   const active = document.activeElement;
+  const inviteFocused=active?.classList?.contains("spectator-invite-input"),caret=inviteFocused?active.selectionStart:null;
   const focus = active?.getAttribute("aria-label");
   const wasMap = map.contains(active);
   const focusedSeat = active?.closest("#crew [data-seat]")?.dataset.seat;

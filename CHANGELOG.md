@@ -1,3 +1,65 @@
+# 1.5.0 — Live spectating
+
+- Watch running public multiplayer games or invited private games without occupying a player seat. Reuse the existing map, public player boxes, reference cards, dice and event notices without exposing private hands or player actions.
+- Browse public and invited private games; join and watch invitations share the home dialog. Spectators receive unique server-generated nicknames; private invitations are bound to the authorized guest identity.
+- Deliver isolated read-only live updates over WebSocket, with bounded spectator capacity and automatic reconnect, while player commands and bots remain authoritative.
+- Retire multiplayer games after 24 hours without an accepted human action, or when all human players leave. Bot turns proceed independently of browser focus.
+- Provide the future Android TV app with a versioned native spectator service and QR-ready email authorization, verified through a dedicated Cloudflare Access approval Worker. Hosted web and device sessions support 30-day authorization, with short-lived rotating native tokens and revocation.
+- Preserve all four game types, maps, rules, and existing solo and multiplayer play.
+
+Owner accepted RC6, including live native simulator authorization, public and private streaming, re-entry and revocation, on December 30, 2026.
+
+# 1.5.0-rc.6 — Dedicated TV authorization listener
+
+- Isolate TV approval on a protected Worker without static assets; validate Cloudflare's runtime-provided Access audience and verified email, then authorize only the matching device challenge.
+- Preserve the QR-ready login, 30-day bounded grant, rotating tokens, Directory allowlist and all game behavior.
+
+Restricted owner-test candidate; not a stable release.
+
+# 1.5.0-rc.5 — QR-ready TV pairing and authorization lifetime
+
+- Use a QR-ready protected approval URL that prefills the eight-digit device code while keeping explicit approval and manual fallback.
+- Cap native authorization at 30 days and at the signed Cloudflare Access application expiry; retain 15-minute rotating access tokens and revocation.
+- Hosted Colony Access application grants are configured for 30 days; the tester policy and game inactivity rules are unchanged.
+
+Restricted owner-test candidate; not a stable release.
+
+# 1.5.0-rc.4 — Native device authorization
+
+- Verify the signed Cloudflare Access app cookie when the authorization assertion is not forwarded; preserve signature, issuer, audience, email, expiration and scope checks.
+- Reject conflicting signed identities and retain generic rejection responses. Log only non-identifying failure categories.
+
+Restricted owner-test candidate; not a stable release.
+
+# 1.5.0-rc.3 — Final spectator layout and inactive games
+
+- Float transient public event messages over the top edge of the map. No empty notice row, map resize, or dice shift.
+- Put the public player boxes and spectator nickname in one header row; remove the redundant Watching label.
+- Retire active multiplayer games after 24 hours without a newly accepted human command, or immediately when all human players leave. Bot turns, polls and spectators do not extend the lifetime.
+- Retain explicit confirmation before relinquishing an unexpired seat belonging to the same nickname in another tab.
+
+Restricted owner-test candidate; not a stable release.
+
+# 1.5.0-rc.2 — Spectator acceptance refinements
+
+- Run bot decisions on the authoritative Match alarm even when player tabs are unfocused; pause at human decisions and retain player-private command validation.
+- Place spectator event messages in a fixed-height top row, keeping the board and last dice visible and stable.
+- Show Watching centered in the header and the spectator nickname at the top right, separate from public player information.
+- Retain admission errors across lobby refreshes and offer an explicit, authenticated way to relinquish a previous player session without changing nickname.
+- Add targeted browser and live regression coverage of bot scheduling, session release, and spectator layout.
+
+Restricted owner-test candidate; not a stable release.
+
+# 1.5.0-rc.1 — Live spectating
+
+- Watch public multiplayer matches or invited private matches without occupying a seat.
+- Reuse the existing board, player boxes, pan/phone overview, public notices and reference guides, with no private cards or player actions.
+- Browse joinable and watchable public/private games and accept or reject both types of invitation in the existing home dialog.
+- Add an isolated, read-only spectator WebSocket service and native API with email-verified device pairing and shared guest nicknames.
+- Preserve all four game types and existing player rules, storage and command path.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.4.0 — Dominion
 
 - Play Dominion, the new combined game type with ten scenarios, spanning exploration, resource development, Guardians, specialized Bases and cooperative challenges.

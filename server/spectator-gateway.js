@@ -12,11 +12,11 @@ async function body(req){
   const n=Number(req.headers.get("Content-Length"));if(!n||n>4096)throw Error();
   const b=await req.json();if(b?.constructor!==Object)throw Error();return b;
 }
-const html=(status)=>new Response(status===200? `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Colony TV authorization</title></head><body style="font:18px system-ui;color:#fff;background:#182935;max-width:420px;margin:3em auto;padding:20px"><h1>Authorize Colony TV</h1><p>Sign in with your approved email address. Enter the eight-digit pairing code displayed on your TV, then confirm that you want to authorize this device to watch games.</p><form id="pair"><input id="code" aria-label="Pairing code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required><button>Authorize TV</button></form><p id="status" role="status"></p><script>document.getElementById('pair').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/spectator/v1/device/approve',{method:'POST',headers:{'Content-Type':'application/json','X-Colony':'1'},body:JSON.stringify({code:document.getElementById('code').value})});document.getElementById('status').textContent=r.ok?'TV authorized. Return to your TV.':'Unable to authorize. Check the email and code.';};</script></body></html>`:"Unavailable",{status,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"}});
+const html=(status,code="")=>new Response(status===200? `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Colony TV authorization</title></head><body style="font:18px system-ui;color:#fff;background:#182935;max-width:420px;margin:3em auto;padding:20px"><h1>Authorize Colony TV</h1><p>Sign in with your approved email address. Confirm the eight-digit pairing code displayed on your TV to authorize this device to watch games. If you scanned the QR code, it is already entered.</p><form id="pair"><input id="code" value="${code}" aria-label="Pairing code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required><button>Authorize TV</button></form><p id="status" role="status"></p><script>document.getElementById('pair').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/spectator/v1/device/approve',{method:'POST',headers:{'Content-Type':'application/json','X-Colony':'1'},body:JSON.stringify({code:document.getElementById('code').value})});document.getElementById('status').textContent=r.ok?'TV authorized. Return to your TV.':'Unable to authorize. Check the email and code.';};</script></body></html>`:"Unavailable",{status,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"}});
 export async function spectatorFetch(req,env,ctx,scope="web"){
   const url=new URL(req.url),op=url.pathname.slice(prefix.length);
   if(!enabled(env,url)||!url.pathname.startsWith(prefix)||(!local(url)&&url.protocol!=="https:"))return response(missing());
-  if(scope==="web"&&op==="device/pair"&&req.method==="GET")return html(200);
+  if(scope==="web"&&op==="device/pair"&&req.method==="GET")return html(200,/^\d{8}$/.test(url.searchParams.get("code")||"")?url.searchParams.get("code"):"");
   if(scope==="web"&&(req.headers.get("Origin")!==url.origin||op!=="stream"&&req.headers.get("X-Colony")!=="1"))return response(error(403,"Same origin required"));
   if(scope==="native"&&req.headers.has("Cookie"))return response(error(403,"Native credentials required"));
   const directory=(env.Directory||ctx.exports.Directory).getByName("v1");
@@ -48,7 +48,10 @@ export async function spectatorFetch(req,env,ctx,scope="web"){
         if(typeof env.NATIVE_APPROVAL_URL!=="string"||(!local(url)&&!env.NATIVE_APPROVAL_URL.startsWith("https://")))return response(error(503,"Device authorization unavailable"));
         const device=secret(),email=typeof b.email==="string"?b.email.trim().toLowerCase():"";
         const r=await directory.device(action,{email,emailKey:await digest(email),device:await digest(device),...(typeof b.resume==="string"&&/^[a-f0-9]{64}$/.test(b.resume)?{resume:await digest(b.resume)}:{})},ip);
-        return response(r.error?r:{...r,device,verificationUrl:env.NATIVE_APPROVAL_URL});
+        if(r.error)return response(r);
+        const complete=new URL(env.NATIVE_APPROVAL_URL);
+        complete.searchParams.set("code",r.code);
+        return response({...r,device,verificationUrl:env.NATIVE_APPROVAL_URL,verificationUrlComplete:complete.href});
       }
       if(action==="device/status"){
         if(typeof b.device!=="string"||!/^\d{8}$/.test(b.code||""))return response(missing());

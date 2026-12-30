@@ -27,6 +27,18 @@ try{
  await POST("home",{},"",401);
  const challenge=await POST("auth/device/start",{email:"tester@example.invalid"});
  assert.ok(challenge.device&&challenge.verificationUrl);
+ const complete=new URL(challenge.verificationUrlComplete);
+ assert.equal(complete.origin,new URL(challenge.verificationUrl).origin);
+ assert.equal(complete.pathname,new URL(challenge.verificationUrl).pathname);
+ assert.deepEqual([...complete.searchParams],[["code",challenge.code]]);
+ assert.ok(!challenge.verificationUrlComplete.includes(challenge.device));
+ const pageResponse=await fetch(origin+complete.pathname+complete.search);
+ assert.equal(pageResponse.status,200);assert.equal(pageResponse.headers.get("cache-control"),"no-store");
+ assert.ok((await pageResponse.text()).includes('id="code" value="'+challenge.code+'"'));
+ const invalid=await fetch(origin+complete.pathname+"?code="+encodeURIComponent('"><script>bad</script>'));
+ assert.ok((await invalid.text()).includes('id="code" value=""'));
+ await sleep(5100);
+ assert.equal((await POST("auth/device/status",{device:challenge.device,code:challenge.code})).pending,true);
  await approve(challenge.code,{"Cf-Access-Authenticated-User-Email":"tester@example.invalid"},404);
  await approve(challenge.code,{"Cf-Access-Jwt-Assertion":await assertion("attacker@example.invalid")},404);
  assert.ok((await approve(challenge.code,{Cookie:"CF_Authorization="+await assertion("tester@example.invalid")},200)).approved);

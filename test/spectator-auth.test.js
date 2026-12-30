@@ -43,6 +43,23 @@ test("native pairing, rotation, expiry and global name reservations",async()=>{
  assert.equal(nativeAuth(sql,env,"device/status",{code:pair2.code,device:device2,access:a2,refresh:r2},"ip",later+5001).name,session.name);
  db.close();
 });
+test("native grant lasts at most 30 days and never outlives Access authorization",()=>{
+ const {sql,db}=memory(),env={NATIVE_TESTERS:"tester@example.invalid"},now=1000000,day=86400000;
+ for(const days of [45,3]){
+   const t=now+days*1000,device=secret(),access=secret(),refresh=secret();
+   const pair=nativeAuth(sql,env,"device/start",{email:"tester@example.invalid",emailKey:String(days),device},String(days),t);
+   assert.ok(nativeAuth(sql,env,"device/approve",{code:pair.code,identity:{email:"tester@example.invalid",expires:t+days*day}},String(days),t).approved);
+   const session=nativeAuth(sql,env,"device/status",{code:pair.code,device,access,refresh},String(days),t+5001);
+   const end=t+Math.min(days,30)*day;
+   assert.equal(session.grantExpiresAt,end);assert.equal(session.expiresAt,t+5001+900000);
+   const n=secret(),r=secret(),renewed=nativeAuth(sql,env,"refresh",{prior:refresh,access:n,refresh:r},String(days),end-60000);
+   assert.equal(renewed.expiresAt,end);assert.equal(renewed.grantExpiresAt,end);
+   assert.equal(nativeIdentity(sql,env,n,end-1).name,session.name);
+   assert.equal(nativeIdentity(sql,env,n,end),null);
+   assert.equal(nativeAuth(sql,env,"refresh",{prior:r,access:secret(),refresh:secret()},String(days),end).status,401);
+ }
+ db.close();
+});
 test("JWT verification checks signature, application audience, email and expiration",async()=>{
  const {privateKey,publicKey}=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
  const jwk={...await crypto.subtle.exportKey("jwk",publicKey),kid:"1"};

@@ -1,3 +1,11 @@
+# 1.5.0-rc.5 — QR-ready TV pairing and authorization lifetime
+
+- Use a QR-ready protected approval URL that prefills the eight-digit device code while keeping explicit approval and manual fallback.
+- Cap native authorization at 30 days and at the signed Cloudflare Access application expiry; retain 15-minute rotating access tokens and revocation.
+- Hosted Colony Access application grants are configured for 30 days; the tester policy and game inactivity rules are unchanged.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.5.0-rc.4 — Native device authorization
 
 - Verify the signed Cloudflare Access app cookie when the authorization assertion is not forwarded; preserve signature, issuer, audience, email, expiration and scope checks.

@@ -1,5 +1,5 @@
 // Scope-separated identity and email device authorization. No credentials in source.
-const minute=60000,day=1440*minute;
+const minute=60000,day=1440*minute,grantDuration=30*day;
 export const error=(status,error)=>({status,error});
 export const missing=()=>error(404,"Unavailable");
 export const slow=()=>error(429,"Slow down and retry shortly");
@@ -24,7 +24,7 @@ export async function verifyAccessJWT(jwt,issuer,audience,keys,now=Date.now()){
     const jwk=keys.find(k=>k.kid===h.kid&&k.kty==="RSA");if(!jwk)return null;
     const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
     if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64url(sig),new TextEncoder().encode(head+"."+payload)))return null;
-    return {email:norm(p.email),expires:Math.min(p.exp*1000,now+day)};
+    return {email:norm(p.email),expires:Math.min(p.exp*1000,now+grantDuration)};
   }catch{return null;}
 }
 let keyCache;
@@ -120,7 +120,7 @@ export function nativeAuth(sql,env,op,b,ip,now=Date.now()){
     if(!pair||!b.identity||!allow(env,b.identity.email)||pair.email!==b.identity.email||b.identity.expires<=now){
       console.warn("Colony device approval: challenge or identity mismatch");return missing();
     }
-    sql.exec("UPDATE device_pairs SET approved=1,grant_until=? WHERE code=?",Math.min(b.identity.expires,now+day),pair.code);
+    sql.exec("UPDATE device_pairs SET approved=1,grant_until=? WHERE code=?",Math.min(b.identity.expires,now+grantDuration),pair.code);
     return {approved:true};
   }
   if(op==="device/status"){

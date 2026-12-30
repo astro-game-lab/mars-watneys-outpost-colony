@@ -7,7 +7,8 @@ const kinds = ["resource", "vertex", "track", "card", "player"];
 
 export function newDecisions(config) {
   const profile = resolveProfile(config);
-  requireRule(rulesFor(profile).version === 3, "Invalid decision profile");
+  const rules=rulesFor(profile);
+  requireRule(rules.version === 3 || rules.version===4&&rules.capabilities.progress, "Invalid decision profile");
   return {profileId: profile.profileId, seats: profile.seats, serial: 0, pending: null};
 }
 

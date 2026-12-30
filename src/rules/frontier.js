@@ -3,6 +3,14 @@
 import {researchSetup,researchPaths,researchThefts,establish} from "./research.js";
 import { candidate } from "../candidates.js";
 import { resolveProfile } from "../profiles.js";
+import {v4Playable,usesProgress,v4Spec} from "../v4-profiles.js";
+import {queueEffects} from "./continuation.js";
+import {newSpatial} from "../v4-spatial.js";
+import {podRoute,advancePods,maybePodPort,salvageRegion} from "./v4-pods.js";
+import {numberRoute,advanceNumbers} from "./v4-numbers.js";
+import {isCoastal,homeVertex,waterRouteAllowed,roverBranchAllowed} from "./v4-pipeline.js";
+import {encounterRoad,encounterHabitat} from "./v4-encounters.js";
+import {blockedRoad} from "./v4-outbreak.js";
 import { coastOptions } from "../setup.js";
 import { boardFor, shuffle, types, count, requireRule } from "./world.js";
 
@@ -19,7 +27,7 @@ export function installSpatial(source){
   requireRule(!spatialSource && typeof source==="function","Map source already configured");
   spatialSource=source;
 }
-export const frontier = s => s.version === 2;
+export const frontier = s => s.version === 2 || v4Playable(s);
 export const land = t => t.resource !== "open" && t.resource !== "unknown";
 export const roverCost = {P:1,O:1};
 
@@ -33,11 +41,25 @@ function fixture(config,seed) {
   }
   return cache.get(key);
 }
+export function mapForV4(config,seed){
+  const p=resolveProfile(config);
+  requireRule(p.version===4,"Unsupported v4 map");
+  if(p.mapRevision===2021){
+    const key=[p.profileId,p.mapRevision,seed].join("|");
+    if(!cache.has(key)){if(cache.size>=32)cache.delete(cache.keys().next().value);cache.set(key,newSpatial(config,seed));}
+    return cache.get(key);
+  }
+  requireRule(p.mapRevision===2025,"Unsupported v4 map");
+  const {seats,mode,scenarioId}=p;
+  const legacy=resolveProfile({gameType:"frontier",seats,mode,scenarioId});
+  return fixture({...legacy,mapRevision:2025},seed);
+}
 export function geometry(s) {
   const profile=resolveProfile(s.config);
   requireRule(profile.profileId===s.config.profileId &&
     profile.rulesetVersion===s.config.rulesetVersion &&
-    Object.hasOwn(goals,profile.scenarioId),"Invalid profile pin");
+    (s.version===4||Object.hasOwn(goals,profile.scenarioId)),"Invalid profile pin");
+  if(s.version===4)return mapForV4(s.config,s.layout).graph;
   return fixture(s.config,s.layout).graph;
 }
 export function initialize(input,draw) {
@@ -77,6 +99,7 @@ export function stationActions(s) {
     .map(edge=>({type:"station",edge,resource}));
 }
 export function settleRegion(s,id,vertex) {
+  if(s.version===4&&s.config.scenarioId==="salvage-fields")return salvageRegion(s,id,vertex);
   if(!s.bonusValue) return;
   const g=geometry(s), entry=s.territories[id];
   const regions=new Set(g.tiles.filter(t=>t.corners.includes(vertex) &&
@@ -91,10 +114,15 @@ export function habitatSites(s,id) {
   const lane=s.fleet?.lanes[id];
   const beach=lane&&trail(g,lane).reached?lane.beach:null;
   return (s.phase==="initialHabitat"||s.research?g.initial:Object.keys(g.vertices)).filter(v=>
-    (!lane||g.initial.includes(v)||v===beach)&&g.vertices[v].tiles.some(t=>landIds.has(t)) &&
+    (!lane||g.initial.includes(v)||v===beach)&&!(s.version===4&&s.units?.[v])&&
+    (s.version!==4||!s.scenario.pipeline||homeVertex(s,v))&&
+    (s.version!==4||encounterHabitat(s,v))&&
+    (s.version!==4||!(s.scenario.pipeline||s.scenario.encounters)||s.phase!=="initialHabitat"||s.queue.length>s.players.length||
+        Object.entries(s.buildings).some(([w,b])=>b.owner===id&&isCoastal(s,w))||isCoastal(s,v))&&g.vertices[v].tiles.some(t=>landIds.has(t)) &&
     g.incident[v].every(e=>g.edges[e].ends.every(w=>!s.buildings[w])) &&
-    (s.phase==="initialHabitat"||g.incident[v].some(e=>s.roads[e]===id||s.rovers[e]===id)))
-    .map(vertex=>({type:"habitat",vertex}));
+    (s.phase==="initialHabitat"||g.incident[v].some(e=>s.rovers[e]===id||s.roads[e]===id&&(s.version!==4||!blockedRoad(s,e,g)))))
+    .map(vertex=>({type:s.version===4&&usesProgress(s)&&s.phase==="initialHabitat"&&
+      Math.floor((resolveProfile(s.config).placement.rounds*s.players.length-s.queue.length)/s.players.length)===1?"base":"habitat",vertex}));
 }
 
 export function placements(s,id,kind,remove=null) {
@@ -106,12 +134,15 @@ export function placements(s,id,kind,remove=null) {
     // The inner frame borders every one-tile side. The outer frame has no graph edges.
     const rim=rover&&e.tiles.length===1;
     const marked=rover&&s.expedition&&s.expedition.sides.includes(e.id);
+    if(s.version===4&&(!waterRouteAllowed(s,e,kind,id,remove)||!rover&&(!encounterRoad(s,e)||blockedRoad(s,e.id,g))))continue;
     if(e.id in s.roads || e.id in s.rovers || (!rim&&!marked&&!e.tiles.some(k=>valid.has(k))) ||
        (rover && !s.fleet && e.tiles.includes(s.travel))) continue;
     if(e.ends.some(v=>{
+      if(s.version===4&&rover&&!roverBranchAllowed(s,v,id,remove))return false;
       if(s.phase==="initialRoad") return v===s.anchor;
       if(s.buildings[v]) return s.buildings[v].owner===id;
-      return g.incident[v].some(k=>k!==remove && own[k]===id);
+      if(s.version===4&&s.units?.[v])return s.units[v].owner===id&&g.incident[v].some(k=>k!==remove&&own[k]===id);
+      return g.incident[v].some(k=>k!==remove && own[k]===id&&(s.version!==4||rover||!blockedRoad(s,k,g)));
     })) out.push(remove?{type:"moveRover",from:remove,edge:e.id}:{type:kind,edge:e.id});
   }
   return s.fleet?laneOptions(s,g,id,out,rover,remove):out;
@@ -123,7 +154,7 @@ export function movable(s,id) {
   if(s.moved) return [];
   const g=geometry(s), links=Object.keys(s.rovers).filter(k=>s.rovers[k]===id);
   const at=v=>g.incident[v].filter(k=>s.rovers[k]===id);
-  const own=v=>s.buildings[v]?.owner===id;
+  const own=v=>s.buildings[v]?.owner===id||s.version===4&&s.units?.[v]?.owner===id;
   const locked=s.research?researchPaths(g,s.buildings,s.rovers,s.research,id).locked:new Set(), cycle=new Set(), loopEnds=new Set();
   function walk(start,v,seen,path) {
     for(const k of at(v)){
@@ -139,19 +170,41 @@ export function movable(s,id) {
   }
   for(const v of new Set(links.flatMap(k=>g.edges[k].ends))) walk(v,v,new Set([v]),[]);
   return links.filter(k=>!locked.has(k) && !s.fresh.includes(k) &&
+    (s.version!==4||canRemoveRoute(s,k,id)) &&
     (!s.fleet||!s.fleet.lanes[id].line.includes(k)||k===s.fleet.lanes[id].line.at(-1)&&s.fleet.lanes[id].lairs>0) &&
     (s.fleet||!g.edges[k].tiles.includes(s.travel)) &&
     (cycle.has(k)||loopEnds.has(k)||g.edges[k].ends.some(v=>!own(v)&&at(v).length===1)))
     .flatMap(k=>placements(s,id,"rover",k));
 }
 
+export function canRemoveRoute(s,key,owner){
+  const g=geometry(s);
+  return g.edges[key].ends.every(v=>s.units?.[v]?.owner!==owner||
+    g.incident[v].some(e=>e!==key&&(s.roads[e]===owner||s.rovers[e]===owner)));
+}
+// v4 canonical construction path for ordinary, setup, free and relocated
+// routes; future scenario hooks execute after this single authoritative commit.
+export function commitRoute(s,id,c){
+  requireRule(s.version===4,"Invalid route version");
+  const kind=c.type==="moveRover"?"rover":c.type;
+  requireRule(kind==="road"||kind==="rover","Invalid route kind");
+  const valid=c.type==="moveRover"?movable(s,id):placements(s,id,kind);
+  requireRule(valid.some(a=>a.edge===c.edge&&a.type===c.type&&a.from===c.from),"Invalid route");
+  if(c.from){delete s.rovers[c.from];s.moved=true;}
+  if(kind==="rover"){s.rovers[c.edge]=id;if(!c.from&&s.phase!=="initialRoad")s.fresh.push(c.edge);}
+  else s.roads[c.edge]=id;
+  (s.routeCommits??=[]).push({actor:id,type:c.type,edge:c.edge});
+}
 export function threats(s) {
   if(s.fleet)return raidChoices(s);
   if(s.research)return researchThefts(s,geometry(s),s.research);
   const g=geometry(s), out=[];
+  const caps=s.version===4?v4Spec(s.config).capabilities:null;
+  if(caps?.raid&&!s.raid.arrivals)return [];
   for(const [i,t] of s.tiles.entries()){
     if(t.resource==="unknown") continue;
     const travel=t.resource==="open";
+    if(caps&&(!(travel?caps.travelPirate:caps.landPirate)||s.chasePiece&&s.chasePiece!==(travel?"travel":"land")))continue;
     if(s.expedition&&!travel&&!t.number)continue;
     if(s.projects&&travel)continue;
     if(t.id===(travel?s.travel:s.pirate)) continue;
@@ -163,7 +216,7 @@ export function threats(s) {
   }
   // A single off-board destination has no adjacent owners. Apply the same
   // Fair filter as an empty Open hex, including when only empty moves exist.
-  if(!s.projects&&s.travel!=="frame") out.push({type:"pirate",piece:"travel",tile:"frame",victim:null});
+  if(!s.projects&&s.travel!=="frame"&&(!caps||caps.travelPirate&&s.chasePiece!=="land")) out.push({type:"pirate",piece:"travel",tile:"frame",victim:null});
   const losses=c=>s.players[c.victim]?.losses??Infinity;
   const min=Math.min(...out.map(losses));
   return s.config.fair?out.filter(c=>losses(c)===min):out;
@@ -227,17 +280,17 @@ export function extras(s,viewer) {
 
 // The board shows the reward category and station type. Only the authoritative
 // state holds the top cards removed from the shuffled development deck.
-function expeditionSetup(graph,deck,seats){
+export function expeditionSetup(graph,deck,seats,progressive=false){
   const rewardCards={},rewards={};
   for(const {type,at,resource} of graph.markers){
     if(type==="point-reward")rewards[at]={kind:"point"};
     if(type==="card-reward"){
       rewards[at]={kind:"card"};
-      rewardCards[at]=deck.pop();
+      if(!progressive)rewardCards[at]=deck.pop();
     }
     if(type==="station-reward")rewards[at]={kind:"station",resource:resource??"any"};
   }
-  return {rewardCards,expedition:{rewards,sides:Object.keys(rewards),points:Array(seats).fill(0),
+  return {...(progressive?{}:{rewardCards}),expedition:{rewards,sides:Object.keys(rewards),points:Array(seats).fill(0),
     pending:Array.from({length:seats},()=>[])}};
 }
 export function recoveryActions(s){
@@ -265,13 +318,20 @@ export function expeditionStep(s,c,actor){
     delete x.rewards[c.edge];
     if(reward.kind==="point")x.points[actor]++;
     if(reward.kind==="card"){
-      s.players[actor].cards.push({kind:s.rewardCards[c.edge],turn:s.turn});
-      delete s.rewardCards[c.edge];
+      if(s.version===4){
+        if(Object.values(s.progressStock.piles).some(p=>p.length)){
+          s.effects=queueEffects(s.effects,s.phase,[{actor,kind:"track",key:"expedition-progress",payload:{edge:c.edge}}],s.config.seats);
+          s.phase="effect";
+        }
+      }else{
+        s.players[actor].cards.push({kind:s.rewardCards[c.edge],turn:s.turn});
+        delete s.rewardCards[c.edge];
+      }
     }
     if(reward.kind==="station")x.pending[actor].push(reward.resource);
   }
-  if(["rover","moveRover","habitat","recover"].includes(c.type)&&
-     actor===s.active&&s.phase!=="initialRoad"&&recoveryActions(s).length){
+  if((["rover","moveRover","habitat","recover"].includes(c.type)||s.version===4&&["base","effectChoose","progressChoose"].includes(c.type))&&
+     actor===s.active&&s.phase!=="initialRoad"&&(s.version!==4||!["effect","progress"].includes(s.phase))&&recoveryActions(s).length){
     s.afterRecovery=s.phase;
     s.phase="recover";
   }
@@ -280,4 +340,21 @@ export function expeditionStep(s,c,actor){
 export function linkResearch(s,id){
   const {connected}=researchPaths(geometry(s),s.buildings,s.rovers,s.research,id);
   s.research=establish(s.research,id,connected);
+}
+
+// Resolve construction effects after the originating command has established
+// its resume phase (including a progress-card continuation). Consume each
+// commit once; no route mutation bypasses this event boundary.
+export function flushRouteCommits(s){
+  if(s.version!==4)return;
+  const events=s.routeCommits??[];delete s.routeCommits;
+  for(const event of events){
+    if(s.expedition)expeditionStep(s,event,event.actor);
+    if(s.scenario.pods)podRoute(s,event);
+    else if(s.scenario.numbers)numberRoute(s,event);
+    else discover(s,event.actor,event.edge);
+    if(s.research)linkResearch(s,event.actor);
+  }
+  if(s.scenario.pods)advancePods(s);
+  if(s.scenario.numbers)advanceNumbers(s);
 }

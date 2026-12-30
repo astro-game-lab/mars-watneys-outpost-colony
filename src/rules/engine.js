@@ -1,6 +1,14 @@
 import {initializeProgress,drainDraws,progressView,playProgress,resolveProgress,resumeSupply,clearProgressTurn} from "./progress.js";
 import {initializeDevelopment, develop, event, fallback, resolve} from "./development.js";
 import {choiceView} from "./decisions.js";
+import {createV4State} from "./v4-state.js";
+import {usesProgress,v4Playable} from "../v4-profiles.js";
+import {effectAction,effectProjection} from "./v4-effects.js";
+import {podHandBonus,podView,maybePodPort} from "./v4-pods.js";
+import {numberView} from "./v4-numbers.js";
+import {pipelineUpdate,pipelineView} from "./v4-pipeline.js";
+import {encounterView} from "./v4-encounters.js";
+import {gather,spread,clearSentinel,victimActions,outbreakView} from "./v4-outbreak.js";
 import {unitStep,reserves} from "./units.js";
 import { rulesFor, ledgerFor, resolveProfile, commodities } from "../profiles.js";
 import {researchProduction,researchResult,stealData} from "./research.js";
@@ -33,6 +41,8 @@ import {
   validBundle,
 } from "./actions.js";
 export { legal, inventory };
+// Explicit isolated fixture entry point; ordinary create is gated.
+export const createIsolatedV4 = (input,source,prepare=F.mapForV4)=>createV4State(input,source,prepare);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 // Store public seat assignments once. Absence means legacy seat order.
@@ -47,6 +57,7 @@ export function create(
 ) {
   const extended=input.gameType==="frontier", advanced=input.gameType==="ascendancy";
   const version=rulesFor(input).version;
+  if(version===4){requireRule(rulesFor(input).enabled,"Unsupported version");return createIsolatedV4(input,source);}
   if (advanced) requireRule(input.rulesetVersion===1 && (input.version===undefined || input.version===3),"Unpinned rules");
   const {seats=3,mode="variable",fair=extended || advanced,assignment:given}=input;
   let assignment=given;
@@ -171,7 +182,7 @@ function start(s, draw) {
   const order = s.players.map((_, i) => (s.active + i) % s.players.length);
   s.queue =
     s.version!==1 || s.config.mode === "variable" ? [...order, ...order.slice().reverse()] : [];
-  if(s.research)s.queue.push(...order);
+  if(s.research || s.version===4&&resolveProfile(s.config).placement.rounds===3)s.queue.push(...order);
   s.phase = s.stationBag?.length ? "station" : s.queue.length ? "initialHabitat" : "roll";
 }
 function roll(s, draw, selected=null) {
@@ -183,7 +194,7 @@ function roll(s, draw, selected=null) {
     blockedTile: s.pirate,
     dice: s.dice,
   };
-  if(s.version===3 && (event(s,draw)||drainDraws(s)))return;
+  if(usesProgress(s) && (event(s,draw)||drainDraws(s)))return;
   if(s.fleet){
     convoy(s,F.geometry(s),draw,F.request);
     if(s.claims){s.phase="distribution";return;}
@@ -193,8 +204,12 @@ function roll(s, draw, selected=null) {
 function distribute(s){
   const total = count(s.dice);
   if (total !== 7) {
-    const before=s.version===3?s.players.map(p=>count(p.hand)):null;
+    const before=usesProgress(s)?s.players.map(p=>count(p.hand)):null;
     produce(s, total);
+    if(s.version===4){
+      if(s.claims){s.productionBefore=before;s.productionPending=true;s.phase="distribution";return;}
+      finishV4Production(s,before);return;
+    }
     if(before && fallback(s,before))return;
     if(s.research)s.research=researchProduction(s.research,total).next;
     s.phase = "action";
@@ -202,14 +217,26 @@ function distribute(s){
   }
   for (const p of s.players) {
     const n = count(p.hand);
-    if (n > 7 + (s.version===3 ? 2*(3-reserves(s,p.id).perimeter) : 0)) s.owed[p.id] = Math.floor(n / 2);
+    if (n > 7 + (usesProgress(s) ? 2*(3-reserves(s,p.id).perimeter) : 0)+(s.version===4?podHandBonus(s,p.id):0)) s.owed[p.id] = Math.floor(n / 2);
   }
   s.resume = "action";
   if(Object.keys(s.owed).length) s.phase="discard";
   else afterDiscard(s);
 }
+function finishV4Production(s,before){
+ const total=count(s.dice);
+ if(s.research)s.research=researchProduction(s.research,total).next;
+ if(s.scenario.outbreak)spread(s,total);
+ if(before&&fallback(s,before))return;
+ s.phase="action";
+}
 function afterDiscard(s){
-  if(s.version===3 && s.pirate===null){
+  if(s.version===4&&s.scenario.outbreak){
+    if(victimActions(s,s.active).length)s.phase="victim";
+    else{s.phase=s.resume;delete s.resume;}
+    return;
+  }
+  if(usesProgress(s) && (s.version===4?!s.raid.arrivals:s.pirate===null)){
     s.phase=s.resume;
     delete s.resume;
   }else s.phase="pirate";
@@ -219,19 +246,21 @@ function activate(s, p, c, draw) {
     stealData(s,F.geometry(s),s.research,c);
     s.phase=s.resume;
     delete s.resume;
+    if(s.version===4)delete s.chasePiece;
     return;
   }
   if(c.piece==="travel") s.travel=c.tile;
-  else if(!s.fleet)s.pirate = c.tile;
+  else if(!s.fleet&&c.type!=="takeResource")s.pirate = c.tile;
   if (c.victim !== null) {
     const victim = s.players[c.victim];
     let index = draw(count(victim.hand));
-    const resource = (s.version===3?ledgerFor(s.config).keys:types).find((k) => (index -= victim.hand[k]) < 0);
-    move(victim.hand, p.hand, { [resource]: 1 }, s.config.seats, s.version===3?ledgerFor(s.config):undefined);
+    const resource = (usesProgress(s)?ledgerFor(s.config).keys:types).find((k) => (index -= victim.hand[k]) < 0);
+    move(victim.hand, p.hand, { [resource]: 1 }, s.config.seats, usesProgress(s)?ledgerFor(s.config):undefined);
     victim.losses++;
   }
   s.phase = s.resume;
   delete s.resume;
+  if(s.version===4)delete s.chasePiece;
 }
 function play(s, p, c) {
   const index = p.cards.findIndex(
@@ -244,6 +273,7 @@ function play(s, p, c) {
   }
   p.played.push(c.type);
   s.used = true;
+  if(s.version===4&&s.scenario.outbreak&&c.type==="guardian"){clearSentinel(s,c.tile);return;}
   if (c.type === "plenty") move(s.bank, p.hand, c.take, s.config.seats);
   if (c.type === "monopoly")
     for (const other of s.players) {
@@ -259,11 +289,12 @@ function play(s, p, c) {
 }
 function apply(s, id, c, draw) {
   const p = s.players[id];
-  const ledger = s.version===3 ? ledgerFor(s.config) : undefined;
+  const ledger = usesProgress(s) ? ledgerFor(s.config) : undefined;
   if (s.phase === "trade" || c.type === "offer") return trade(s, id, c);
   if (s.phase === "action" && Object.hasOwn(costs, c.type))
     move(p.hand, s.bank, costs[c.type], s.config.seats);
   switch (c.type) {
+    case "effectChoose":return effectAction(s,id,c);
     case "playProgress":case "progressDiscard":
       return playProgress(s,id,c);
     case "supplyExchange":return resumeSupply(s,id);
@@ -280,11 +311,15 @@ function apply(s, id, c, draw) {
       if(s.phase==="production"&&!drainDraws(s))distribute(s);
       return;
     case "deploy":case "perimeter":case "promote":case "ready":
-    case "relocate":case "chase":case "retreat":
+    case "relocate":case "chase":case "retreat":case "confront":
       return unitStep(s,p,c,cost=>move(p.hand,s.bank,cost,s.config.seats,ledger));
     case "hub": {
       const due=F.choose(s,id,c.resource);
-      if(due){settleClaims(s,due);if(s.phase==="distribution")distribute(s);}
+      if(due){settleClaims(s,due);if(s.phase==="distribution"){
+        if(s.version===4&&s.productionPending){const before=s.productionBefore;delete s.productionBefore;delete s.productionPending;
+          finishV4Production(s,before);
+        }else distribute(s);
+      }}
       return;
     }
     case "recover": return F.recover(s,c);
@@ -309,7 +344,7 @@ function apply(s, id, c, draw) {
       if(s.research&&s.research.sites.filter(t=>!t.supply).length>=5){
         const totals=s.players.map(p=>p.points+p.cards.filter(c=>c.kind==="point").length);
         const raw=totals.map((score,id)=>score-Math.floor(s.research.data[id]/2));
-        const {winners}=researchResult(s.research,raw,id,true);
+        const {winners}=researchResult(s.research,raw,id,true,s.version===4?s.goal:14);
         s.players.forEach((p,j)=>p.points=totals[j]);
         s.winners=winners;
         s.winner=winners.length===1?winners[0]:null;
@@ -318,7 +353,7 @@ function apply(s, id, c, draw) {
       }
       // turn counts card-play opportunities. cycle counts primary rolls.
       if(F.frontier(s)){s.fresh=[];s.moved=false;}
-      if(s.version===3)clearProgressTurn(s,id);
+      if(usesProgress(s))clearProgressTurn(s,id);
       s.turn++;
       s.used = false;
       if (s.role === "primary") {
@@ -332,13 +367,13 @@ function apply(s, id, c, draw) {
         s.role = "primary";
         s.cycle++;
         s.dice = null;
-        if(s.version===3)s.lastRoll=null;
-      } else {s.active = (s.active + 1) % s.players.length;if(s.version===3)s.lastRoll=null;}
+        if(usesProgress(s))s.lastRoll=null;
+      } else {s.active = (s.active + 1) % s.players.length;if(usesProgress(s))s.lastRoll=null;}
       s.phase = "roll";
       return;
     case "habitat":
     case "base":
-      if(F.frontier(s) && c.type==="habitat") F.settleRegion(s,id,c.vertex);
+      if(F.frontier(s) && (c.type==="habitat"||s.version===4&&s.phase==="initialHabitat")) F.settleRegion(s,id,c.vertex);
       s.buildings[c.vertex] = { owner: id, kind: c.type };
       if (s.phase === "initialHabitat") {
         if (s.queue.length <= s.players.length) (F.frontier(s)?F.startingYield:grant)(s, id, c.vertex);
@@ -347,6 +382,7 @@ function apply(s, id, c, draw) {
       }
       return;
     case "moveRover":
+      if(s.version===4){F.commitRoute(s,id,c);return;}
       if(s.fleet)extend(s,F.geometry(s),id,c.edge,c.from);
       delete s.rovers[c.from];
       s.rovers[c.edge]=id;
@@ -355,13 +391,16 @@ function apply(s, id, c, draw) {
       return;
     case "rover":
     case "road":
-      if(c.type==="rover"){
+      if(s.version===4){
+        if(c.type==="rover"&&s.phase==="action")move(p.hand,s.bank,F.roverCost,s.config.seats,ledger);
+        F.commitRoute(s,id,c);
+      }else if(c.type==="rover"){
         if(s.phase==="action") move(p.hand,s.bank,F.roverCost,s.config.seats);
         if(s.fleet)extend(s,F.geometry(s),id,c.edge);
         s.rovers[c.edge]=id;
         if(s.phase!=="initialRoad") s.fresh.push(c.edge);
       } else s.roads[c.edge] = id;
-      if(F.frontier(s)) F.discover(s,id,c.edge);
+      if(F.frontier(s)&&s.version!==4) F.discover(s,id,c.edge);
       if (s.phase === "initialRoad") {
         delete s.anchor;
         s.queue.shift();
@@ -414,7 +453,7 @@ function apply(s, id, c, draw) {
       delete s.owed[id];
       if (!Object.keys(s.owed).length) afterDiscard(s);
       return;
-    case "pirate":
+    case "pirate":case "takeResource":
       return activate(s, p, c, draw);
     default:
       throw Error("Unsupported action");
@@ -447,6 +486,12 @@ export function step(state, command, source = uniform) {
     "Unsupported version",
   );
   if(F.frontier(state)) F.geometry(state);
+  if(state.version===4){
+    const p=resolveProfile(state.config);
+    requireRule(state.config.profileId===p.profileId&&state.config.rulesetVersion===p.rulesetVersion&&
+      state.config.mapRevision===p.mapRevision,"Unpinned v4 state");
+    requireRule(v4Playable(state)||state.phase==="start","V4 fixture only supports opening rolls");
+  }
   const { id, actor, revision, action } = command;
   requireRule(
     typeof id === "string" && id.length > 0 && id.length <= 128,
@@ -466,6 +511,10 @@ export function step(state, command, source = uniform) {
   const s = clone(data),
     random = [];
   apply(s, actor, c, record(source, random));
+  if(s.version===4){F.flushRouteCommits(s);pipelineUpdate(s);
+    if(s.scenario.outbreak&&["habitat","base"].includes(c.type)&&state.phase==="action")gather(s);
+    if(s.scenario.pods&&["habitat","base","road","rover","moveRover"].includes(c.type))maybePodPort(s,actor);
+  }
   if(F.frontier(s)){
     if(s.claims && !types.some(k=>s.bank[k])){
       if(s.phase==="hub") s.phase=s.claims.after;
@@ -475,14 +524,14 @@ export function step(state, command, source = uniform) {
       s.claims.after=s.phase;
       s.phase="hub";
     }
-    if(s.expedition)F.expeditionStep(s,c,actor);
-    if(s.research&&["rover","moveRover","habitat"].includes(c.type))F.linkResearch(s,actor);
+    if(s.expedition&&(s.version!==4||!["rover","moveRover","road"].includes(c.type)))F.expeditionStep(s,c,actor);
+    if(s.research&&(s.version===4?["habitat","base"].includes(c.type):["rover","moveRover","habitat"].includes(c.type)))F.linkResearch(s,actor);
     if(s.phase!=="finished")score(s,F.geometry(s));
     if(s.phase==="finished"){
       delete s.claims;
       delete s.remaining;
     }
-  } else if (s.version===3 || ["road", "base", "habitat", "guardian", "buy", "end"].includes(c.type))
+  } else if (usesProgress(s) || ["road", "base", "habitat", "guardian", "buy", "end"].includes(c.type))
     score(s);
   s.revision++;
   for (const award of ["route", "army"]) {
@@ -500,7 +549,7 @@ export function step(state, command, source = uniform) {
   });
   return s;
 }
-export function replay({ version: v, config, initial, log }) {
+export function replay({ version: v, config, initial, log }, isolatedMap) {
   requireRule(v === rulesFor(config).version, "Unsupported replay");
   function consume(tape, fn) {
     let cursor = 0;
@@ -512,7 +561,8 @@ export function replay({ version: v, config, initial, log }) {
     config.seats <= 4 || config.assignment,
     "Missing seat assignment",
   );
-  let s = consume(initial, (draw) => create(config, draw));
+  requireRule(v!==4||rulesFor(config).enabled||typeof isolatedMap==="function","Isolated replay required");
+  let s = consume(initial, (draw) => v===4?createIsolatedV4(config,draw,isolatedMap):create(config, draw));
   if (v>=2) requireRule(config.profileId===s.config.profileId &&
     config.rulesetVersion===s.config.rulesetVersion, "Unpinned replay");
   for (const { command, random } of log)
@@ -541,6 +591,7 @@ export function project(s, viewer = null) {
     remaining,
     used,
   } = s;
+  const progressive=usesProgress(s);
   const players = s.players.map((p) => {
     const { id, points, played, losses } = p;
     const own = id === viewer ? { hand: p.hand, cards: p.cards } : {};
@@ -552,9 +603,9 @@ export function project(s, viewer = null) {
       played,
       losses,
       resources: count(p.hand),
-      ...(s.version===3?{tracks:p.tracks,defender:p.defender,basic:types.reduce((n,k)=>n+p.hand[k],0),
+      ...(progressive?{tracks:p.tracks,defender:p.defender,basic:types.reduce((n,k)=>n+p.hand[k],0),
         commodities:commodities.reduce((n,k)=>n+p.hand[k],0)}:{}),
-      development: s.version===3?s.progressStock.players[id].privateIds.length:p.cards.length,
+      development: progressive?s.progressStock.players[id].privateIds.length:p.cards.length,
       inventory: inventory(s, id),
       revealed,
       ...own,
@@ -574,6 +625,8 @@ export function project(s, viewer = null) {
   return clone({
     version:s.version,
     ...(F.frontier(s)?F.extras(s,viewer):{}),
+    ...(s.version===4&&!F.frontier(s)?{layout:s.layout,rovers:s.rovers,travel:s.travel,goal:s.goal}:{}),
+    ...(s.version===4?{effect:effectProjection(s,viewer),...(s.scenario.pods?{supplyPods:podView(s)}:{}),...(s.scenario.numbers?{productionNumbers:numberView(s)}:{}),...(s.scenario.pipeline?{pipeline:pipelineView(s)}:{}),...(s.scenario.encounters?{encounters:encounterView(s,viewer)}:{}),...(s.scenario.outbreak?{outbreak:outbreakView(s)}:{})}:{}),
     config,
     revision,
     phase,
@@ -597,8 +650,8 @@ export function project(s, viewer = null) {
     lastTrade: s.lastTrade,
     lastRoll: s.lastRoll,
     lastAward: s.lastAward,
-    ...(s.version===3?{...progressView(s,viewer),goal:s.goal,units:s.units,retreat:s.retreat,raid:s.raid,claimsByTrack:s.claimsByTrack,choice:choiceView(s.decisions,viewer)}:{}),
-    available: (s.version===3?ledgerFor(config).keys:types).filter((k) => s.bank[k] > 0),
+    ...(progressive?{...progressView(s,viewer),goal:s.goal,units:s.units,retreat:s.retreat,raid:s.raid,claimsByTrack:s.claimsByTrack,choice:choiceView(s.decisions,viewer)}:{}),
+    available: (progressive?ledgerFor(config).keys:types).filter((k) => s.bank[k] > 0),
     deckSize: s.deck.length,
     ...(config.seats > 4
       ? { primary: s.primary, role: s.role, cycle: s.cycle }

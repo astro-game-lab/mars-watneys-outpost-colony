@@ -229,7 +229,7 @@ export function chooseBot(
 ) {
   if (!levels.includes(level) || !s.players[id]?.hand || !s.actions.length)
     throw Error("Missing bot decision");
-  if (s.version === 2) return frontierChoice(s, id, level, steps);
+  if (s.version === 2 || s.version===4) return frontierChoice(s, id, level, steps);
   const p = s.players[id],
     hand = p.hand,
     hard = level === "Hard",
@@ -397,22 +397,70 @@ export function chooseBot(
 function frontierChoice(s,id,level,steps) {
   const g=geometry(s),easy=level==="Easy",hard=level==="Hard";
   const actions=s.actions, hand=s.players[id].hand;
+  const advanced=s.version===4&&!!s.progress;
+  const encounterRemote=v=>g.vertices[v].tiles.some(k=>g.tiles.find(t=>t.id===k)?.region==="remote");
+  const needsSafe=!!s.outbreak&&!Object.entries(s.buildings).some(([v,b])=>b.owner===id&&encounterRemote(v));
+  const encounterRoute=(s.encounters&&!s.encounters.crossed[id]||needsSafe)?(()=>{
+    const distance={},queue=[];
+    for(const v of Object.keys(g.vertices))if(encounterRemote(v)&&g.incident[v].some(k=>
+      g.edges[k].tiles.length===1||g.edges[k].tiles.some(t=>s.tiles.find(x=>x.id===t).resource==="open"))){distance[v]=0;queue.push(v);}
+    for(let j=0;j<queue.length;j++){
+      const v=queue[j];
+      for(const k of g.incident[v]){
+        const e=g.edges[k],w=e.ends.find(x=>x!==v);
+        if(s.roads[k]!==undefined||s.rovers[k]!==undefined&&s.rovers[k]!==id||
+          !e.tiles.some(t=>s.tiles.find(x=>x.id===t).resource==="open")&&e.tiles.length!==1)continue;
+        const occupant=s.buildings[w]??s.units?.[w];
+        if(occupant&&occupant.owner!==id)continue;
+        const n=distance[v]+Number(s.rovers[k]!==id);
+        if(n<(distance[w]??Infinity)){distance[w]=n;queue.push(w);}
+      }
+    }
+    const owned=new Set(Object.entries(s.buildings).filter(([_,b])=>b.owner===id).map(([v])=>v));
+    for(const e of Object.keys(s.rovers).filter(k=>s.rovers[k]===id))for(const v of g.edges[e].ends)owned.add(v);
+    const best=Math.min(...[...owned].map(v=>distance[v]??Infinity));
+    const connected=new Set(Object.keys(distance).filter(v=>distance[v]===0)),connectedQueue=[...connected];
+    for(const v of connectedQueue)for(const e of g.incident[v]){
+      if(s.roads[e]!==id&&s.rovers[e]!==id)continue;const w=g.edges[e].ends.find(x=>x!==v);
+      const occupant=s.buildings[w]??s.units?.[w];
+      if(!connected.has(w)&&(!occupant||occupant.owner===id)){connected.add(w);connectedQueue.push(w);}
+    }
+    return {distance,best,connected};
+  })():null;
   const first=t=>actions.find(a=>a.type===t);
   const best=(list,value)=>list.reduce((a,b)=>!a||value(b)>value(a)?b:a,null);
+  if(advanced){
+    if(s.phase==="effect"&&s.effect?.kind==="pod-choice"){
+      const secured=s.supplyPods?.secured[id]??0;
+      if(secured<4&&(s.effect.reward!=="routes"||secured===3))return actions.find(a=>a.target==="secure")??actions[0];
+    }
+    const bundle=first("progressBundle");
+    if(bundle){const pay={};let n=s.progressChoice.quantity;
+      for(const [k,count] of Object.entries(hand)){if(n&&count){pay[k]=Math.min(count,n);n-=pay[k];}}
+      return {...bundle,pay};}
+    if(s.phase==="progress")return actions.find(a=>a.target!=="done")??actions[0];
+    if(s.phase==="retreat"||s.phase==="decision")return actions[0];
+    if(first("progressDiscard")&&!first("end")&&!first("playProgress"))return first("progressDiscard");
+    if(steps<12&&first("playProgress"))return first("playProgress");
+  }
   const value=v=>g.vertices[v].tiles.reduce((n,key)=>{
     const t=s.tiles.find(t=>t.id===key);
-    return n+(t.number?(6-Math.abs(t.number-7))*(t.resource==="hub"?2:1):0);
+    return n+(t.number&&!s.outbreak?.occupied[t.id]?(6-Math.abs(t.number-7))*(t.resource==="hub"?2:1):0);
   },0);
   const laneRisk=v=>s.fleet&&!easy&&g.markers.some(m=>m.type==="convoy"&&!m.skip&&g.vertices[v].tiles.includes(m.at))?2:0;
   const site=v=>{
     const tiles=g.vertices[v].tiles.map(k=>g.tiles.find(t=>t.id===k));
-    const foreign=s.bonusValue && tiles.some(t=>![".","?","open","X"].includes(t.region)
-        && !s.territories[id].home.includes(t.region) && !s.territories[id].bonus.includes(t.region));
+    const foreign=s.bonusValue && tiles.some(t=>{
+      const region=s.version===4?g.tiles.find(x=>x.id===t.id)?.region:t.region;
+      return ![".","?","open","X"].includes(region)&&
+        !s.territories[id].home.includes(region)&&!s.territories[id].bonus.includes(region);
+    });
     const port=s.stations.some(t=>g.edges[t.edge].ends.includes(v));
     const risk=laneRisk(v);
     const production=value(v)-risk;
     if(easy) return production;
-    return production+(foreign && s.phase!=="initialHabitat"?12:0)+(port?3:0);
+    return production+(foreign && s.phase!=="initialHabitat"?12:0)+(port?3:0)+(needsSafe&&encounterRemote(v)?25:0)+
+      (encounterRoute&&s.phase==="initialHabitat"?Math.max(0,9-(encounterRoute.distance[v]??Infinity)):0);
   };
   if(s.phase==="trade"){
     if(id===s.active) return first("settle")??first("cancel");
@@ -456,12 +504,20 @@ function frontierChoice(s,id,level,steps) {
   }
   if(s.phase==="station") return easy?actions[0]:best(actions,a=>
     g.edges[a.edge].ends.reduce((n,v)=>n+value(v),0));
+  if(advanced&&s.phase==="initialHabitat"&&first("base"))return best(actions.filter(a=>a.type==="base"),a=>site(a.vertex));
+  if(s.outbreak&&first("guardian")){
+    return best(actions.filter(a=>a.type==="guardian"),a=>{
+      const t=g.tiles.find(t=>t.id===a.tile),count=s.outbreak.occupied[a.tile];
+      return ((t.number?8:1)+4*t.corners.filter(v=>s.buildings[v]?.owner===id).length+
+        t.sides.filter(e=>s.roads[e]===id&&s.outbreak.blockedRoads.includes(e)).length*3)/count;
+    });
+  }
   const build=first("habitat");
   if(build) return best(actions.filter(a=>a.type==="habitat"),a=>site(a.vertex));
   if(s.phase==="discard"){
     const copy={...hand},pay={};
     for(let j=0;j<s.owed[id];j++){
-      const k=best(types,k=>copy[k]);
+      const k=best(advanced?Object.keys(copy):types,k=>copy[k]);
       copy[k]--; pay[k]=(pay[k]??0)+1;
     }
     return {type:"discard",pay};
@@ -472,7 +528,69 @@ function frontierChoice(s,id,level,steps) {
     const t=g.tiles.find(t=>t.id===a.tile);
     return (a.takeData?13:a.victim===null?0:10)-(t.corners.some(v=>s.buildings[v]?.owner===id)?30:0);
   });
-  if(s.phase==="action" && steps>=24) return first("end");
+  if(s.phase==="action" && steps>=24) return advanced?first("end")??actions[0]:first("end");
+  if(needsSafe&&s.phase==="action"&&Number.isFinite(encounterRoute.best)&&encounterRoute.best>0){
+    const a=best(actions.filter(x=>x.type==="rover"),x=>-Math.min(...g.edges[x.edge].ends.map(v=>encounterRoute.distance[v]??Infinity)));
+    if(a&&Math.min(...g.edges[a.edge].ends.map(v=>encounterRoute.distance[v]??Infinity))<encounterRoute.best)return a;
+    const trade=best(actions.filter(a=>a.type==="exchange"&&["P","O"].includes(a.take)&&hand[a.take]===0&&
+      !["P","O"].includes(a.give)&&hand[a.give]-a.rate>=1),a=>-a.rate);
+    if(trade)return trade;
+  }
+  if(advanced&&s.phase==="action"){
+    const p=s.players[id],units=Object.values(s.units).filter(u=>u.owner===id);
+    if(s.encounters){
+      if(first("confront"))return first("confront");
+      const remote=encounterRemote;
+      const moveOptions=actions.filter(a=>a.type==="relocate");
+      const crossing=moveOptions.find(a=>!remote(a.vertex)&&remote(a.to));
+      if(crossing)return crossing;
+      if(encounterRoute){
+        if(encounterRoute.best===0){
+          const near=actions.find(a=>a.type==="ready"&&encounterRoute.connected.has(a.vertex));
+          if(near)return near;
+          const reachableUnits=Object.entries(s.units).some(([v,u])=>u.owner===id&&encounterRoute.connected.has(v));
+          if(!reachableUnits){const deploy=actions.find(a=>a.type==="deploy"&&encounterRoute.connected.has(a.vertex));if(deploy)return deploy;}
+        }else if(Number.isFinite(encounterRoute.best)){
+          const toCoast=best(actions.filter(a=>a.type==="rover"),a=>-Math.min(...g.edges[a.edge].ends.map(v=>encounterRoute.distance[v]??Infinity)));
+          if(toCoast&&Math.min(...g.edges[toCoast.edge].ends.map(v=>encounterRoute.distance[v]??Infinity))<encounterRoute.best)return toCoast;
+          const trade=best(actions.filter(a=>a.type==="exchange"&&["P","O"].includes(a.take)&&hand[a.take]===0&&
+            !["P","O"].includes(a.give)&&hand[a.give]-a.rate>=Number(types.includes(a.give))),a=>-a.rate);
+          if(trade)return trade;
+        }
+      }
+      const location=s.encounters.locations;
+      const remoteUnit=Object.entries(s.units).find(([v,u])=>u.owner===id&&remote(v));
+      if(remoteUnit){const [v,u]=remoteUnit,site=location.find(x=>x.vertex===v);
+        if(site?.rank>u.rank){const promotion=actions.find(a=>a.type==="promote"&&a.vertex===v);if(promotion)return promotion;}
+        if(site&&(!site.rank||site.rank<=u.rank)){const ready=actions.find(a=>a.type==="ready"&&a.vertex===v);if(ready)return ready;}
+        const distance=w=>Math.min(...location.map(t=>Math.hypot(g.vertices[w].x-g.vertices[t.vertex].x,(g.vertices[w].y-g.vertices[t.vertex].y)/1.73)));
+        const travel=best(moveOptions.filter(a=>a.vertex===v),a=>-distance(a.to));
+        if(travel&&distance(travel.to)<distance(v))return travel;
+        if(!site&&location.length){const ready=actions.find(a=>a.type==="ready"&&a.vertex===v);if(ready)return ready;}
+      }
+    }
+    if(s.pipeline&&!s.pipeline.complete){
+      const pending=Object.entries(s.pipeline.sites).filter(([_,done])=>!done).map(([k])=>g.tiles.find(t=>t.id===k));
+      const opportunity=v=>pending.filter(t=>t.corners.includes(v)).reduce((n,t)=>
+        n+3+20*Number(t.corners.some(w=>w!==v&&s.units[w]?.ready)),0);
+      const ready=best(actions.filter(a=>a.type==="ready"),a=>opportunity(a.vertex));
+      if(ready&&opportunity(ready.vertex)>20)return ready;
+      const relocate=best(actions.filter(a=>a.type==="relocate"),a=>opportunity(a.to)-opportunity(a.vertex));
+      if(relocate&&opportunity(relocate.to)-opportunity(relocate.vertex)>20&&hand.F>0)return relocate;
+      const deploy=best(actions.filter(a=>a.type==="deploy"),a=>opportunity(a.vertex));
+      if(deploy&&units.length<2&&opportunity(deploy.vertex)>20)return deploy;
+      if(ready&&opportunity(ready.vertex)>0&&hand.F>=2)return ready;
+    }
+    const strength=units.reduce((n,u)=>n+(u.ready?u.rank:0),0);
+    const goal=Math.max(1,Object.values(s.buildings).filter(b=>b.owner===id&&b.kind==="base").length);
+    const upgrade=best(actions.filter(a=>a.type==="develop"),a=>a.vertex?100:p.tracks[a.track]+(a.track==="research"?1:0));
+    if(s.raid.position>=5&&strength<goal&&first("ready"))return first("ready");
+    if(upgrade)return upgrade;
+    if(first("base"))return best(actions.filter(a=>a.type==="base"),a=>site(a.vertex));
+    if(strength<goal&&first("ready"))return first("ready");
+    if(units.length<Math.min(2,goal)&&first("deploy"))return first("deploy");
+    if(strength<goal&&first("promote"))return first("promote");
+  }
   if(!lane&&s.phase==="action" && !easy && first("moveRover")) {
     const utility=e=>Math.max(...g.edges[e].ends.map(v=>s.buildings[v]?0:site(v)));
     const gain=a=>utility(a.edge)-utility(a.from);
@@ -488,6 +606,7 @@ function frontierChoice(s,id,level,steps) {
       const fog=g.vertices[v].tiles.some(key=>s.tiles.find(t=>t.id===key).resource==="unknown");
       const future=hard?Math.max(...next.map(w=>s.buildings[w]?0:site(w))):0;
       const targets=s.research?.sites.filter(r=>!r.linked.includes(id)&&r.supply).map(r=>r.at)
+        ?? s.encounters?.locations.map(t=>t.vertex)
         ?? Object.keys(s.expedition?.rewards??{}).flatMap(e=>g.edges[e].ends);
       const dist=targets.length?Math.min(...targets.map(w=>Math.hypot(g.vertices[v].x-g.vertices[w].x,(g.vertices[v].y-g.vertices[w].y)/1.73))):Infinity;
       const interest=a.type==="rover"?Math.max(0,(easy?15:24)-dist*3):0;
@@ -507,7 +626,7 @@ function frontierChoice(s,id,level,steps) {
   const n=Object.values(s.roads).concat(Object.values(s.rovers)).filter(o=>o===id).length;
   if(routes.length && n<Math.min(12,2*owned.length+2)) return route();
   if(first("buy"))return first("buy");
-  const want=owned.some(b=>b.kind==="habitat") && owned.filter(b=>b.kind==="base").length<4 ?
+  const want=owned.some(b=>b.kind==="habitat") && (advanced?!!s.players[id].inventory.base:owned.filter(b=>b.kind==="base").length<4) ?
     costs.base : n<6 ? costs.road : costs.habitat;
   const exchange=best(actions.filter(a=>a.type==="exchange"&&
     hand[a.give]-a.rate>=(want[a.give]??0)&&hand[a.take]<(want[a.take]??0)),a=>-a.rate);

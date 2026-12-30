@@ -5,10 +5,11 @@ import { levels, chooseBot, botNames } from "../src/bot.js";
 import { advance, emptyTurn, decision, botDelay } from "../src/schedule.js";
 
 import {restrictedFrontier} from "../src/channel.js";
-import {resolveProfile,activeVersion} from "../src/profiles.js";
+import {resolveProfile,activeVersion,installV4} from "../src/profiles.js";
 import {spatial} from "../src/spatial.js";
 import {installSpatial} from "../src/rules/frontier.js";
 installSpatial(spatial);
+installV4();
 const minute = 60000,
   day = 1440 * minute;
 const fail = (status, error) => ({ status, error });
@@ -379,7 +380,11 @@ export class Directory extends DurableObject {
       try {
         const p=resolveProfile(b);
         activeVersion(p);
-        if(p.gameType==="frontier"){
+        if(p.version===4){
+          if(!allowFrontier||b.mapRevision!==p.mapRevision||b.rulesetVersion!==p.rulesetVersion)return invalid;
+          config={...config,gameType:p.gameType,scenarioId:p.scenarioId,
+            mapRevision:p.mapRevision,rulesetVersion:p.rulesetVersion,profileId:p.profileId};
+        }else if(p.gameType==="frontier"){
           if(!allowFrontier||b.mapRevision!==2025)return invalid;
           config={...config,gameType:p.gameType,scenarioId:p.scenarioId,
             mapRevision:2025,rulesetVersion:p.rulesetVersion,profileId:p.profileId};

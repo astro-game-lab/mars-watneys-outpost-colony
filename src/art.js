@@ -51,7 +51,7 @@ const sprites = new Map();
 export const sprite = (file) => sprites.get(file) ?? file;
 export async function retainSprites() {
   const files = [
-    ...(preview?["assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
+    ...(preview?["assets/sentinel.svg","assets/supply-pod.svg","assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
     ...advancedSprites,
     ...Object.keys(terrains)
       .filter((k) => terrains[k][1])

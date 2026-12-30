@@ -2,6 +2,8 @@ import { inventoryFor } from "./inventory.js";
 // Supported seat counts, setup options and board validation.
 import { boardFor, types } from "./rules/world.js";
 import { compileSlots } from "./board.js";
+import { v4Spec, v4Scenarios } from "./v4-profiles.js";
+export {v4Scenarios,dominionScenarios} from "./v4-profiles.js";
 
 function freeze(x) {
   if (x && typeof x === "object" && !Object.isFrozen(x)) {
@@ -30,7 +32,14 @@ const modes = freeze({
   frontier: { version: 2, enabled: true },
   ascendancy: { version: 3, enabled: true },
 });
-export function rulesFor({gameType = "base"} = {}) {
+let v4Enabled=false;
+// Trusted runtime activation; never read from a request or URL parameter.
+export const installV4=()=>{v4Enabled=true;};
+export function rulesFor(config = {}) {
+  const {gameType = "base"}=config;
+  const spec=v4Spec(config);
+  if(spec)return freeze({version:4,enabled:v4Enabled,capabilities:spec.capabilities});
+  if(gameType==="dominion") throw Error("Unknown Dominion scenario");
   if (typeof gameType !== "string" || !Object.hasOwn(modes, gameType))
     throw Error("Unknown game type");
   return modes[gameType];
@@ -44,7 +53,8 @@ export function activeVersion(config) {
 export const commodities = freeze(["electronics", "lifeSupport", "fuel"]);
 export function ledgerFor(config) {
   const { seats } = resolveProfile(config);
-  const advanced = rulesFor(config).version === 3;
+  const rules = rulesFor(config);
+  const advanced = rules.version === 3 || rules.capabilities?.commodities;
   const keys = advanced ? [...types, ...commodities] : [...types];
   const basic = boardFor(seats).bank;
   const caps = Object.fromEntries(keys.map(key =>
@@ -54,6 +64,8 @@ export function ledgerFor(config) {
 const cache = new Map();
 export function options(gameType, seats, scenarioId) {
   if (![3,4,5,6].includes(seats)) throw Error("Unsupported seats");
+  const spec=v4Spec({gameType,scenarioId});
+  if(spec){if(seats>spec.maxSeats)throw Error("Unsupported seats");return seats>4?spec.large:spec.small;}
   if ((gameType === "base" || gameType === "ascendancy") && scenarioId === undefined) return both;
   const item = scenarios.find(x => x.id === scenarioId);
   if (gameType !== "frontier" || !item) throw Error("Unsupported scenario");
@@ -62,6 +74,31 @@ export function options(gameType, seats, scenarioId) {
 
 export function resolveProfile(config) {
   const { gameType = "base", scenarioId, seats, mode, fair, rulesetVersion, profileId } = config;
+  const spec=v4Spec(config);
+  if(spec){
+    if(!options(gameType,seats,scenarioId).includes(mode) ||
+       (fair!==undefined && typeof fair!=="boolean")) throw Error("Invalid setup");
+    const id=[gameType,scenarioId,seats,mode,"v1"].join("/");
+    if((profileId!==undefined&&profileId!==id)||(rulesetVersion!==undefined&&rulesetVersion!==1)||
+       (config.mapRevision!==undefined&&config.mapRevision!==spec.mapRevision)||
+       (config.version!==undefined&&config.version!==4))throw Error("Unknown revision");
+    if(!cache.has(id)){
+      const ix=seats===3?0:1;
+      const board=spec.legacyIndex?inventoryFor(spec.legacyIndex,seats):
+        {source:spec.sources[ix],size:spec.sizes[ix],ready:false,roverSupply:15};
+      const advanced=spec.capabilities.progress;
+      const rounds=spec.rounds;
+      cache.set(id,freeze({gameType,scenarioId,seats,mode,profileId:id,rulesetVersion:1,
+        mapRevision:spec.mapRevision,version:4,label:spec.name,board,
+        goal:spec.goal[ix],capabilities:spec.capabilities,
+        placement:{automatic:false,region:spec.region,rounds,yieldRound:rounds,preplaced:0,
+          types:Array.from({length:rounds},(_,i)=>advanced&&i===1?"base":"habitat"),
+          order:Array.from({length:rounds},(_,i)=>Array.from({length:seats},(_,j)=>i===1?seats-j-1:j)),
+          coastal:spec.capabilities.coastalStart??null},
+      }));
+    }
+    return cache.get(id);
+  }
   const base = gameType === "base", advanced = gameType === "ascendancy";
   if (advanced && config.mapRevision !== undefined) throw Error("Invalid map revision");
   if (!options(gameType, seats, scenarioId).includes(mode) ||

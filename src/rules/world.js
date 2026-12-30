@@ -1,4 +1,9 @@
 import { topology, smallRows, largeRows } from "../board.js";
+import {usesProgress,v4Spec} from "../v4-profiles.js";
+import {podPoints} from "./v4-pods.js";
+import {pipelinePoints} from "./v4-pipeline.js";
+import {encounterPoints,encounterWon} from "./v4-encounters.js";
+import {blockedRoad,blockedBuilding} from "./v4-outbreak.js";
 export const types = [..."PMOFW"];
 export const bag = (n = 0) => Object.fromEntries(types.map((k) => [k, n]));
 export const count = (h) => Object.values(h).reduce((a, b) => a + b, 0);
@@ -353,9 +358,10 @@ export function longest(s, id, graph) {
     function visit(v, previous) {
       let best=used.size;
       const building=s.buildings[v];
-      if(best && building && building.owner!==id) return best;
+      const occupant=building??(s.version===4?s.units?.[v]:null);
+      if(best && occupant && occupant.owner!==id) return best;
       for(const edge of graph.incident[v]){
-        const kind=s.roads[edge]===id?"road":s.rovers[edge]===id?"rover":null;
+        const kind=s.roads[edge]===id&&(s.version!==4||!blockedRoad(s,edge,graph))?"road":s.rovers[edge]===id?"rover":null;
         if(!kind || used.has(edge) || (previous && previous!==kind && !building)) continue;
         used.add(edge);
         best=Math.max(best,visit(graph.edges[edge].ends.find(w=>w!==v),kind));
@@ -398,26 +404,27 @@ export function score(s, graph) {
     5,
     s.route,
   );
-  s.army = s.fleet || s.version===3 ? null : award(
+  s.army = s.fleet || usesProgress(s) || s.version===4&&!v4Spec(s.config).capabilities.largestArmy ? null : award(
     s.players.map((p) => p.played.filter((k) => k === "guardian").length),
     3,
     s.army,
   );
   for (const p of s.players) {
     p.points = 2 * Number(s.route === p.id) + 2 * Number(s.army === p.id);
-    if(s.version===3)p.points+=p.defender+(s.progressStock?.players[p.id].awards.length??0)+Number(s.envoy?.owner===p.id);
+    if(usesProgress(s))p.points+=p.defender+(s.progressStock?.players[p.id].awards.length??0)+Number(s.envoy?.owner===p.id);
     if(s.research)p.points+=Math.floor(s.research.data[p.id]/2);
+    if(s.version===4)p.points+=podPoints(s,p.id)+pipelinePoints(s,p.id)+encounterPoints(s,p.id);
     if(graph&&s.expedition)p.points+=s.expedition.points[p.id];
     if(graph) p.points+=s.territories[p.id].bonus.length*s.bonusValue;
-    for (const b of Object.values(s.buildings))
-      if (b.owner === p.id) p.points += buildingPoints[b.kind]+(s.version===3 && b.baseTrack ? 2 : 0);
+    for (const [vertex,b] of Object.entries(s.buildings))
+      if (b.owner === p.id && (s.version!==4||!blockedBuilding(s,vertex,graph))) p.points += buildingPoints[b.kind]+(usesProgress(s) && b.baseTrack ? 2 : 0);
   }
   const p = s.players[s.active];
   const hidden = p.cards.filter((c) => c.kind === "point").length;
   const level=s.projects?.[p.id]?.level??0;
   const lead=!s.projects||s.projects.every((a,i)=>i===p.id||level>(a?.level??0));
-  if (s.version===3 && s.phase!=="action") return;
-  if (level===4||(lead&&!s.fleet?.lanes[p.id].lairs&&p.points + hidden >= (s.goal??10))) {
+  if (usesProgress(s) && s.phase!=="action") return;
+  if (level===4||s.version===4&&encounterWon(s,p.id)||(lead&&!s.fleet?.lanes[p.id].lairs&&p.points + hidden >= (s.goal??10))) {
     p.points += hidden;
     s.phase = "finished";
     s.winner = p.id;

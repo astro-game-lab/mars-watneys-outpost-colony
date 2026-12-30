@@ -23,3 +23,18 @@ node test/advanced-browser.js
 node test/advanced-adapter.js
 node test/advanced-clicks.js
 node test/rc2-browser.js
+
+# Combined profile, scenario interaction and service regression.
+node test/dominion-games.js
+node test/dominion-adapter.js
+node test/dominion-live-validation.js
+node test/dominion-private-effects.js
+node test/dominion-browser.js
+node test/dominion-interactions.js
+node test/dominion-geometry.js
+for engine in chromium webkit; do
+  node test/dominion-live-browser.js "$engine"
+  node test/dominion-rendered-games.js "$engine"
+done
+PROFILE=sentinel-outbreak:3:variable node test/dominion-live.js
+PROFILE=uncharted-lands:6:variable node test/dominion-live.js

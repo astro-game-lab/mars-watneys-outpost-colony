@@ -1,7 +1,12 @@
 import {progressActions,cannotEnd} from "./progress.js";
 import {upgrades,pendingActions} from "./development.js";
 import {unitActions,retreatActions,reserves} from "./units.js";
-import {ledgerFor} from "../profiles.js";
+import {ledgerFor,rulesFor} from "../profiles.js";
+import {usesProgress,v4Playable} from "../v4-profiles.js";
+import {effectActions} from "./v4-effects.js";
+import {dryTile,miningClaims,stationGuardian} from "./v4-pipeline.js";
+import {encounterUpgrade} from "./v4-encounters.js";
+import {occupiedTile,victimActions} from "./v4-outbreak.js";
 import {projectActions} from "./projects.js";
 import * as F from "./frontier.js";
 import { boardFor, types, bag, count, costs, requireRule } from "./world.js";
@@ -37,10 +42,10 @@ export function move(from, to, bundle, seats = 3, ledger) {
 }
 export function produce(s, total) {
   const graph = F.frontier(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
-  const extra=s.version===3?{P:"electronics",O:"lifeSupport",W:"fuel"}:{};
+  const extra=usesProgress(s)?{P:"electronics",O:"lifeSupport",W:"fuel"}:{};
   const due = s.players.map(() => bag());
   s.tiles.forEach((tile, i) => {
-    if (tile.number !== total || tile.id === s.pirate) return;
+    if (tile.number !== total || tile.id === s.pirate || s.version===4&&(dryTile(s,tile.id)||occupiedTile(s,tile.id))) return;
     for (const v of graph.tiles[i].corners) {
       const b = s.buildings[v];
       if (b && b.owner !== null && tile.resource === "hub")
@@ -55,11 +60,12 @@ export function produce(s, total) {
       }
     }
   });
+  if(s.version===4)miningClaims(s,total,F.request);
   if (s.claims) { s.claims.due = due; return; }
   settleClaims(s,due);
 }
 export function settleClaims(s,due) {
-  const ledger=s.version===3?ledgerFor(s.config):undefined;
+  const ledger=usesProgress(s)?ledgerFor(s.config):undefined;
   for (const k of ledger?.keys??types) {
     const demand = due.reduce((n, h) => n + (h[k]??0), 0);
     if (demand > s.bank[k] && due.filter((h) => h[k]).length > 1) continue;
@@ -90,13 +96,14 @@ export function pirateTargets(s) {
   return s.config.fair ? choices.filter((c) => tally(c) === min) : choices;
 }
 export function inventory(s, id) {
-  const left = { road: 15, habitat: 5, base: 4 };
+  const v4=s.version===4?rulesFor(s.config).capabilities:null;
+  const left = { road: 15, habitat: 5, base: v4?.outposts??4 };
   if(s.fleet?.lanes[id].lairs)left.habitat--;
-  if(F.frontier(s)) left.rover=15-Object.values(s.rovers).filter(x=>x===id).length;
+  if(F.frontier(s)||v4?.rovers) left.rover=15-Object.values(s.rovers).filter(x=>x===id).length;
   for (const owner of Object.values(s.roads)) if (owner === id) left.road--;
   for (const b of Object.values(s.buildings))
     if (b.owner === id) left[b.kind]--;
-  if(s.version===3) {
+  if(usesProgress(s)||v4?.guardians) {
     Object.assign(left,reserves(s,id));
     for(const b of Object.values(s.buildings))if(b.owner===id && b.rebuild){
       left.habitat++;left.base--;
@@ -132,7 +139,7 @@ function habitats(s, id) {
         (s.phase === "initialHabitat" ||
           incident[v].some((e) => s.roads[e.id] === id)),
     )
-    .map((vertex) => ({ type: s.version===3 && s.phase==="initialHabitat" &&
+    .map((vertex) => ({ type: usesProgress(s) && s.phase==="initialHabitat" &&
       s.queue.length<=s.players.length ? "base" : "habitat", vertex }));
 }
 function cards(s, p) {
@@ -141,7 +148,9 @@ function cards(s, p) {
     p.cards.filter((c) => c.turn < s.turn).map((c) => c.kind),
   );
   const out = [];
-  if (kinds.has("guardian")&&(!s.fleet||s.fleet.lanes[p.id].line.some(e=>!s.fleet.lanes[p.id].armour.includes(e)))) out.push({ type: "guardian" });
+  if(kinds.has("guardian")&&s.version===4&&s.scenario.outbreak){
+    for(const tile of Object.keys(s.scenario.outbreak.occupied))out.push({type:"guardian",tile});
+  }else if (kinds.has("guardian")&&(!s.fleet||s.fleet.lanes[p.id].line.some(e=>!s.fleet.lanes[p.id].armour.includes(e)))) out.push({ type: "guardian" });
   if (kinds.has("roads") && roads(s, p.id).length) out.push({ type: "roads" });
   if (kinds.has("monopoly"))
     for (const resource of types) out.push({ type: "monopoly", resource });
@@ -157,12 +166,12 @@ function exchanges(s, p) {
   const graph = F.frontier(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
   const out = [];
   const access = s.stations.filter((t) =>
-    (F.frontier(s)?graph.edges[t.edge]:graph.edges.get(t.edge)).ends.some((v) => s.buildings[v]?.owner === p.id),
+    (F.frontier(s)?graph.edges[t.edge]:graph.edges.get(t.edge)).ends.some((v) => s.buildings[v]?.owner === p.id)||s.version===4&&stationGuardian(s,t.edge,p.id),
   );
-  const keys=s.version===3?ledgerFor(s.config).keys:types;
+  const keys=usesProgress(s)?ledgerFor(s.config).keys:types;
   for (const give of keys) {
     const rates = new Set([4]);
-    if(s.version===3 && (p.tracks.commerce>=3 && !types.includes(give) || p.tradeContract===give || s.envoy?.owner===p.id && s.envoy.resource===give))rates.add(2);
+    if(usesProgress(s) && (p.tracks.commerce>=3 && !types.includes(give) || p.tradeContract===give || s.envoy?.owner===p.id && s.envoy.resource===give))rates.add(2);
     for (const t of access)
       if (t.resource === "any") rates.add(3);
       else if (t.resource === give) rates.add(2);
@@ -201,7 +210,7 @@ export function tradeActions(s, p) {
   return out;
 }
 export function trade(s, id, c) {
-  const ledger=s.version===3?ledgerFor(s.config):undefined;
+  const ledger=usesProgress(s)?ledgerFor(s.config):undefined;
   const keys=ledger?.keys??types;
   const actor = s.players[s.active];
   function terms(give, want) {
@@ -286,12 +295,15 @@ export function trade(s, id, c) {
 }
 // Offer, counter and discard are parameterized by validated resource bundles.
 export function legal(s, id) {
+  if (s.version===4 && !v4Playable(s) && s.phase!=="start") return [];
   if (!Number.isInteger(id) || !s.players[id] || s.phase === "finished")
     return [];
   const p = s.players[id];
-  if(s.phase==="progress" && s.version===3)return progressActions(s,id);
-  if(s.phase==="decision" && s.version===3)return pendingActions(s,id);
-  if(s.phase==="retreat" && s.version===3)return retreatActions(s,id);
+  if(s.version===4&&s.phase==="effect")return effectActions(s,id);
+  if(s.version===4&&s.phase==="victim")return victimActions(s,id);
+  if(s.phase==="progress" && usesProgress(s))return progressActions(s,id);
+  if(s.phase==="decision" && usesProgress(s))return pendingActions(s,id);
+  if(s.phase==="retreat" && usesProgress(s))return retreatActions(s,id);
   if(s.phase==="hub") return s.claims.owed[id]?types.filter(k=>s.bank[k]>0).map(resource=>({type:"hub",resource})):[];
   if (s.phase === "discard") return s.owed[id] ? [{ type: "discard" }] : [];
   if (s.phase === "trade") return tradeActions(s, p);
@@ -309,9 +321,9 @@ export function legal(s, id) {
     case "pirate":
       return pirateTargets(s);
     case "roll":
-      return [{ type: "roll" }, ...(s.version===3?progressActions(s,id):cards(s,p))];
+      return [{ type: "roll" }, ...(usesProgress(s)?progressActions(s,id):cards(s,p))];
     case "action": {
-      const out = [...(cannotEnd(s)?[]:[{type:"end"}]), ...(s.version===3?progressActions(s,id):cards(s,p)), ...exchanges(s, p)];
+      const out = [...(cannotEnd(s)?[]:[{type:"end"}]), ...(usesProgress(s)?progressActions(s,id):cards(s,p)), ...exchanges(s, p)];
       if (out.some((a) => a.type === "exchange")) out.push({ type: "batch" });
       if(s.projects)out.push(...projectActions(s,F.geometry(s),p));
       const stock = inventory(s, id);
@@ -323,11 +335,11 @@ export function legal(s, id) {
       } else if (holds(p.hand, costs.road)) out.push(...roads(s, id));
       if (stock.habitat && holds(p.hand, costs.habitat))
         out.push(...habitats(s, id));
-      if(s.version===3)out.push(...unitActions(s,p),...upgrades(s,p));
-      const priority=s.version===3 && Object.values(s.buildings).some(b=>b.owner===id&&b.rebuild);
+      if(usesProgress(s))out.push(...unitActions(s,p),...upgrades(s,p));
+      const priority=usesProgress(s) && Object.values(s.buildings).some(b=>b.owner===id&&b.rebuild);
       if ((stock.base||priority) && holds(p.hand, costs.base))
         for (const [vertex, b] of Object.entries(s.buildings))
-          if (b.owner === id && b.kind === "habitat" && (!priority||b.rebuild))
+          if (b.owner === id && b.kind === "habitat" && (!priority||b.rebuild) && (s.version!==4||encounterUpgrade(s,vertex)))
             out.push({ type: "base", vertex });
       if (s.deck.length && holds(p.hand, costs.buy)) out.push({ type: "buy" });
       return out;

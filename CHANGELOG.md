@@ -1,3 +1,13 @@
+# 1.5.0-rc.2 — Spectator acceptance refinements
+
+- Run bot decisions on the authoritative Match alarm even when player tabs are unfocused; pause at human decisions and retain player-private command validation.
+- Place spectator event messages in a fixed-height top row, keeping the board and last dice visible and stable.
+- Show Watching centered in the header and the spectator nickname at the top right, separate from public player information.
+- Retain admission errors across lobby refreshes and offer an explicit, authenticated way to relinquish a previous player session without changing nickname.
+- Add targeted browser and live regression coverage of bot scheduling, session release, and spectator layout.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.5.0-rc.1 — Live spectating
 
 - Watch public multiplayer matches or invited private matches without occupying a seat.

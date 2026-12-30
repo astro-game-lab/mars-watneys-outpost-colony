@@ -197,6 +197,12 @@ export class Directory extends DurableObject {
       this.sql.exec("DELETE FROM retiring_observers WHERE id=?",id);
     }catch{this.#schedule(Date.now()+10000);}
   }
+  // Internal Match alarm lookup. No observer or public route can call it.
+  botRoom(id) {
+    const row = this.sql.exec("SELECT data FROM rooms WHERE id=?",id).toArray()[0];
+    const room = row && JSON.parse(row.data);
+    return room?.started && !room.closed && room.members.some(m=>!m.left) ? room : null;
+  }
   current(id, actor, page) {
     const row = this.sql
       .exec("SELECT data FROM rooms WHERE id=?", id)
@@ -351,6 +357,20 @@ export class Directory extends DurableObject {
     const occupied = rooms.some(
       (r) => !r.closed && r.members.some((m) => !m.left && m.id === me.id),
     );
+    // Explicitly relinquish only this authenticated guest's previous seat.
+    // The UI asks for confirmation because this also ends a live seat in
+    // another tab. No player proof, nickname or room ID is accepted from input.
+    if (op === "release-player-session") {
+      if (Object.keys(b).length) return invalid;
+      const previous = rooms.find(r=>!r.closed&&r.members.some(m=>!m.left&&m.id===me.id));
+      if (!previous) return {left:true};
+      const member=previous.members.find(m=>!m.left&&m.id===me.id);
+      if(member.page)q("INSERT OR REPLACE INTO limits VALUES(?,1,?)","left:"+me.id+":"+member.page,now+lease);
+      member.left=true;delete member.page;delete member.proof;
+      if(!this.#expire(previous,now))return previous.started?{retired:previous.id}:{left:true};
+      this.save(previous,previous.expires);
+      return {left:true};
+    }
     if (
       op === "depart" ||
       (op === "leave" && mine?.started && mine.id === b.id)
@@ -380,6 +400,7 @@ export class Directory extends DurableObject {
       issued,
       renew,
       name: me.name,
+      playerSession: occupied,
       room: mine && summary(mine),
       ...(this.env.SPECTATOR_ENABLED==="1"?watchLists(this.sql,me.id):{watchable:[],watchInvites:[]}),
       invites: rooms
@@ -537,8 +558,7 @@ export class Match extends DurableObject {
     // snapshot is derived from latest committed SQLite state on the drain.
     // Batch bursts so fan-out volume does not scale with private command rate.
     this.ctx.waitUntil((async()=>{
-      const at=Date.now()+1500,prior=await this.ctx.storage.getAlarm();
-      if(prior===null||prior>at)await this.ctx.storage.setAlarm(at);
+      await this.arm(Date.now()+1500);
       await new Promise(resolve=>setTimeout(resolve,Math.min(5000,(this.retryDelay??750))));
       this.observationQueued=false;
       await this.drain();
@@ -570,8 +590,7 @@ export class Match extends DurableObject {
         const pending=this.sql.exec("SELECT seq,ack FROM observer_outbox WHERE id=1").toArray()[0];
         if(pending&&pending.seq>pending.ack){
           this.queueObservation();
-          const at=Date.now()+2000, prior=await this.ctx.storage.getAlarm();
-          if(prior===null||prior>at)await this.ctx.storage.setAlarm(at);
+          await this.arm(Date.now()+2000);
         }
       }
     }
@@ -583,11 +602,43 @@ export class Match extends DurableObject {
       await this.ctx.storage.deleteAll();
     });
   }
+  arm(at) {
+    // Serialize the competing publication, bot, trade and cleanup deadlines.
+    const pending=(this.alarmSchedule??Promise.resolve()).catch(()=>{}).then(async()=>{
+      const prior=await this.ctx.storage.getAlarm();
+      if(!this.retired&&(prior===null||prior>at))await this.ctx.storage.setAlarm(at);
+    });
+    this.alarmSchedule=pending;
+    this.ctx.waitUntil(pending);
+    return pending;
+  }
+  scheduleGame(record,room) {
+    if(record.closed){this.arm(record.disposeAt??Date.now()+31*minute);return;}
+    const id=decision(record.state);
+    const bot=id>=room.members.length||record.replaced?.includes(id);
+    // One autonomous action at a time; no wake for a human decision except
+    // an outstanding trade timeout. This is independent of viewer traffic.
+    const next=Math.min(bot?Math.max(Date.now()+10,record.next||0):Infinity,record.deadline||Infinity);
+    if(Number.isFinite(next))this.arm(next);
+  }
   async alarm() {
     // Earlier versions scheduled a hard deadline even for active snapshots.
     const row = this.sql.exec("SELECT data FROM snapshot").toArray()[0];
-    if (row && JSON.parse(row.data).closed && (JSON.parse(row.data).disposeAt??0)<=Date.now()) await this.disposeGame();
-    else {await this.drain();if(row){const record=JSON.parse(row.data);if(record.closed){const prior=await this.ctx.storage.getAlarm();if(prior===null)await this.ctx.storage.setAlarm(record.disposeAt??Date.now()+31*minute);}}}
+    if(!row||this.retired)return;
+    const record=JSON.parse(row.data);
+    if(record.closed){
+      if((record.disposeAt??0)<=Date.now()){await this.disposeGame();return;}
+      this.arm(record.disposeAt);await this.drain();return;
+    }
+    if(record.roomId){
+      const directory=(this.env.Directory||this.ctx.exports.Directory).getByName("v1");
+      const room=await directory.botRoom(record.roomId);
+      if(room&&!this.retired&&this.sql.exec("SELECT id FROM snapshot").toArray().length){
+        const result=this.#apply(room,null,{},"alarm");
+        if(result.closed)await directory.close(room.id,result.closed);
+      }
+    }
+    await this.drain();
   }
   async play(room, actor, b, op) {
     if (this.retired) return missing;
@@ -622,15 +673,16 @@ export class Match extends DurableObject {
     // A delayed request carrying an older directory snapshot cannot undo
     // a replacement already observed by this match.
     const replaced = (record.replaced ??= []);
-    if (replaced.includes(actor)) return missing;
     for (const [i, m] of room.members.entries())
       if (m.left && !replaced.includes(i)) replaced.push(i);
+    if (replaced.includes(actor)) return missing;
     // While resident, all six seats share exact heartbeat times. Persist
     // together on commands, departure or at most ten seconds apart on polls.
-    const changed=!row||record.replaced.length!==this.lastReplaced;
+    const changed=!row||record.roomId!==room.id||record.replaced.length!==this.lastReplaced;
+    record.roomId=room.id;
     this.lastReplaced=record.replaced.length;
     if(this.seen)record.seen=record.seen.map((at,i)=>Math.max(at,this.seen[i]));
-    record.seen[actor] = now;
+    if(actor!==null)record.seen[actor] = now;
     this.seen=record.seen;
     const away = record.seen.flatMap((at, i) =>
       !replaced.includes(i) && now - at > 45000 ? [i] : [],
@@ -670,6 +722,7 @@ export class Match extends DurableObject {
         this.observation(record,room,names(),bots(),publicEvents(before,next));
       });
       publish();
+      this.scheduleGame(record,room);
     };
     const snapshot = (extra = {}) => ({
       seat: actor,
@@ -713,13 +766,13 @@ export class Match extends DurableObject {
       });
       record.expired = record.state.revision;
     }
-    if (record.closed && !room.closed)
-      this.ctx.waitUntil(this.ctx.storage.getAlarm().then(at=>{if(at===null||at>now+31*minute)return this.ctx.storage.setAlarm(now+31*minute);}));
+    if (record.closed && !room.closed) this.scheduleGame(record,room);
     if(changed||!this.lastSaved||now-this.lastSaved>=10000)save();
     if(this.env.SPECTATOR_ENABLED==="1"&&(this.env.SpectatorHub||this.ctx.exports.SpectatorHub)&&(changed||!this.observerKnown&&!this.sql.exec("SELECT id FROM observer_outbox WHERE id=1").toArray().length)){
       this.observation(record,room,names(),bots());publish();
     }
     if (op === "command") {
+      this.scheduleGame(record,room);
       const c = b.command;
       if (
         !c ||
@@ -748,10 +801,10 @@ export class Match extends DurableObject {
       } catch {
         return fail(422, "Action unavailable");
       }
-      if (record.closed) this.ctx.waitUntil(this.ctx.storage.getAlarm().then(at=>{if(at===null||at>now+31*minute)return this.ctx.storage.setAlarm(now+31*minute);}));
+      if (record.closed) this.scheduleGame(record,room);
       return snapshot();
     }
-    if (!record.closed && !away.length && now >= record.next) {
+    if (!record.closed && now >= record.next && (!away.length||op==="alarm")) {
       const current = record.state;
       const id = decision(current);
       if (id >= humans || replaced.includes(id)) {
@@ -768,9 +821,13 @@ export class Match extends DurableObject {
           id: "bot-" + current.revision,
           action,
         });
-        if (record.closed) this.ctx.waitUntil(this.ctx.storage.getAlarm().then(at=>{if(at===null||at>now+31*minute)return this.ctx.storage.setAlarm(now+31*minute);}));
+        if (record.closed) this.scheduleGame(record,room);
       }
     }
+    // Internal alarm never returns the seat-private view or simulates a
+    // heartbeat. A real human is still required for every human choice.
+    this.scheduleGame(record,room);
+    if(op==="alarm")return {closed:record.closed};
     return snapshot();
   }
 }

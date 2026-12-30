@@ -636,10 +636,34 @@ function remote(id, initial) {
 
 // Dedicated observer adapter. No seat proof, player heartbeat or command path.
 function watchOnline(root,back,begin,intent){
-  let closed=false,selected=intent.id??"",choices=[],connecting=false,adapter=null;
+  let closed=false,selected=intent.id??"",choices=[],connecting=false,adapter=null,admissionError="",confirmRelease=false,recoveryError="";
   active=false;
-  root.innerHTML='<form class="solo multiplayer"><small>Multiplayer</small><h2>Watch game</h2><p role="status">Connecting…</p><div class="choices"></div><button type="button" id="back">Back</button></form>';
-  const body=root.querySelector(".choices"),status=root.querySelector("[role=status]");
+  root.innerHTML='<form class="solo multiplayer"><small>Multiplayer</small><h2>Watch game</h2><p role="status">Connecting…</p><div id="watch-recovery" hidden></div><div class="choices"></div><button type="button" id="back">Back</button></form>';
+  const body=root.querySelector(".choices"),status=root.querySelector("[role=status]"),recovery=root.querySelector("#watch-recovery");
+  const blocked="Leave your player game before watching";
+  function renderStatus(message){
+    status.textContent=admissionError||message;
+    recovery.hidden=admissionError!==blocked;
+    if(recovery.hidden){recovery.replaceChildren();return;}
+    recovery.innerHTML=confirmRelease
+      ?'<p>Leaving ends your previous player session, even if open in another tab. A bot takes your place, or the game closes if nobody remains.</p><button type="button" class="danger" id="confirm-release">Confirm leave</button><button type="button" id="cancel-release">Cancel</button>'
+      :'<button type="button" id="release-session">Leave previous game</button>';
+    if(recoveryError){const note=document.createElement("p");note.textContent=recoveryError;recovery.append(note);}
+    recovery.querySelector("#release-session")?.addEventListener("click",()=>{confirmRelease=true;recoveryError="";renderStatus("");});
+    recovery.querySelector("#cancel-release")?.addEventListener("click",()=>{confirmRelease=false;renderStatus("");});
+    recovery.querySelector("#confirm-release")?.addEventListener("click",async()=>{
+      if(connecting)return;
+      connecting=true;recovery.querySelector("#confirm-release").disabled=true;
+      try{
+        const result=await api("release-player-session");
+        if(closed)return;
+        if(!result.left)throw Error(result.error||"Unable to leave previous game");
+        page=crypto.randomUUID();proof=crypto.randomUUID();fetching=null;
+        admissionError="";confirmRelease=false;renderStatus("Previous game left. Select a game to watch.");
+      }catch{if(!closed){admissionError=blocked;confirmRelease=false;recoveryError="Could not leave the previous game. Try again.";renderStatus("");}}
+      finally{connecting=false;if(!closed){paint();loop.wake();}}
+    });
+  }
   const stop=()=>{closed=true;loop.stop();};
   root.querySelector("#back").onclick=()=>{stop();adapter?.close();back();};
   root.querySelector("form").onsubmit=e=>e.preventDefault();
@@ -652,13 +676,13 @@ function watchOnline(root,back,begin,intent){
   let signature="";
   async function connect(id){
     if(closed||connecting)return;
-    connecting=true;status.textContent="Connecting…";body.querySelector("#watch-game")?.setAttribute("disabled","");
+    connecting=true;admissionError="";confirmRelease=false;recoveryError="";renderStatus("Connecting…");body.querySelector("#watch-game")?.setAttribute("disabled","");
     const candidate=watchRemote(id,view=>{
       if(closed)return;
       stop();adapter=view;begin(view);
     },err=>{
       if(closed)return;
-      connecting=false;status.textContent=err;candidate.close();loop.wake();paint();
+      connecting=false;admissionError=err;renderStatus("");candidate.close();loop.wake();paint();
     });
     adapter=candidate;
   }
@@ -670,10 +694,13 @@ function watchOnline(root,back,begin,intent){
       showGuest(document.querySelector("#crew"),x.name);
       choices=x.watchable??[];
       const sig=JSON.stringify(choices);if(sig!==signature||!body.firstElementChild){signature=sig;paint();}
-      status.textContent=choices.length?"Select a game to watch.":"";
+      // A directory refresh must never erase an admission error or reset an
+      // in-progress confirmation (especially on a touch screen).
+      if(!admissionError&&x.playerSession&&!choices.length)admissionError=blocked;
+      if(!admissionError||(!connecting&&admissionError===blocked&&recovery.hidden))renderStatus(choices.length?"Select a game to watch.":"");
       if(intent.op==="watch-accept"){intent={op:"watch"};if(choices.some(g=>g.id===selected))void connect(selected);}
       return 6000;
-    }catch{status.textContent="Connection unavailable. Reconnecting…";throw Error();}
+    }catch{if(!admissionError)renderStatus("Connection unavailable. Reconnecting…");throw Error();}
   });
   loop.wake();
 }

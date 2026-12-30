@@ -6,7 +6,7 @@ import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
 import { geometry, roverCost, frontier } from "./rules/frontier.js";
 import { roads, inspectableHabitat } from "./rules/actions.js";
-import { online, layoutField } from "./online.js";
+import { online, layoutField, showGuest } from "./online.js";
 import { soloHome } from "./solo-home.js";
 import { camera } from "./camera.js";
 import { renderMap } from "./map.js";
@@ -467,6 +467,7 @@ function enter() {
   reportedRaid=0;previousSites={};raidArrivalShown=false;
   guideSeat=null;inviteDraft=inviteNotice="";spectatorQueue=[];spectatorRoll=null;
   document.body.toggleAttribute("data-spectator",!!controller.spectator);
+  if(controller.spectator)infoDock.append($("#notice"));
   guides();
   render();
   crop(true);
@@ -477,7 +478,8 @@ function leave() {
   clearTimeout(timer);
   clearTimeout(noticeTimer);
   clearTimeout(spectatorNoticeTimer);spectatorNoticeTimer=null;spectatorQueue=[];spectatorRoll=null;
-  $("#spectator-tag")?.remove();$("#spectator-count")?.remove();
+  $("#spectator-tag")?.remove();$("#spectator-nickname")?.remove();$("#spectator-count")?.remove();
+  $("main").after($("#notice"));
   delete document.body.dataset.spectator;
   currentNotice = "";raidArrivalShown=false;
   clear();
@@ -841,8 +843,11 @@ function header() {
       })
       .join(""),
   );
-  $("#spectator-tag")?.remove();$("#spectator-count")?.remove();
-  if(controller.spectator){const tag=document.createElement("span");tag.id="spectator-tag";tag.innerHTML=eye;tag.append("Watching · "+controller.nickname);$("header").insertBefore(tag,$("#crew"));}
+  $("#spectator-tag")?.remove();$("#spectator-nickname")?.remove();$("#spectator-count")?.remove();
+  if(controller.spectator){
+    const tag=document.createElement("span");tag.id="spectator-tag";tag.innerHTML=eye;tag.append("Watching");$("header").insertBefore(tag,$("#crew"));
+    const nickname=document.createElement("span");nickname.id="spectator-nickname";showGuest(nickname,controller.nickname);$("header").insertBefore(nickname,$("#crew"));
+  }
   else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",controller.spectators+" spectators");tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
   tools.hidden = !menu;
   $("#menu").setAttribute("aria-expanded", String(!!menu));
@@ -1708,7 +1713,6 @@ function fitCrew() {
 }
 window.addEventListener("resize", fitCrew);
 function spectatorInfo(){
-  const watching='<span class="spectator-status-mobile">'+eye+' Watching · '+controller.nickname+'</span>';
   if(mode==="player"&&Number.isInteger(viewedPlayer)){
     const p=s.players[viewedPlayer],i=p.inventory;
     const detail=avatar(p.id)+crew[p.id].name+" · "+p.points+" VP · "+
@@ -1723,10 +1727,10 @@ function spectatorInfo(){
       (s.encounters?" · "+s.encounters.counts[p.id]+" Sentinels cleared":"")+
       (s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+
       (s.route===p.id?" · "+award.route:"")+(s.army===p.id?" · Largest Army":"");
-    return watching+'<span class="public-turn">'+detail+close(dismissDetails)+'</span>';
+    return '<span class="public-turn">'+detail+close(dismissDetails)+'</span>';
   }
   const phases={roll:"Waiting to roll",action:"Build, play cards or trade",initialHabitat:"Placing starting Habitat",initialRoad:"Placing starting route",start:"Opening dice",discard:"Resolving discard choices",trade:"Trading",pirate:"Moving the Space Pirate",finished:"Game complete"};
-  return watching+'<span class="public-turn">'+avatar(s.active)+crew[s.active].name+"’s turn · "+(phases[s.phase]??"Game in progress")+'</span>';
+  return '<span class="public-turn">'+avatar(s.active)+crew[s.active].name+"’s turn · "+(phases[s.phase]??"Game in progress")+'</span>';
 }
 function nextSpectatorEvent(){
   if(spectatorNoticeTimer||!spectatorQueue.length||!controller?.spectator)return;
@@ -1750,7 +1754,7 @@ function nextSpectatorEvent(){
   else if(e.type==="convoy")text="Pirate convoy · Power "+e.power+(e.safe?" · Safe stop":"");
   else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?"Rovers lost: "+e.lost:"Defence removed");
   currentNotice=text||"";
-  spectatorNoticeTimer=setTimeout(()=>{spectatorNoticeTimer=null;currentNotice="";spectatorRoll=null;if(controller?.spectator)render();},e.type==="dice"?1600:1000);
+  spectatorNoticeTimer=setTimeout(()=>{spectatorNoticeTimer=null;currentNotice="";if(controller?.spectator)render();},e.type==="dice"?1600:1000);
 }
 function renderSpectator(){
   document.body.toggleAttribute("data-frontier",frontier(s));
@@ -1770,6 +1774,10 @@ function renderSpectator(){
   put("#selector");put("#panel");put("footer");
   spectatorQueue.push(...controller.takeEvents());
   nextSpectatorEvent();
+  // Retain the last observed roll across notices and the following turn,
+  // when advanced games clear lastRoll. A reconnect may supply a newer one.
+  if(!spectatorNoticeTimer&&!spectatorQueue.length&&s.lastRoll&&(!spectatorRoll||s.lastRoll.revision>=spectatorRoll.revision))spectatorRoll=s.lastRoll;
+  if(!spectatorRoll&&s.lastRoll)spectatorRoll=s.lastRoll;
   put("#notice",controller.warning||currentNotice);
   const key="watch:"+s.revision+":"+crew.map(p=>p.name).join("|");
   let bounds;if(previousMap!==key){bounds=renderMap(map,s,crew,"","",null);previousMap=key;}

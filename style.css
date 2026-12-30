@@ -1344,32 +1344,49 @@ body[data-phase] footer button.level:disabled {display:inline-flex;opacity:.55}
   #info .effect-prompt { max-width:174px; line-height:1.2; white-space:normal }
 }
 
-/* Observer mode shares the board and reference cards; never reserves a hand dock. */
-body[data-spectator] #crew .badge:first-child{position:static;transform:none;margin-right:0}
-body[data-spectator] #crew .badge{max-width:none;flex:none}
-body[data-spectator] #crew{justify-content:flex-end}
-body[data-spectator] #crew .badge:first-child span{max-width:none}
-#spectator-tag{margin:0;display:flex;gap:7px;align-items:center;color:#ffc78c;font-weight:650;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+/* Observer mode: fixed identity row, separate scrollable public player strip,
+   and a reserved notice row above the board. Player-mode layout is untouched. */
+body[data-spectator] > header {display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px}
+body[data-spectator] > header > #menu {grid-column:1;grid-row:1}
+body[data-spectator] > header > strong {grid-column:2;grid-row:1;position:static;justify-self:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#spectator-tag{grid-column:3;grid-row:1;margin:0;display:flex;gap:7px;align-items:center;color:#ffc78c;font-weight:650;white-space:nowrap;justify-self:center}
 #spectator-tag svg{width:22px;height:22px}
+#spectator-nickname{grid-column:4;grid-row:1;justify-self:end;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:5px;white-space:nowrap}
+#spectator-nickname svg{flex:none}
+#spectator-nickname .guest{overflow:hidden;text-overflow:ellipsis}
+body[data-spectator] #crew {grid-column:1/-1;grid-row:2;min-width:0;max-width:100%;overflow-x:auto;justify-content:safe center;overscroll-behavior-x:contain;scrollbar-width:none}
+body[data-spectator] #crew .badge:first-child{position:static;transform:none;margin-right:0}
+body[data-spectator] #crew .badge{max-width:none;flex:none;cursor:pointer}
+body[data-spectator] #crew .badge:first-child span{max-width:none}
 #spectator-count{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;font-size:13px;color:#ffc78c;margin-inline:8px}
 #spectator-count svg{width:18px;height:18px}
-.spectator-status-mobile{display:none}
 .public-turn{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center}
 .spectator-invite-input{max-width:220px;width:min(40vw,220px);flex:none;color:inherit;background:#172531;border:1px solid #8c786a;border-radius:5px;padding:8px}
-body[data-spectator] #crew .badge{cursor:pointer}
 body[data-spectator] footer{display:none!important}
+body[data-spectator] .info-dock{display:block;position:relative;flex:none}
+body[data-spectator] #notice,body[data-spectator] #notice:empty{display:flex!important;box-sizing:border-box;min-height:30px;height:30px;max-height:30px;padding:3px 8px;white-space:nowrap;flex-wrap:nowrap;justify-content:safe center;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--border)}
+body[data-spectator] #info{min-height:34px}
 .private-lock{width:15px;height:15px;vertical-align:-2px;margin-right:4px;color:#ffc78c}
 .list-live{font-size:12px;color:#b8dcb4;font-weight:650}
 .game-row small{color:#d4d8dc;letter-spacing:0;font-weight:400}
+#watch-recovery{color:var(--sun)}
 @media(max-width:1150px){
- #spectator-tag{display:none}
- body[data-spectator] #crew{justify-content:flex-start}
- .spectator-status-mobile{display:inline-flex;align-items:center;gap:6px;color:#ffc78c;font-weight:650}
- .spectator-status-mobile svg{width:20px;height:20px}
+ body[data-spectator] > header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+ body[data-spectator] > header > strong{display:none}
+ #spectator-tag{grid-column:2}
+ #spectator-nickname{grid-column:3}
+ body[data-spectator] > header > #menu{justify-self:start}
 }
-@media(max-width:700px){body[data-spectator] #info{display:flex;flex-direction:column;gap:3px}body[data-spectator] #info .public-turn{font-size:12px}}
-@media(min-width:1151px) and (max-width:1720px){
- body[data-spectator]:has(#crew.large) #spectator-tag{display:none}
- body[data-spectator]:has(#crew.large) .spectator-status-mobile{display:inline-flex;gap:6px;align-items:center;color:#ffc78c;font-weight:650}
- body[data-spectator]:has(#crew.large) .spectator-status-mobile svg{width:20px;height:20px}
+@media(max-width:700px){
+ body[data-spectator] #info{display:flex;flex-direction:column;gap:3px}
+ body[data-spectator] #info .public-turn{font-size:12px}
+ #spectator-tag svg,#spectator-nickname svg{width:18px;height:18px}
+}
+
+@media(min-width:1151px){
+ body[data-spectator] > header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);position:relative}
+ body[data-spectator] > header > #menu{grid-column:1;justify-self:start;z-index:1}
+ body[data-spectator] > header > strong{grid-column:1;margin-left:54px;max-width:calc(100% - 54px)}
+ #spectator-tag{grid-column:2}
+ #spectator-nickname{grid-column:3}
 }

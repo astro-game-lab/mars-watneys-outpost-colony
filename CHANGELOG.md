@@ -1,3 +1,13 @@
+# 1.4.0 — Dominion
+
+- Play Dominion, the new combined game type with ten scenarios, spanning exploration, resource development, Guardians, specialized Bases and cooperative challenges.
+- Explore Supply Pods, production-number transfers, Water Lifeline pipeline construction and Forbidden Zone Guardian encounters.
+- Play Sentinel Outbreak, the tenth Frontier scenario, with accumulating and spreading Sentinels and Guardian recovery.
+- Retain Base, Frontier and Ascendancy rules and the shared solo and live multiplayer engine.
+- Includes the accepted RC2–RC4 interface, resource choice, marker and legal Habitat inspection refinements.
+
+Owner acceptance completed on December 30, 2026.
+
 # 1.4.0-rc.4 — Board inspection and marker refinements
 
 - Add a small monochrome Marauder graphic to the arrival triangle, using Trading Station artwork sizing.

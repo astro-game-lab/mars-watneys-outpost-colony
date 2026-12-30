@@ -1,3 +1,14 @@
+# 1.5.0 — Live spectating
+
+- Watch running public multiplayer games or invited private games without occupying a player seat. Reuse the existing map, public player boxes, reference cards, dice and event notices without exposing private hands or player actions.
+- Browse public and invited private games; join and watch invitations share the home dialog. Spectators receive unique server-generated nicknames; private invitations are bound to the authorized guest identity.
+- Deliver isolated read-only live updates over WebSocket, with bounded spectator capacity and automatic reconnect, while player commands and bots remain authoritative.
+- Retire multiplayer games after 24 hours without an accepted human action, or when all human players leave. Bot turns proceed independently of browser focus.
+- Provide the future Android TV app with a versioned native spectator service and QR-ready email authorization, verified through a dedicated Cloudflare Access approval Worker. Hosted web and device sessions support 30-day authorization, with short-lived rotating native tokens and revocation.
+- Preserve all four game types, maps, rules, and existing solo and multiplayer play.
+
+Owner accepted RC6, including live native simulator authorization, public and private streaming, re-entry and revocation, on December 30, 2026.
+
 # 1.5.0-rc.6 — Dedicated TV authorization listener
 
 - Isolate TV approval on a protected Worker without static assets; validate Cloudflare's runtime-provided Access audience and verified email, then authorize only the matching device challenge.

@@ -1,3 +1,13 @@
+# 1.5.0-rc.1 — Live spectating
+
+- Watch public multiplayer matches or invited private matches without occupying a seat.
+- Reuse the existing board, player boxes, pan/phone overview, public notices and reference guides, with no private cards or player actions.
+- Browse joinable and watchable public/private games and accept or reject both types of invitation in the existing home dialog.
+- Add an isolated, read-only spectator WebSocket service and native API with email-verified device pairing and shared guest nicknames.
+- Preserve all four game types and existing player rules, storage and command path.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.4.0 — Dominion
 
 - Play Dominion, the new combined game type with ten scenarios, spanning exploration, resource development, Guardians, specialized Bases and cooperative challenges.

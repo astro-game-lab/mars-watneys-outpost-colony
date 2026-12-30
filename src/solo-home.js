@@ -32,9 +32,9 @@ function team(profile, seats, game) {
 export function soloHome(root, begin, live) {
   function landing() {
     root.innerHTML =
-      '<form class="solo landing"><small>ASTRO GAME LAB · 1.4.0</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
+      '<form class="solo landing"><small>ASTRO GAME LAB · 1.5.0-rc.1</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
       '<section id="inbox" aria-live="polite"></section>' +
-      '<button id="solo" type="button" class="primary">Play solo</button> <button type="button" id="create">Start multiplayer game</button> <button type="button" id="join">Join multiplayer game</button> ' +
+      '<button id="solo" type="button" class="primary">Play solo</button> <button type="button" id="create">Start multiplayer game</button> <button type="button" id="join">Join multiplayer game</button> <button type="button" id="watch">Watch multiplayer game</button> ' +
       "</form>";
     const tools = document.querySelector("#tools");
     const bar = document.querySelector("#crew");
@@ -56,7 +56,7 @@ export function soloHome(root, begin, live) {
       setup();
     }
     root.querySelector("#solo").onclick = startSolo;
-    for (const op of ["create", "join"])
+    for (const op of ["create", "join", "watch"])
       root.querySelector("#" + op).onclick = () => goOnline({ op });
   }
   function setup() {

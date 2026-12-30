@@ -251,10 +251,10 @@ try {
   );
   // Force collisions only in this isolated name generator. Exercise the
   // database unique constraint and the normal retry and issuer limits.
-  const collision = source
-    .replace("uniform(nouns.length)", "0")
-    .replace("uniform(1000)", "i");
-  mf = await runtime(false, 0, collision);
+  const collision = (await readFile("server/spectator-auth.js","utf8"))
+    .replace("int(nouns.length)", "0")
+    .replace("int(i<32?1000:100000)", "i");
+  mf = await runtime(false, 0, source, undefined, false, collision);
   origin = (await mf.ready).origin;
   for (let i = 0; i < 12; i++) {
     const fresh = guest();

@@ -1,12 +1,10 @@
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-export async function runtime(path, port = 0, script, testProfiles) {
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      host: "127.0.0.1",
-      port,
+export async function runtime(path, port = 0, script, testProfiles, nativeTest=false, testAuth=undefined) {
+  const worker={
+      name:"web",
       compatibilityDate: "2026-07-30",
       modules: [
-            "server/worker",
+            "server/worker","server/spectator-auth","server/spectator-directory","server/spectator-gateway","server/spectator-projection","server/spectator-hub",
             "src/channel","src/board","src/rules/frontier","src/rules/research","src/rules/territory",
             "src/rules/projects","src/candidates","src/atlas","src/spatial","src/profiles",
             "src/inventory","src/setup","src/v4-profiles","src/v4-spatial","src/v4-atlas",
@@ -21,21 +19,23 @@ export async function runtime(path, port = 0, script, testProfiles) {
           ].map((file, i) => ({
             type: "ESModule",
             path: file + ".js",
-            contents: i === 0 ? script : file === "src/profiles" ? testProfiles : undefined,
+            contents: i === 0 ? script : file === "src/profiles" ? testProfiles : file==="server/spectator-auth"?testAuth:undefined,
           })),
-      resourcePersistencePath: path || undefined,
-      cf: false,
-      logRequests: false,
+      bindings:{SPECTATOR_ENABLED:"1",...(nativeTest?{NATIVE_TESTERS:"tester@example.invalid",NATIVE_APPROVAL_URL:"https://colony.example.invalid/api/spectator/v1/device/pair"}:{})},
       durableObjects: {
         Directory: { className: "Directory", useSQLite: true },
         Match: { className: "Match", useSQLite: true },
+        ...(!script||script.includes("SpectatorHub")?{SpectatorHub:{className:"SpectatorHub",useSQLite:true}}:{}),
       },
       assets: {
         directory: "public",
         routerConfig: { has_user_worker: true },
       },
-    }),
-  );
+    };
+  const workers=[worker];
+  if(nativeTest)workers.push({name:"native",compatibilityDate:"2026-07-30",modules:["server/native","server/spectator-gateway","server/spectator-auth"].map(file=>({type:"ESModule",path:file+".js"})),
+    bindings:{SPECTATOR_ENABLED:"1",NATIVE_APPROVAL_URL:"https://colony.example.invalid/api/spectator/v1/device/pair"},durableObjects:{Directory:{className:"Directory",scriptName:"web"},SpectatorHub:{className:"SpectatorHub",scriptName:"web"}}});
+  const mf=new Miniflare(convertV4MiniflareOptions({host:"127.0.0.1",port,resourcePersistencePath:path||undefined,cf:false,logRequests:false,workers}));
   console.log((await mf.ready).origin);
   return mf;
 }

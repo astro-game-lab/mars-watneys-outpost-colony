@@ -1,6 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { assignSeats, create, step, project } from "../src/rules/engine.js";
-import { uniform } from "../src/rules/world.js";
+import { initIdentity,allocateGuest,cleanObserver,nativeAuth } from "./spectator-auth.js";
+import { projectSpectator,publicEvents } from "./spectator-projection.js";
+export { SpectatorHub } from "./spectator-hub.js";
+import { spectatorFetch } from "./spectator-gateway.js";
+import { watchLists,inviteSpectator,observeDirectory,watchCount,setWatchCount,removeWatchRoom } from "./spectator-directory.js";
 import { levels, chooseBot, botNames } from "../src/bot.js";
 import { advance, emptyTurn, decision, botDelay } from "../src/schedule.js";
 
@@ -38,6 +42,7 @@ async function digest(value) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if(url.pathname.startsWith("/api/spectator/v1/"))return spectatorFetch(req,env,ctx);
     if (!url.pathname.startsWith("/api/v1/")) return response(missing);
     const op = url.pathname.slice(8);
     const local =
@@ -91,10 +96,11 @@ export default {
         return response({ left: true });
       }
       if (result.match) {
-        const { match, actor } = result;
+        const { match, actor, spectators, canInviteSpectator } = result;
         const game = (env.Match || ctx.exports.Match).getByName(match.id);
         const out = await game.play(match, actor, input, op);
         if (out.closed) await directory.close(match.id, out.closed);
+        Object.assign(out,{spectators,canInviteSpectator});
         return response(out);
       }
       const { issued, renew, ...data } = result;
@@ -113,10 +119,7 @@ export default {
     }
   },
 };
-const nouns =
-  "Viking Comet Rover Moon Atlas Ion Solar Dust Orbit Star Rocket Meteor Echo Lander Crater Pilot Aurora Terra Ridge Stone Falcon Light Dawn Ice Cloud".split(
-    " ",
-  );
+
 const summary = (r) => ({
   id: r.id,
   host: r.members[0].name,
@@ -134,9 +137,10 @@ export class Directory extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(
-      "CREATE TABLE IF NOT EXISTS retiring(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS guests(id TEXT PRIMARY KEY,token TEXT UNIQUE,name TEXT UNIQUE,expires INTEGER); CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,data TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,expires INTEGER)",
+      "CREATE TABLE IF NOT EXISTS retiring(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS guests(id TEXT PRIMARY KEY,token TEXT UNIQUE,name TEXT UNIQUE,expires INTEGER); CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,data TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS retiring_observers(id TEXT PRIMARY KEY)",
     );
 
+    initIdentity(this.sql);
     ctx.blockConcurrencyWhile(async () => {
       this.nextAlarm = await ctx.storage.getAlarm();
     });
@@ -162,8 +166,11 @@ export class Directory extends DurableObject {
     ) {
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM rooms WHERE id=?", r.id);
-        if (r.started)
+        removeWatchRoom(this.sql,r.id);
+        if (r.started){
           this.sql.exec("INSERT OR IGNORE INTO retiring VALUES(?)", r.id);
+          this.sql.exec("INSERT OR IGNORE INTO retiring_observers VALUES(?)",r.id);
+        }
       });
       if (r.started) this.#schedule(now + 5000);
       return false;
@@ -182,6 +189,13 @@ export class Directory extends DurableObject {
     const game = (this.env.Match || this.ctx.exports.Match).getByName(id);
     await game.disposeGame();
     this.sql.exec("DELETE FROM retiring WHERE id=?", id);
+    this.ctx.waitUntil(this.retireObservers(id));
+  }
+  async retireObservers(id){
+    try{const hub=(this.env.SpectatorHub||this.ctx.exports.SpectatorHub)?.getByName(id);
+      if(hub)await hub.retire(id);
+      this.sql.exec("DELETE FROM retiring_observers WHERE id=?",id);
+    }catch{this.#schedule(Date.now()+10000);}
   }
   current(id, actor, page) {
     const row = this.sql
@@ -190,6 +204,7 @@ export class Directory extends DurableObject {
     return !!row && JSON.parse(row.data).members[actor]?.page === page;
   }
   cleanup(now) {
+    cleanObserver(this.sql,now);
     for (const t of ["limits", "guests"])
       this.sql.exec("DELETE FROM " + t + " WHERE expires<=?", now);
   }
@@ -210,6 +225,7 @@ export class Directory extends DurableObject {
     const pending = this.sql.exec("SELECT id FROM retiring LIMIT 16").toArray();
     if (pending.length) this.#schedule(now + 10000);
     await Promise.all(pending.map(({ id }) => this.purge(id)));
+    await Promise.all(this.sql.exec("SELECT id FROM retiring_observers LIMIT 16").toArray().map(({id})=>this.retireObservers(id)));
   }
   close(id, reason) {
     const row = this.sql
@@ -219,6 +235,7 @@ export class Directory extends DurableObject {
       const r = JSON.parse(row.data);
       if (!r.closed) {
         r.closed = reason;
+        removeWatchRoom(this.sql,id);
         this.save(r, Date.now() + 30 * minute);
       }
     }
@@ -231,6 +248,15 @@ export class Directory extends DurableObject {
       JSON.stringify(room),
       room.started && !room.closed ? 0 : expires,
     );
+  }
+  observer(op,b,token,scope,ip){
+    return this.ctx.storage.transactionSync(()=>observeDirectory(this.sql,this.env,op,b,token,scope,ip));
+  }
+  observerCount(id,count){setWatchCount(this.sql,id,count);(this.observerCounts??=new Map()).set(id,count);}
+  countFor(id){const counts=this.observerCounts??=new Map();if(!counts.has(id)){if(counts.size>=256)counts.clear();counts.set(id,watchCount(this.sql,id));}return counts.get(id);}
+  observerRooms(){return this.sql.exec("SELECT id FROM rooms").toArray().map(x=>x.id);}
+  device(op,b,ip){
+    return this.ctx.storage.transactionSync(()=>nativeAuth(this.sql,this.env,op,b,ip));
   }
   handle(op, b, token, fresh, ip, page, proof, allowFrontier=false) {
     const now = Date.now(),
@@ -299,17 +325,7 @@ export class Directory extends DurableObject {
       if (op !== "home") return fail(401, "Session expired");
       if (limit("new" + ip, 12)) return slow;
       this.cleanup(now);
-      for (let i = 0; i < 32 && !me; i++) {
-        const name =
-          nouns[uniform(nouns.length)] + String(uniform(1000)).padStart(3, "0");
-        me = q(
-          "INSERT OR IGNORE INTO guests VALUES(?,?,?,?) RETURNING id,name",
-          uuid(),
-          fresh,
-          name,
-          now + 30 * day,
-        )[0];
-      }
+      me=this.ctx.storage.transactionSync(()=>allocateGuest(this.sql,fresh,now+30*day));
       if (!me) return slow;
       issued = true;
       this.#schedule(now + day);
@@ -365,12 +381,14 @@ export class Directory extends DurableObject {
       renew,
       name: me.name,
       room: mine && summary(mine),
+      ...(this.env.SPECTATOR_ENABLED==="1"?watchLists(this.sql,me.id):{watchable:[],watchInvites:[]}),
       invites: rooms
         .filter((r) => !r.started && invited(r) && space(r) > 0)
         .map(summary),
       public: rooms
         .filter((r) => !r.private && !r.started && space(r) > 0)
         .map(summary),
+      joinable: rooms.filter(r=>!r.started&&!r.closed&&space(r)>0&&(!r.private||invited(r))).map(r=>({...summary(r),inviteStatus:invited(r)?"pending":undefined})),
     });
     if (op === "home") return home();
     if (op === "create") {
@@ -423,8 +441,9 @@ export class Directory extends DurableObject {
       return missing;
     const actor = r.members.findIndex(owns);
     if (r.started) {
+      if(op==="invite-spectator"){if(this.env.SPECTATOR_ENABLED!=="1"||actor<0||r.members[actor].proof!==proof)return missing;return inviteSpectator(this.sql,r,actor,b,now);}
       if (actor < 0 || !["poll", "command"].includes(op)) return missing;
-      return { match: r, actor };
+      return { match: r, actor, spectators: this.countFor(r.id), canInviteSpectator: this.env.SPECTATOR_ENABLED==="1"&&(!r.private||actor===0) };
     }
     r.invites = r.invites.filter((i) => i.until > now);
     if (op === "join" || op === "accept") {
@@ -493,10 +512,70 @@ export class Match extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(
-      "CREATE TABLE IF NOT EXISTS snapshot(id INTEGER PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,request TEXT,entry TEXT)",
+      "CREATE TABLE IF NOT EXISTS snapshot(id INTEGER PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,request TEXT,entry TEXT); CREATE TABLE IF NOT EXISTS observer_outbox(id INTEGER PRIMARY KEY,seq INTEGER,ack INTEGER,data TEXT)",
     );
   }
 
+  observation(record,room,names,bots,events=[]){
+    if(this.env.SPECTATOR_ENABLED!=="1"||!(this.env.SpectatorHub||this.ctx.exports.SpectatorHub))return;
+    // Projection failure must not affect canonical gameplay; no raw state fallback.
+    try{
+      const row=this.sql.exec("SELECT seq,ack,data FROM observer_outbox WHERE id=1").toArray()[0];
+      const seq=(row?.seq??0)+1,ack=row?.ack??0;
+      const tail=(row?JSON.parse(row.data).tail:[]).filter(x=>x.seq>ack).slice(-255);
+      tail.push({seq,at:Date.now(),events});
+      const data={id:room.id,seq,tail,names,bots,closed:record.closed??null};
+      while(JSON.stringify(data).length>2000000&&data.tail.length>1)data.tail.shift();
+      this.sql.exec("INSERT OR REPLACE INTO observer_outbox VALUES(1,?,?,?)",seq,ack,JSON.stringify(data));
+      this.observerKnown=true;
+    }catch{console.error("Public observation projection failed");}
+  }
+  queueObservation(){
+    if(this.publishing||this.observationQueued||this.retired)return;
+    this.observationQueued=true;
+    // Match commit writes only a small sanitized event and sequence. Public
+    // snapshot is derived from latest committed SQLite state on the drain.
+    // Batch bursts so fan-out volume does not scale with private command rate.
+    this.ctx.waitUntil((async()=>{
+      const at=Date.now()+1500,prior=await this.ctx.storage.getAlarm();
+      if(prior===null||prior>at)await this.ctx.storage.setAlarm(at);
+      await new Promise(resolve=>setTimeout(resolve,Math.min(5000,(this.retryDelay??750))));
+      this.observationQueued=false;
+      await this.drain();
+    })());
+  }
+  async drain(){
+    if(this.publishing||this.retired)return;
+    this.publishing=true;
+    try{
+      for(let attempts=0;attempts<1;attempts++){
+        const row=this.sql.exec("SELECT seq,ack,data FROM observer_outbox WHERE id=1").toArray()[0];
+        if(!row||row.ack>=row.seq)break;
+        const batch=JSON.parse(row.data);
+        const saved=this.sql.exec("SELECT data FROM snapshot WHERE id=1").toArray()[0];
+        if(!saved)break;
+        const state=JSON.parse(saved.data).state;
+        batch.snapshot={view:projectSpectator(state),names:batch.names,bots:batch.bots,closed:batch.closed};
+        delete batch.names;delete batch.bots;delete batch.closed;
+        const hub=(this.env.SpectatorHub||this.ctx.exports.SpectatorHub)?.getByName(batch.id);
+        if(!hub)break;
+        const res=await hub.publish(batch);
+        if(this.retired)return;
+        if(Number.isSafeInteger(res?.ack)){this.sql.exec("UPDATE observer_outbox SET ack=max(ack,?) WHERE id=1",Math.min(row.seq,res.ack));this.retryDelay=750;}
+      }
+    }catch{this.retryDelay=Math.min(5000,(this.retryDelay??750)*2);console.warn("Public observation delivery deferred");}
+    finally{
+      this.publishing=false;
+      if(!this.retired){
+        const pending=this.sql.exec("SELECT seq,ack FROM observer_outbox WHERE id=1").toArray()[0];
+        if(pending&&pending.seq>pending.ack){
+          this.queueObservation();
+          const at=Date.now()+2000, prior=await this.ctx.storage.getAlarm();
+          if(prior===null||prior>at)await this.ctx.storage.setAlarm(at);
+        }
+      }
+    }
+  }
   async disposeGame() {
     return this.ctx.blockConcurrencyWhile(async () => {
       this.retired = true;
@@ -507,7 +586,8 @@ export class Match extends DurableObject {
   async alarm() {
     // Earlier versions scheduled a hard deadline even for active snapshots.
     const row = this.sql.exec("SELECT data FROM snapshot").toArray()[0];
-    if (row && JSON.parse(row.data).closed) await this.disposeGame();
+    if (row && JSON.parse(row.data).closed && (JSON.parse(row.data).disposeAt??0)<=Date.now()) await this.disposeGame();
+    else {await this.drain();if(row){const record=JSON.parse(row.data);if(record.closed){const prior=await this.ctx.storage.getAlarm();if(prior===null)await this.ctx.storage.setAlarm(record.disposeAt??Date.now()+31*minute);}}}
   }
   async play(room, actor, b, op) {
     if (this.retired) return missing;
@@ -562,7 +642,12 @@ export class Match extends DurableObject {
       );
       this.lastSaved=now;
     };
+    const difficulty = (i) => room.bots[i - humans] ?? room.bots[0] ?? "Medium";
+    const names=()=>room.members.map((m,i)=>replaced.includes(i)?botNames[difficulty(i)][i]:m.name).concat(room.bots.map((level,i)=>botNames[level][humans+i]));
+    const bots=()=>replaced.concat(room.bots.map((_,i)=>i+humans));
+    const publish=()=>this.queueObservation();
     const commit = (command, request = "") => {
+      const before=record.state;
       const next = step(record.state, command);
       const entry = next.log.pop();
       record.state = next;
@@ -573,7 +658,7 @@ export class Match extends DurableObject {
         record.offerRevision = next.revision;
       }
       if (next.phase !== "trade") record.deadline = 0;
-      if (next.phase === "finished") record.closed = "finished";
+      if (next.phase === "finished"){record.closed = "finished";record.disposeAt=now+31*minute;}
       this.ctx.storage.transactionSync(() => {
         this.sql.exec(
           "INSERT INTO events VALUES(?,?,?)",
@@ -582,9 +667,10 @@ export class Match extends DurableObject {
           JSON.stringify(entry),
         );
         save();
+        this.observation(record,room,names(),bots(),publicEvents(before,next));
       });
+      publish();
     };
-    const difficulty = (i) => room.bots[i - humans] ?? room.bots[0] ?? "Medium";
     const snapshot = (extra = {}) => ({
       seat: actor,
       revision: record.state.revision,
@@ -628,8 +714,11 @@ export class Match extends DurableObject {
       record.expired = record.state.revision;
     }
     if (record.closed && !room.closed)
-      this.ctx.storage.setAlarm(now + 31 * minute);
+      this.ctx.waitUntil(this.ctx.storage.getAlarm().then(at=>{if(at===null||at>now+31*minute)return this.ctx.storage.setAlarm(now+31*minute);}));
     if(changed||!this.lastSaved||now-this.lastSaved>=10000)save();
+    if(this.env.SPECTATOR_ENABLED==="1"&&(this.env.SpectatorHub||this.ctx.exports.SpectatorHub)&&(changed||!this.observerKnown&&!this.sql.exec("SELECT id FROM observer_outbox WHERE id=1").toArray().length)){
+      this.observation(record,room,names(),bots());publish();
+    }
     if (op === "command") {
       const c = b.command;
       if (
@@ -659,7 +748,7 @@ export class Match extends DurableObject {
       } catch {
         return fail(422, "Action unavailable");
       }
-      if (record.closed) this.ctx.storage.setAlarm(now + 31 * minute);
+      if (record.closed) this.ctx.waitUntil(this.ctx.storage.getAlarm().then(at=>{if(at===null||at>now+31*minute)return this.ctx.storage.setAlarm(now+31*minute);}));
       return snapshot();
     }
     if (!record.closed && !away.length && now >= record.next) {
@@ -679,7 +768,7 @@ export class Match extends DurableObject {
           id: "bot-" + current.revision,
           action,
         });
-        if (record.closed) this.ctx.storage.setAlarm(now + 31 * minute);
+        if (record.closed) this.ctx.waitUntil(this.ctx.storage.getAlarm().then(at=>{if(at===null||at>now+31*minute)return this.ctx.storage.setAlarm(now+31*minute);}));
       }
     }
     return snapshot();

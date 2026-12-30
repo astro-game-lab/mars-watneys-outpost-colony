@@ -1,0 +1,116 @@
+// Explicit public wire schema. Never serialize a raw player projection or layout seed.
+import {project} from "../src/rules/engine.js";
+import {frontier,geometry} from "../src/rules/frontier.js";
+import {boardFor} from "../src/rules/world.js";
+import {usesProgress} from "../src/v4-profiles.js";
+const scalar=v=>v===null||typeof v==="boolean"||typeof v==="string"||Number.isFinite(v)?v:undefined;
+const pick=(o,keys)=>Object.fromEntries(keys.flatMap(k=>scalar(o?.[k])===undefined?[]:[[k,o[k]]]));
+const list=x=>Array.isArray(x)?x.map(scalar).filter(v=>v!==undefined):[];
+const dictionary=(map,fn)=>Object.fromEntries(Object.entries(map??{}).map(([k,v])=>[k,fn(v)]));
+const tile=t=>({...pick(t,["id","resource"]),number:t.resource==="unknown"?null:(t.number??null)});
+const roll=r=>r?{...pick(r,["revision","actor","opening","event","blockedTile"]),dice:list(r.dice),
+  ...(r.raid?{raid:{...pick(r.raid,["attack","defense","defended"]),force:list(r.raid.force)}}:{})}:null;
+const award=a=>a?pick(a,["revision","award","previous","holder"]):null;
+const build=b=>pick(b,["owner","kind","color","baseTrack","perimeter"]);
+const tracks=t=>pick(t,["research","commerce","security"]);
+const config=c=>({...pick(c,["seats","mode","fair","gameType","scenarioId","profileId","rulesetVersion","mapRevision"]),
+  ...(c.assignment?{assignment:{version:c.assignment.version,colors:list(c.assignment.colors)}}:{})});
+const arrayOrEntries=x=>x instanceof Map?Object.fromEntries(x):x;
+const geometryCache=new Map();
+// World lattice only. Exclude graph kind/region, resource assignment, seed and concealed marker data.
+export function publicGeometry(s){
+  const key=frontier(s)?s.config.profileId+":"+s.layout:"base:"+s.config.seats;
+  if(geometryCache.has(key))return geometryCache.get(key);
+  const g=frontier(s)?geometry(s):boardFor(s.config.seats).graph;
+  const out={
+    tiles:g.tiles.map(t=>({...pick(t,["id","x","y"]),corners:list(t.corners),sides:list(t.sides)})),
+    vertices:dictionary(arrayOrEntries(g.vertices),v=>({...pick(v,["id","x","y"]),tiles:list(v.tiles)})),
+    edges:dictionary(arrayOrEntries(g.edges),e=>({...pick(e,["id"]),ends:list(e.ends),tiles:list(e.tiles)})),
+    ...(g.bounds?{bounds:{x:list(g.bounds.x),y:list(g.bounds.y)}}:{}),
+    markers:(g.markers??[]).filter(m=>["convoy","wall","bridge","beacon","excluded"].includes(m.type)).map(m=>pick(m,["type","at","target","skip"])),
+    frame:dictionary(g.frame,v=>list(v)),
+  };
+  if(geometryCache.size>=64)geometryCache.delete(geometryCache.keys().next().value);
+  geometryCache.set(key,out);return out;
+}
+export function projectSpectator(s){
+  // Existing neutral view used only as an input for computed public inventory.
+  // Every outgoing object field below has its own explicit allowlist.
+  const p=project(s,null);
+  const out={...pick(p,["version","revision","phase","pirate","active","turn","army","route","winner","primary","role","cycle","goal","bonusValue","travel"]),
+    config:config(p.config),geometry:publicGeometry(s),tiles:p.tiles.map(tile),
+    stations:p.stations.map(t=>pick(t,["edge","resource"])),roads:dictionary(p.roads,scalar),
+    buildings:dictionary(p.buildings,build),dice:list(p.dice),lastRoll:roll(p.lastRoll),lastAward:award(p.lastAward),
+    players:p.players.map(x=>({...pick(x,["id","points","defender"]),inventory:{
+      ...pick(x.inventory,["road","habitat","base","rover","perimeter"]),
+      ...(x.inventory.ranks?{ranks:list(x.inventory.ranks)}:{})},
+      // Guardian cards already played are public; never expose unplayed cards.
+      played:list(x.played).filter(k=>k==="guardian"),
+      ...(x.tracks?{tracks:tracks(x.tracks)}:{})
+    })),actions:[]};
+  if(p.winners)out.winners=list(p.winners);
+  if(p.rovers)out.rovers=dictionary(p.rovers,scalar);
+  if(p.projects)out.projects=p.projects.map(x=>x?pick(x,["id","level"]):null);
+  if(p.fleet)out.fleet={position:p.fleet.position,
+    lanes:p.fleet.lanes.map(l=>({...pick(l,["start","beach","fort","lairs"]),line:list(l.line),armour:list(l.armour)})),
+    battle:p.fleet.battle?pick(p.fleet.battle,["id","die","power","lost","turn"]):null,
+    raid:p.fleet.raid?{...pick(p.fleet.raid,["power","safe"]),results:p.fleet.raid.results.map(x=>pick(x,["id","result"]))}:null};
+  if(p.research)out.research={reserve:p.research.reserve,data:list(p.research.data),sites:p.research.sites.map(x=>({...pick(x,["at","number","supply"]),linked:list(x.linked)}))};
+  if(p.expedition)out.expedition={points:list(p.expedition.points),rewards:dictionary(p.expedition.rewards,x=>pick(x,["kind","resource"]))};
+  if(p.units)out.units=dictionary(p.units,x=>pick(x,["owner","rank","ready"]));
+  if(p.raid)out.raid=pick(p.raid,["position","arrivals"]);
+  if(p.claimsByTrack)out.claimsByTrack=dictionary(p.claimsByTrack,x=>pick(x,["owner","vertex","secured"]));
+  if(p.envoy)out.envoy=pick(p.envoy,["owner","tile"]);
+  if(usesProgress(s))out.progress=p.progress.map(x=>({awards:list(x.awards)}));
+  if(p.supplyPods)out.supplyPods={locations:list(p.supplyPods.locations),secured:list(p.supplyPods.secured)};
+  if(p.productionNumbers)out.productionNumbers={reserve:p.productionNumbers.reserve};
+  if(p.pipeline)out.pipeline={sites:dictionary(p.pipeline.sites,scalar),complete:p.pipeline.complete,credits:list(p.pipeline.credits),dry:list(p.pipeline.dry),basin:scalar(p.pipeline.basin)};
+  if(p.encounters)out.encounters={locations:p.encounters.locations.map(x=>pick(x,["vertex"])),counts:list(p.encounters.counts),crossed:list(p.encounters.crossed)};
+  if(p.outbreak)out.outbreak={...pick(p.outbreak,["remaining","cleared","deployed"]),occupied:dictionary(p.outbreak.occupied,scalar),blockedRoads:list(p.outbreak.blockedRoads),blockedBuildings:list(p.outbreak.blockedBuildings)};
+  return out;
+}
+// Only rule-public events, derived from committed before/after states, not raw commands.
+export function publicEvents(before,next){
+  const events=[];
+  if(next.lastRoll&&next.lastRoll.revision===next.revision)events.push({type:"dice",roll:roll(next.lastRoll)});
+  if(next.lastAward?.revision===next.revision)events.push({type:"award",award:award(next.lastAward)});
+  if(next.turn!==before.turn||next.active!==before.active)events.push({type:"turn",actor:next.active,turn:next.turn});
+  for(const [v,b] of Object.entries(before.buildings??{})){
+    if(b.kind==="base"&&!b.baseTrack&&next.buildings[v]?.kind==="habitat"&&next.buildings[v]?.owner===b.owner)events.push({type:"outpostLost",actor:b.owner});
+  }
+  for(const [v,b] of Object.entries(next.buildings??{})){
+    if(!before.buildings[v]||before.buildings[v].kind!==b.kind&&b.kind==="base")events.push({type:"structure",actor:b.owner,kind:b.kind,vertex:v});
+  }
+  for(const field of ["roads","rovers"])for(const [edge,owner] of Object.entries(next[field]??{})){
+    if(before[field]?.[edge]!==owner)events.push({type:"route",actor:owner,kind:field==="roads"?"road":"rover",edge});
+  }
+  if(next.lastTrade?.revision===next.revision)events.push({type:"trade",...pick(next.lastTrade,["actor","partner"])});
+  if(next.projects)for(const [id,p] of next.projects.entries())if(p&&(before.projects[id]?.id!==p.id||before.projects[id]?.level!==p.level))
+    events.push({type:"project",actor:id,id:p.id,level:p.level});
+  if(next.research)for(const [id,n] of next.research.data.entries())if(n!==before.research.data[id])
+    events.push({type:"research",actor:id,change:n-before.research.data[id]});
+  if(next.fleet?.battle&&JSON.stringify(next.fleet.battle)!==JSON.stringify(before.fleet?.battle))
+    events.push({type:"outpostBattle",...pick(next.fleet.battle,["id","die","power","lost"])});
+  if(next.fleet?.raid&&next.lastRoll?.revision===next.revision)
+    events.push({type:"convoy",...pick(next.fleet.raid,["power","safe"]),results:next.fleet.raid.results.map(x=>pick(x,["id","result"]))});
+  if(next.scenario?.pods?.secured){
+    const a=before.scenario.pods,b=next.scenario.pods;
+    for(const [i,x] of b.secured.entries())if(x.length!==a.secured[i].length)events.push({type:"podSecured",actor:i,count:x.length});
+  }
+  if(next.scenario?.pipeline?.credits){
+    const a=before.scenario.pipeline,b=next.scenario.pipeline;
+    for(const [id,n] of b.credits.entries())if(n!==a.credits[id])events.push({type:"pipelineCredit",actor:id,change:n-a.credits[id]});
+    if(b.complete&&!a.complete)events.push({type:"pipelineComplete"});
+  }
+  if(next.scenario?.encounters?.claimed){
+    const a=before.scenario.encounters,b=next.scenario.encounters;
+    for(const [i,x] of b.claimed.entries())if(x.length!==a.claimed[i].length)events.push({type:"encounterCleared",actor:i,count:x.length});
+  }
+  if(next.scenario?.outbreak?.occupied){
+    const a=before.scenario.outbreak,b=next.scenario.outbreak;
+    if(b.deployed!==a.deployed||b.cleared.length!==a.cleared.length||JSON.stringify(a.occupied)!==JSON.stringify(b.occupied))
+      events.push({type:"outbreak",deployed:b.deployed,cleared:b.cleared.length});
+  }
+  if(next.phase==="finished")events.push({type:"finished",winner:next.winner,winners:list(next.winners)});
+  return events;
+}

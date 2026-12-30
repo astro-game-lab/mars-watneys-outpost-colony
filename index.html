@@ -23,12 +23,12 @@
     </div>
   </header>
   <section id="tools" hidden></section>
-  <section id="home"><form class="solo landing" aria-busy="true"><small>ASTRO GAME LAB · 1.4.0</small><h1>Mars: Watney's Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p><button type="button" class="primary" disabled>Play solo</button> <button type="button" disabled>Start multiplayer game</button> <button type="button" disabled>Join multiplayer game</button></form></section>
+  <section id="home"><form class="solo landing" aria-busy="true"><small>ASTRO GAME LAB · 1.5.0-rc.1</small><h1>Mars: Watney's Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p><button type="button" class="primary" disabled>Play solo</button> <button type="button" disabled>Start multiplayer game</button> <button type="button" disabled>Join multiplayer game</button> <button type="button" disabled>Watch multiplayer game</button></form></section>
   <script>
     // A cached display name is not an authentication credential.
     try {
       const name = localStorage.getItem("colony.guestName");
-      if (/^[A-Za-z]{1,9}[0-9]{3}$/.test(name ?? "")) document.querySelector("#crew .guest").textContent = name;
+      if (/^[A-Za-z]{1,9}[0-9]{3,5}$/.test(name ?? "")) document.querySelector("#crew .guest").textContent = name;
     } catch {}
   </script>
   <div class="info-dock"><section id="info" aria-live="polite"></section></div>

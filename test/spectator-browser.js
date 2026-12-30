@@ -21,14 +21,16 @@ try{
  await watch.waitForSelector("#map .terrain");assert.equal(await watch.locator("footer").isVisible(),false);
  assert.ok(await watch.locator("#crew .badge").count()===3);
  async function headerAndNotice(){
-   assert.equal(await watch.locator("#spectator-tag").innerText(),"Watching");
+   assert.equal(await watch.locator("#spectator-tag").count(),0);
    assert.equal(await watch.locator("#spectator-nickname .guest").innerText(),guest);
    assert.doesNotMatch(await watch.locator("#info").innerText(),/Watching/);
-   const bounds=await watch.evaluate(()=>{const rect=q=>document.querySelector(q).getBoundingClientRect().toJSON();return{width:innerWidth,tag:rect("#spectator-tag"),name:rect("#spectator-nickname"),crew:rect("#crew"),notice:rect("#notice"),map:rect("main")};});
-   assert.ok(Math.abs((bounds.tag.left+bounds.tag.right)/2-bounds.width/2)<2);
-   assert.ok(bounds.name.right>bounds.width-20&&bounds.name.left>=bounds.tag.right);
-   assert.ok(bounds.crew.top>=bounds.tag.bottom);
-   assert.ok(bounds.notice.bottom<=bounds.map.top+1&&bounds.notice.height===30);
+   const bounds=await watch.evaluate(()=>{const rect=q=>document.querySelector(q).getBoundingClientRect().toJSON();return{width:innerWidth,name:rect("#spectator-nickname"),crew:rect("#crew"),menu:rect("#menu"),badges:[...document.querySelectorAll("#crew .badge")].map(e=>e.getBoundingClientRect().toJSON()),notice:rect("#notice"),map:rect("main"),scrollWidth:document.querySelector("#crew").scrollWidth};});
+   assert.ok(bounds.name.right>bounds.width-20&&bounds.crew.right<=bounds.name.left);
+   assert.ok(Math.abs((bounds.crew.top+bounds.crew.bottom)/2-(bounds.name.top+bounds.name.bottom)/2)<2);
+   assert.ok(Math.abs((bounds.menu.top+bounds.menu.bottom)/2-(bounds.name.top+bounds.name.bottom)/2)<2);
+   if(bounds.scrollWidth<=bounds.crew.width+1)assert.ok(Math.abs(bounds.badges.at(-1).right-bounds.crew.right)<3);
+   else {assert.ok(bounds.scrollWidth>bounds.crew.width);await watch.locator("#crew").evaluate(el=>el.scrollLeft=el.scrollWidth);assert.ok(await watch.locator("#crew").evaluate(el=>el.scrollLeft)>0);}
+   assert.equal(await watch.locator("#notice").isVisible(),false);
  }
  await headerAndNotice();
  assert.equal(await watch.locator("#map .legal").count(),0);

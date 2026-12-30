@@ -473,6 +473,7 @@ function remote(id, initial) {
     closed = false,
     stale = false,
     issue = "",
+    ended = false,
     notify = () => {},
     attempt = 0;
   const seat = data.seat;
@@ -499,6 +500,10 @@ function remote(id, initial) {
         if (!sent && !x.error && x.revision === data.view.revision)
           x.view = data.view;
         if (!x.view) {
+          if(x.closed==="abandoned"||x.error==="Unavailable"){
+            ended=true;issue=x.closed==="abandoned"?"Game abandoned after 24 hours of inactivity.":"Game ended or is no longer available.";
+            stale=true;loop.stop();notify();return;
+          }
           stale = true;
           issue = x.error || "Session unavailable";
           notify();
@@ -571,6 +576,7 @@ function remote(id, initial) {
   return {
     remote: true,
     seat,
+    get ended(){return ended;},get endReason(){return issue;},
     get spectators(){return data.spectators??0;},
     get canInviteSpectator(){return !!data.canInviteSpectator;},
     async inviteSpectator(name){return api("invite-spectator",{id,name});},

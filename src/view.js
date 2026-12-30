@@ -307,6 +307,7 @@ function homeScreen(setup = false) {
             if (controller !== adapter) return;
             const next = adapter.view();
             if(adapter.spectator){if(adapter.ended&&next?.phase!=="finished"){leave();const inbox=$("#inbox");if(inbox)inbox.textContent="Game ended or access is no longer available.";return;}if(next){s=next;render();}return;}
+            if(adapter.ended){const reason=adapter.endReason;leave();const inbox=$("#inbox");if(inbox)inbox.textContent=reason;return;}
             if (changed) {
               const preserve = menu;
               const simultaneous =
@@ -845,8 +846,7 @@ function header() {
   );
   $("#spectator-tag")?.remove();$("#spectator-nickname")?.remove();$("#spectator-count")?.remove();
   if(controller.spectator){
-    const tag=document.createElement("span");tag.id="spectator-tag";tag.innerHTML=eye;tag.append("Watching");$("header").insertBefore(tag,$("#crew"));
-    const nickname=document.createElement("span");nickname.id="spectator-nickname";showGuest(nickname,controller.nickname);$("header").insertBefore(nickname,$("#crew"));
+    const nickname=document.createElement("span");nickname.id="spectator-nickname";showGuest(nickname,controller.nickname);$("header").append(nickname);
   }
   else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",controller.spectators+" spectators");tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
   tools.hidden = !menu;

@@ -99,7 +99,8 @@ export default {
         const { match, actor, spectators, canInviteSpectator } = result;
         const game = (env.Match || ctx.exports.Match).getByName(match.id);
         const out = await game.play(match, actor, input, op);
-        if (out.closed) await directory.close(match.id, out.closed);
+        if(out.closed==="abandoned")await directory.abandon(match.id);
+        else if (out.closed) await directory.close(match.id, out.closed);
         Object.assign(out,{spectators,canInviteSpectator});
         return response(out);
       }
@@ -130,8 +131,9 @@ const summary = (r) => ({
   live: !!r.started,
   closed: r.closed,
 });
-// Only waiting rooms use presence leases. Active games end by action.
-const lease = 120000;
+// A waiting-room presence lease is distinct from the active-game lifetime.
+const lease = 120000, idleLimit = day;
+const idleSince = (record,started) => record?.lastHumanActivity??Math.max(started,...(record?.seen??[]));
 export class Directory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -143,6 +145,11 @@ export class Directory extends DurableObject {
     initIdentity(this.sql);
     ctx.blockConcurrencyWhile(async () => {
       this.nextAlarm = await ctx.storage.getAlarm();
+      // Older active rooms used expires=0. Reconcile them against Match's
+      // persisted human activity at their first idle check, not browser age.
+      this.sql.exec("UPDATE rooms SET expires=json_extract(data,'$.started')+? WHERE expires=0 AND json_extract(data,'$.started') IS NOT NULL",idleLimit);
+      const next=this.sql.exec("SELECT min(expires) AS at FROM rooms WHERE expires>0").one().at;
+      if(next!==null)this.#schedule(Math.max(Date.now()+1,next));
     });
   }
   #schedule(at) {
@@ -150,6 +157,18 @@ export class Directory extends DurableObject {
       this.nextAlarm = at;
       this.ctx.storage.setAlarm(at);
     }
+  }
+  #retire(r,now) {
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM rooms WHERE id=?",r.id);
+      removeWatchRoom(this.sql,r.id);
+      if(r.started){
+        this.sql.exec("INSERT OR IGNORE INTO retiring VALUES(?)",r.id);
+        this.sql.exec("INSERT OR IGNORE INTO retiring_observers VALUES(?)",r.id);
+      }
+    });
+    this.observerCounts?.delete(r.id);
+    if(r.started)this.#schedule(now+5000);
   }
   #expire(r, now) {
     let changed = false;
@@ -164,15 +183,7 @@ export class Directory extends DurableObject {
       ((!r.started || r.closed) && now >= r.expires) ||
       (r.started ? r.members.every((m) => m.left) : r.members[0].left)
     ) {
-      this.ctx.storage.transactionSync(() => {
-        this.sql.exec("DELETE FROM rooms WHERE id=?", r.id);
-        removeWatchRoom(this.sql,r.id);
-        if (r.started){
-          this.sql.exec("INSERT OR IGNORE INTO retiring VALUES(?)", r.id);
-          this.sql.exec("INSERT OR IGNORE INTO retiring_observers VALUES(?)",r.id);
-        }
-      });
-      if (r.started) this.#schedule(now + 5000);
+      this.#retire(r,now);
       return false;
     }
     if (!r.started) r.members = r.members.filter((m) => !m.left);
@@ -218,20 +229,43 @@ export class Directory extends DurableObject {
     this.nextAlarm = null;
     const now = Date.now();
     this.cleanup(now);
-    for (const { data, expires } of this.sql
-      .exec("SELECT data,expires FROM rooms WHERE expires>0")
-      .toArray()) {
-      const r = { ...JSON.parse(data), expires };
-      if (this.#expire(r, now) && r.started && !r.closed) this.save(r, 0);
+    for(const {id} of this.sql.exec("SELECT id FROM rooms WHERE expires>0").toArray()){
+      const row=this.sql.exec("SELECT data,expires FROM rooms WHERE id=?",id).toArray()[0];
+      if(!row)continue;
+      const {data,expires}=row;
+      const r={...JSON.parse(data),expires};
+      if(!this.#expire(r,now)||!r.started||r.closed||expires>now)continue;
+      // Match owns the committed activity timestamp and atomically closes an
+      // overdue game before any later command can proceed. No per-move
+      // Directory write or spectator heartbeat is needed.
+      try{
+        const game=(this.env.Match||this.ctx.exports.Match).getByName(r.id);
+        const status=await game.expireIdle(r.started);
+        const current=this.sql.exec("SELECT data FROM rooms WHERE id=?",r.id).toArray()[0];
+        if(!current)continue;
+        if(status.expired)this.#retire(JSON.parse(current.data),now);
+        else if(status.closed)this.close(r.id,status.closed);
+        else if(Number.isFinite(status.deadline))this.sql.exec("UPDATE rooms SET expires=? WHERE id=? AND expires=?",status.deadline,r.id,expires);
+      }catch{this.#schedule(now+30000);}
     }
-    if (this.sql.exec("SELECT count(*) n FROM rooms WHERE expires>0").one().n)
-      this.#schedule(now + 30000);
-    else if (this.sql.exec("SELECT count(*) n FROM guests").one().n)
-      this.#schedule(now + day);
+    const next=this.sql.exec("SELECT min(expires) AS at FROM rooms WHERE expires>0").one().at;
+    if(next!==null)this.#schedule(Math.max(now+1000,next));
+    if(this.sql.exec("SELECT count(*) AS n FROM rooms WHERE json_extract(data,'$.started') IS NULL").one().n)
+      this.#schedule(now+30000);
+    if(this.sql.exec("SELECT count(*) n FROM guests").one().n)
+      this.#schedule(now+day);
     const pending = this.sql.exec("SELECT id FROM retiring LIMIT 16").toArray();
     if (pending.length) this.#schedule(now + 10000);
     await Promise.all(pending.map(({ id }) => this.purge(id)));
     await Promise.all(this.sql.exec("SELECT id FROM retiring_observers LIMIT 16").toArray().map(({id})=>this.retireObservers(id)));
+  }
+  abandon(id) {
+    const row=this.sql.exec("SELECT data FROM rooms WHERE id=?",id).toArray()[0];
+    if(row){
+      this.#retire(JSON.parse(row.data),Date.now());
+      // Match may be the caller; avoid a cyclic RPC to dispose it here.
+      this.ctx.waitUntil(this.retireObservers(id));
+    }
   }
   close(id, reason) {
     const row = this.sql
@@ -247,13 +281,10 @@ export class Directory extends DurableObject {
     }
   }
   save(room, expires) {
-    this.#schedule(Date.now() + 30000);
-    this.sql.exec(
-      "INSERT OR REPLACE INTO rooms VALUES(?,?,?)",
-      room.id,
-      JSON.stringify(room),
-      room.started && !room.closed ? 0 : expires,
-    );
+    const now=Date.now();
+    const deadline=room.started&&!room.closed?(expires>0?expires:room.started+idleLimit):expires;
+    this.#schedule(Math.max(now+1,room.started?deadline:Math.min(deadline,now+30000)));
+    this.sql.exec("INSERT OR REPLACE INTO rooms VALUES(?,?,?)",room.id,JSON.stringify(room),deadline);
   }
   observer(op,b,token,scope,ip){
     return this.ctx.storage.transactionSync(()=>observeDirectory(this.sql,this.env,op,b,token,scope,ip));
@@ -511,7 +542,7 @@ export class Directory extends DurableObject {
       if (space(r) || !r.members.every((m) => m.ready)) return busy;
       r.started = now;
       r.invites = [];
-      r.expires = 0;
+      r.expires = now + idleLimit;
     } else return missing;
     this.save(r, r.expires);
     return { ok: true };
@@ -595,6 +626,23 @@ export class Match extends DurableObject {
       }
     }
   }
+  expireIdle(started) {
+    const now=Date.now(),row=this.sql.exec("SELECT data FROM snapshot WHERE id=1").toArray()[0];
+    const record=row?JSON.parse(row.data):null;
+    if(record?.closed==="abandoned")return {expired:true};
+    if(record?.closed)return {closed:record.closed};
+    const last=idleSince(record,started),deadline=last+idleLimit;
+    if(record&&record.lastHumanActivity===undefined){
+      record.lastHumanActivity=last;
+      this.sql.exec("UPDATE snapshot SET data=? WHERE id=1",JSON.stringify(record));
+    }
+    if(deadline>now)return {deadline};
+    if(record){
+      record.closed="abandoned";record.disposeAt=now+31*minute;
+      this.sql.exec("UPDATE snapshot SET data=? WHERE id=1",JSON.stringify(record));
+    }else this.retired=true;
+    return {expired:true};
+  }
   async disposeGame() {
     return this.ctx.blockConcurrencyWhile(async () => {
       this.retired = true;
@@ -641,7 +689,8 @@ export class Match extends DurableObject {
       const room=await directory.botRoom(record.roomId);
       if(room&&!this.retired&&this.sql.exec("SELECT id FROM snapshot").toArray().length){
         const result=this.#apply(room,null,{},"alarm");
-        if(result.closed)await directory.close(room.id,result.closed);
+        if(result.closed==="abandoned")await directory.abandon(room.id);
+        else if(result.closed)await directory.close(room.id,result.closed);
       }
     }
     await this.drain();
@@ -672,10 +721,19 @@ export class Match extends DurableObject {
           state: create(assignSeats(room.config)),
           memory: emptyTurn(),
           seen: room.members.map(() => room.started),
+          lastHumanActivity:room.started,
           next: 0,
         };
     if (record.schema !== activeVersion(room.config) || record.state.version !== record.schema) return fail(503, "Update required");
     const { state: s } = record;
+    const legacyActivity=record.lastHumanActivity===undefined;
+    record.lastHumanActivity=idleSince(record,room.started);
+    if(record.closed==="abandoned"||(!record.closed&&now>=record.lastHumanActivity+idleLimit)){
+      record.closed="abandoned";record.disposeAt=now+31*minute;
+      this.sql.exec("INSERT OR REPLACE INTO snapshot VALUES(1,?)",JSON.stringify(record));
+      this.scheduleGame(record,room);
+      return {...fail(410,"Game abandoned after inactivity"),closed:"abandoned"};
+    }
     // A delayed request carrying an older directory snapshot cannot undo
     // a replacement already observed by this match.
     const replaced = (record.replaced ??= []);
@@ -684,7 +742,7 @@ export class Match extends DurableObject {
     if (replaced.includes(actor)) return missing;
     // While resident, all six seats share exact heartbeat times. Persist
     // together on commands, departure or at most ten seconds apart on polls.
-    const changed=!row||record.roomId!==room.id||record.replaced.length!==this.lastReplaced;
+    const changed=!row||legacyActivity||record.roomId!==room.id||record.replaced.length!==this.lastReplaced;
     record.roomId=room.id;
     this.lastReplaced=record.replaced.length;
     if(this.seen)record.seen=record.seen.map((at,i)=>Math.max(at,this.seen[i]));
@@ -710,6 +768,9 @@ export class Match extends DurableObject {
       const entry = next.log.pop();
       record.state = next;
       record.memory = advance(record.memory, command.action);
+      // Only a verified, newly committed human command extends the lifetime.
+      // Retries, rejected commands, bots, polls and observers never extend it.
+      if(request&&command.actor<humans&&!replaced.includes(command.actor))record.lastHumanActivity=now;
       record.next = now + botDelay(next.phase);
       if (command.action.type === "offer") {
         record.deadline = now + 90000;

@@ -43,8 +43,11 @@ try{
  const command=await host("command",{id,command:{id:"opening",version:initial.view.version,actor:0,revision:initial.revision,action:{type:"start"}}});
  // No player polling after the human command; bot events drive the view.
  await viewer.locator("#turn-roll:not([hidden])").waitFor();
- const position=()=>viewer.evaluate(()=>{const r=q=>document.querySelector(q).getBoundingClientRect();const d=r("#turn-roll"),m=r("main"),n=r("#notice");return [d.x,d.y,m.y,m.height,n.height];});
- const before=await position();await viewer.waitForTimeout(2500);const after=await position();assert.deepEqual(after,before,"dice or map moved as notices changed");
+ await viewer.locator("#notice:not(:empty)").waitFor();
+ const position=()=>viewer.evaluate(()=>{const r=q=>document.querySelector(q).getBoundingClientRect();const d=r("#turn-roll"),m=r("main");return [d.x,d.y,m.x,m.y,m.width,m.height,document.querySelector("#map").getAttribute("viewBox")];});
+ const overlay=await viewer.evaluate(()=>{const n=document.querySelector("#notice"),m=document.querySelector("main").getBoundingClientRect();return{style:getComputedStyle(n).position,y:n.getBoundingClientRect().top,mapY:m.top};});
+ assert.equal(overlay.style,"absolute");assert.ok(Math.abs(overlay.y-overlay.mapY)<2);
+ const before=await position();await viewer.locator("#notice").waitFor({state:"hidden",timeout:25000});const after=await position();assert.deepEqual(after,before,"dice or map moved as notices changed");
  assert.equal(await viewer.locator("#turn-roll").isVisible(),true);
  assert.deepEqual(errors,[]);
  console.log(engine.name(),"stale-session persistent prompt, cancel/confirm, same nickname, independent bot dice and stationary notice/map passed.");

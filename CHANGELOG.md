@@ -1,3 +1,12 @@
+# 1.5.0-rc.3 — Final spectator layout and inactive games
+
+- Float transient public event messages over the top edge of the map. No empty notice row, map resize, or dice shift.
+- Put the public player boxes and spectator nickname in one header row; remove the redundant Watching label.
+- Retire active multiplayer games after 24 hours without a newly accepted human command, or immediately when all human players leave. Bot turns, polls and spectators do not extend the lifetime.
+- Retain explicit confirmation before relinquishing an unexpired seat belonging to the same nickname in another tab.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.5.0-rc.2 — Spectator acceptance refinements
 
 - Run bot decisions on the authoritative Match alarm even when player tabs are unfocused; pause at human decisions and retain player-private command validation.

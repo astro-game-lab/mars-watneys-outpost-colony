@@ -33,6 +33,7 @@ node test/dominion-browser.js
 node test/dominion-interactions.js
 node test/dominion-owner-rc2.js
 node test/dominion-owner-rc3.js
+node test/dominion-owner-rc4.js
 node test/dominion-geometry.js
 for engine in chromium webkit; do
   node test/dominion-live-browser.js "$engine"

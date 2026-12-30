@@ -1,3 +1,9 @@
+# 1.4.0-rc.4 — Board inspection and marker refinements
+
+- Add a small monochrome Marauder graphic to the arrival triangle, using Trading Station artwork sizing.
+- Reduce the droplet artwork within all three Pipeline marker states without changing the rings or the hit targets.
+- Prevent invalid Habitat site selection while retaining cost inspection for valid sites with insufficient resources and independent Guardian actions.
+
 # 1.4.0-rc.3 — Resource choice refinements
 
 - Use directly clickable resource-card faces, without a surrounding square button, for Supply rewards and special Trading Station placement.

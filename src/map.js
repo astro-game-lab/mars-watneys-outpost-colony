@@ -291,7 +291,9 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       route.map((p)=>{
         include(p,28,28);
         return group(p,'<circle class="raid-stop" r="5" stroke-width="2.5" fill="#ffd2a3"/>');
-      }).join("")+'</g>';
+      }).join("")+
+      group([(a[0]+end[0]+b[0])/3,(a[1]+end[1]+b[1])/3],
+        '<g class="raid-arrival-marker" style="filter:grayscale(1)" aria-hidden="true">'+stamp("assets/marauder.webp",fixture?25:36)+'</g>')+'</g>';
     art+=group(route[raidArrival?7:s.raid.position],'<g class="marauder" role="img" aria-label="Marauder">'+marauderArt()+'</g>');
   }
   for(const [piece,[x,row]] of Object.entries(fixture?.frame??{})){
@@ -358,7 +360,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     if(s.pipeline&&Object.hasOwn(s.pipeline.sites,id)){
       const built=s.pipeline.sites[id],state=s.pipeline.complete?"flowing":built?"built":"unbuilt";
       const at=offset(coords(t),41,-29),fill=state==="flowing"?"#4bc4ff":state==="built"?"#919ca1":"none";
-      art+=group(at,'<g class="pipeline-chit" data-state="'+state+'"><circle r="16" fill="#162636" stroke="#cfdbdc" stroke-width="2"/><path d="M0 -10C-4 -3 -9 2 -9 7A9 9 0 0 0 9 7C9 2 4 -3 0 -10Z" fill="'+fill+'" stroke="#c5e4eb" stroke-width="1.7"/></g>');
+      art+=group(at,'<g class="pipeline-chit" data-state="'+state+'"><circle r="16" fill="#162636" stroke="#cfdbdc" stroke-width="2"/><path transform="scale(.8)" d="M0 -10C-4 -3 -9 2 -9 7A9 9 0 0 0 9 7C9 2 4 -3 0 -10Z" fill="'+fill+'" stroke="#c5e4eb" stroke-width="1.7"/></g>');
       if(!targets.has(id))inspectTarget(at,"pipeline","Pipeline · "+(state==="flowing"?"Water flowing":state==="built"?"Built, awaiting network completion":"Ready two Guardians at this site to build."),16);
     }
     if(s.effect?.destination===id||s.effect?.kind==="number-source"&&selection===id)art+=group(coords(t),'<circle class="number-transfer" r="33" fill="none" stroke="#ffd54d" stroke-width="4"/>');

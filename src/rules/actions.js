@@ -142,6 +142,25 @@ function habitats(s, id) {
     .map((vertex) => ({ type: usesProgress(s) && s.phase==="initialHabitat" &&
       s.queue.length<=s.players.length ? "base" : "habitat", vertex }));
 }
+// A player may inspect an affordable or unaffordable Habitat site, but
+// never a structurally illegal vertex. Reuse the authoritative site rule
+// against only public geometry and state; no private deck or rank data.
+export function inspectableHabitat(s, id, vertex) {
+  if (!vertex || !["action", "roll"].includes(s.phase)) return false;
+  let state = s;
+  if (s.version === 4 && !s.scenario) {
+    const g = F.geometry(s);
+    const region = {home:g.regions.home, remote:g.regions.remote};
+    state = {...s, scenario:{
+      ...(s.pipeline?{pipeline:region}:{}),
+      ...(s.encounters?{encounters:region}:{}),
+      ...(s.outbreak?{outbreak:{occupied:Object.fromEntries(
+        Object.entries(s.outbreak.occupied).map(([k,n])=>[k,Array(n).fill(null)])
+      )}}:{})
+    }};
+  }
+  return habitats(state,id).some(a=>a.vertex===vertex);
+}
 function cards(s, p) {
   if (s.used) return [];
   const kinds = new Set(

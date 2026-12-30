@@ -5,7 +5,7 @@ import {ledgerFor} from "./profiles.js";
 import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
 import { geometry, roverCost, frontier } from "./rules/frontier.js";
-import { roads } from "./rules/actions.js";
+import { roads, inspectableHabitat } from "./rules/actions.js";
 import { online, layoutField } from "./online.js";
 import { soloHome } from "./solo-home.js";
 import { camera } from "./camera.js";
@@ -753,6 +753,12 @@ function inspect(id) {
     !roads(s, seat).some((a) => a.edge === id)
   )
     return;
+  // Empty vertices can still expose an unaffordable build cost, but only
+  // if the placement itself is valid. Guardian-specific legal actions
+  // remain available independently of Habitat distance/connection rules.
+  if (id?.startsWith("v") && !s.buildings[id] && !s.units?.[id] &&
+      !s.actions.some(a=>a.vertex===id && ["deploy","habitat"].includes(a.type)) &&
+      !inspectableHabitat(s,seat,id)) return choose();
   if (!id || selection === id) return choose();
   clear();
   selection = id;

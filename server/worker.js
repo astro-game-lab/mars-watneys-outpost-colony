@@ -630,7 +630,13 @@ export class Match extends DurableObject {
       if((record.disposeAt??0)<=Date.now()){await this.disposeGame();return;}
       this.arm(record.disposeAt);await this.drain();return;
     }
-    if(record.roomId){
+    // Publication also uses this alarm. Do not contact Directory or touch a
+    // live human decision merely to retry a spectator publication.
+    const id=decision(record.state);
+    const bot=id>=record.seen.length||record.replaced?.includes(id);
+    const due=Math.min(bot?record.next||0:Infinity,record.deadline||Infinity);
+    if(Number.isFinite(due)&&due>Date.now())this.arm(due);
+    if(record.roomId&&due<=Date.now()){
       const directory=(this.env.Directory||this.ctx.exports.Directory).getByName("v1");
       const room=await directory.botRoom(record.roomId);
       if(room&&!this.retired&&this.sql.exec("SELECT id FROM snapshot").toArray().length){

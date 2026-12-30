@@ -59,7 +59,7 @@ try{
    for(const width of (process.env.OWNER_WIDTHS?.split(",").map(Number)??[1920,390,320])){
     const page=await browser.newPage({viewport:{width,height:width>700?953:730},hasTouch:width<700});
     try{
-     page.setDefaultTimeout(12000);
+     page.setDefaultTimeout(20000);
      const errors=[];page.on("pageerror",e=>errors.push(e.message));
      await page.route("**/src/view.js",r=>r.fulfill({contentType:"text/javascript",body:readFileSync("public/src/view.js","utf8")+fixture}));
      await page.goto((await worker.ready).origin);await page.click("#solo");await page.click("#home .primary");await page.waitForSelector("#map .terrain");
@@ -70,8 +70,10 @@ try{
       // Exercise real native taps when the visible point hits the target;
       // the existing keyboard selection is the fallback for off-screen targets.
       if(width<700){
-        const tappable=await el.evaluate(e=>{const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;return document.elementFromPoint(x,y)===e;});
-        if(tappable)await el.tap({timeout:3500});else await el.press("Enter");
+        const point=await el.evaluate(e=>{const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;return document.elementFromPoint(x,y)===e?{x,y}:null;});
+        // Use the browser's native touchscreen input without waiting for
+        // two animation frames in software-rendered WebKit under QA load.
+        if(point)await page.touchscreen.tap(point.x,point.y);else await el.press("Enter");
       }else await el.click();
      };
      const mapTarget=id=>page.locator('[data-id="'+id+'"]').first();

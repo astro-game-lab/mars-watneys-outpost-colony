@@ -994,15 +994,18 @@ footer:not(:empty) {
   display: none;
 }
 #hand button.resource,
+#hand .secured-pods,
 body[data-phase] button.unit {
   width: 48px;
   height: 48px;
   min-width: 48px;
 }
-button .stack {
+button .stack,
+.secured-pods .stack {
   max-width: 46px;
 }
-button .face {
+button .face,
+.secured-pods .face {
   left: min(var(--offset), 14px) !important;
 }
 button.throw {
@@ -1084,7 +1087,8 @@ button.throw .die {
 /* Keep cards within their scrollable hand at 320px. */
 @media (max-width: 350px) {
   #dev button.dev,
-  #hand button.resource {
+  #hand button.resource,
+  #hand .secured-pods {
     width: 42px;
     height: 42px;
     min-width: 42px;
@@ -1154,6 +1158,8 @@ body[data-frontier] #info { flex-wrap:nowrap; justify-content:safe center; overf
 body[data-frontier] #info > * { flex-shrink:0 }
 body[data-frontier] #info .route-price { display:inline-flex;gap:4px;align-items:center }
 body[data-frontier] #info button img { width:32px;height:32px }
+#info .route-art { display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px }
+#info .route-art > :is(img,svg) { width:44px;height:44px;object-fit:contain }
 body[data-frontier] #info button[aria-pressed=true] { outline:2px solid #79fff0;outline-offset:-3px }
 .field.scenarioField { min-width:0; max-width:100%; flex-wrap:nowrap }
 .field.scenarioField #scenario { min-width:0; max-width:calc(100% - 5em); padding-inline:6px; text-overflow:ellipsis }
@@ -1169,6 +1175,7 @@ body[data-frontier] .info-dock { display:block; position:relative; flex:none }
   z-index:2;
   pointer-events:none;
   padding:5px 12px;
+  text-align:center;
   background:#1e2e39;
   color:var(--sun);
   border-bottom:1px solid var(--border);
@@ -1315,3 +1322,12 @@ body[data-phase] footer button.level:disabled {display:inline-flex;opacity:.55}
 
 /* Approved Money graphic fills a little more of the available card area. */
 :is([data-resource="lifeSupport"]) .face img {width:82%;height:72%}
+
+/* Secured Supply Pods are permanent, informational hand cards. Reuse the
+   exact resource-card face, grouping, stack offsets and responsive sizing. */
+#hand .secured-pods { display:flex;align-items:center;justify-content:center;flex:none;user-select:none }
+[data-resource="supply-pod"] { --paper:#566471 }
+[data-resource="supply-pod"] .face {
+  background:linear-gradient(150deg,#677583,#37434e);
+  box-shadow:inset 0 0 0 2px #e7e9eb,0 2px 2px #09111b80;
+}

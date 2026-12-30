@@ -36,16 +36,22 @@ const map = $("#map"),
   home = $("#home"),
   tools = $("#tools");
 let chitTimer;
+const infoDock = $("#info").parentElement;
+function clearChitNote() {
+  clearTimeout(chitTimer);
+  infoDock.querySelector(".chit-note")?.remove();
+}
 const crop = camera(map, (el) => {
   if(!el?.dataset.chit)return inspect(el?.dataset.id);
   if(!map.contains(el))return;
-  const info=$("#info");
-  info.querySelector(".chit-note")?.remove();
+  clearChitNote();
   const note=document.createElement("span");
   note.className="chit-note";
+  note.setAttribute("role","status");
   note.textContent=el.getAttribute("aria-label");
-  info.append(note);
-  clearTimeout(chitTimer);
+  // An absolutely positioned sibling cannot make an empty #info section
+  // nonempty or change the board crop.
+  infoDock.append(note);
   chitTimer=setTimeout(()=>note.remove(),5000);
 });
 const names = ["Vega", "Atlas", "Nova", "Luna"];
@@ -278,6 +284,7 @@ function choose(next = "") {
   render();
 }
 function homeScreen(setup = false) {
+  clearChitNote();
   handlers = [];
   gameMenu.remove();
   put("#crew", "<span>Local test table</span>");
@@ -879,12 +886,13 @@ function inspection() {
     legal(kind, (a) => a.vertex === id || a.edge === id),
   );
 }
+const routeArt=type=>'<span class="route-art">'+costArt(type)+'</span>';
 function routePanel(){
   if(mode==="relocate") return "Move Rover · Choose a highlighted edge"+close();
-  if(s.rovers[selection]===seat) return costArt("rover")+(s.fleet?.lanes[seat].armour.includes(selection)?"Armoured Rover":"Rover")+
+  if(s.rovers[selection]===seat) return routeArt("rover")+(s.fleet?.lanes[seat].armour.includes(selection)?"Armoured Rover":"Rover")+
     (legal("moveRover",a=>a.from===selection)?
       btn("Move Rover",()=>{mode="relocate";render();},false,"primary"):" · Cannot move")+close();
-  if(s.roads[selection]===seat) return costArt("road")+"Road"+close();
+  if(s.roads[selection]===seat) return routeArt("road")+"Road"+close();
   return s.actions.filter(a=>a.edge===selection && ["road","rover"].includes(a.type))
     .map(a=>'<span class="route-price">'+
       (s.phase==="action"?bin(a.type==="road"?costs.road:roverCost,mine().hand):"")+
@@ -1505,7 +1513,8 @@ function bottom() {
     },!["action","roll"].includes(s.phase),"level",pretty(k)+" level "+p.tracks[k])).join("");
     if(has("supplyExchange"))dev+=btn("Supply",()=>send(legal("supplyExchange")));
   }
-  if(s.supplyPods?.secured[seat])dev+='<span class="holding" aria-label="Secured Supply Pods">'+btn('<img alt="" src="'+sprite("assets/supply-pod.svg")+'">'.repeat(s.supplyPods.secured[seat]),()=>{message="Secured Supply Pods · "+s.supplyPods.secured[seat]+" / 4";render();},false,"project-stack","Secured Supply Pods "+s.supplyPods.secured[seat])+'</span>';
+  const retained=s.supplyPods?.secured[seat]??0;
+  const secured=retained?'<span class="secured-pods" role="img" aria-label="Secured Supply Pods '+retained+'">'+stack("supply-pod",retained,retained,"assets/supply-pod.svg")+'</span>':"";
   const own=s.projects?.[seat];
   const showProjects=()=>choose(mode==="projects"?"":"projects");
   if(own)dev+=btn(projectArt(own.id).repeat(Math.max(1,own.level)),showProjects,false,
@@ -1530,7 +1539,7 @@ function bottom() {
       ((has("reserve")||has("construct"))?btn(projectArt(own?.id??0),()=>choose("projects"),
         false,has("construct")?"primary":"",has("construct")?"Construct level":"Projects"):"")+
       "</div><div id='hand'>" +
-      resources +
+      resources + secured +
       (dev ? '<div id="dev">' + dev + "</div>" : "") +
       "</div><div id='actions'>" +
       btn(
@@ -1658,6 +1667,7 @@ function fitCrew() {
 }
 window.addEventListener("resize", fitCrew);
 function render() {
+  clearChitNote();
   document.body.toggleAttribute("data-frontier",frontier(s));
   if(usesProgress(s)){
     const guide=$("#guides .guide:nth-child(3) .guide-copy");
@@ -1705,7 +1715,8 @@ function render() {
   // The cost panel identifies a site even before rolling or when short of cards.
   const marked =
     s.phase === "pirate" || s.phase==="effect" || s.phase==="progress" || mode==="march" || mode==="claimBase" || mode==="route" || mode==="relocate" || mode==="recover" ||
-    (mode === "inspect" && info.querySelector(".cost-caption"))
+    (mode === "inspect" && (info.querySelector(".cost-caption") ||
+      (usesProgress(s) && info.querySelector(".dismiss"))))
       ? selection
       : "";
   const key = [s.revision, marked, locked, landing, seat, s.version>=2?mode:"",usesProgress(s)&&raidArrivalShown].join("|");

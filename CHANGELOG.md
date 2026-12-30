@@ -1,3 +1,11 @@
+# 1.4.0-rc.2 — Owner acceptance refinements
+
+- Constrain selected Rover/Road artwork to normal contextual-panel size.
+- Render special chit explanations without a redundant empty top dock or camera shift.
+- Highlight the selected Guardian deployment vertex distinctly before confirmation.
+- Render secured Supply Pods as display-only, resource-sized opaque stacked cards beside the hand.
+- Add packaged desktop/mobile browser regressions covering these interactions.
+
 # 1.4.0-rc.1 — Dominion and Sentinel Outbreak
 
 - Add Dominion, combining Frontier routes and exploration with the Ascendancy commodity economy, development tracks, Guardians, specialist Bases, progress cards and Marauder defence on a single Martian map.

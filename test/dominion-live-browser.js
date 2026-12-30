@@ -29,7 +29,9 @@ try{
       if(x.duplicate)duplicates++;
       views[i]=x;if(r.url().endsWith("/command"))responses.push(x);
     });
-    await p.goto(url);await p.waitForSelector("#crew .guest");
+    await p.goto(url);
+    // Wait for actual server-issued nickname, not the initial ellipsis.
+    await p.waitForFunction(()=>/^[A-Za-z]{1,9}[0-9]{3,5}$/.test(document.querySelector("#crew .guest")?.textContent??""));
    }
    const host=pages[0];await click(host,"Start multiplayer game");await host.selectOption("#total",String(seats));
    await host.selectOption("#gameType",gameType);assert.equal(await host.locator("#scenario option").count(),10);
@@ -38,7 +40,7 @@ try{
    const name=new RegExp((gameType==="dominion"?"Dominion":"Frontier")+" · "+title);
    await host.getByText(name).waitFor();
    for(const p of pages.slice(1)){
-    if(invite){await host.fill("#invite",await p.locator("#crew .guest").innerText());await click(host,"Invite");await p.getByText(name).waitFor();await click(p,"Accept");}
+    if(invite){await host.fill("#invite",await p.locator("#crew .guest").innerText());await click(host,"Invite");await host.getByText("Invitation sent",{exact:true}).waitFor();await p.getByText(name).waitFor();await click(p,"Accept");}
     else{await click(p,"Join multiplayer game");await p.locator(".game-row").filter({hasText:name}).click();await click(p,"Join game");}
     await click(p,"Ready");
    }

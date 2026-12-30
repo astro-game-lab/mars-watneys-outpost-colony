@@ -28,20 +28,40 @@ export async function verifyAccessJWT(jwt,issuer,audience,keys,now=Date.now()){
   }catch{return null;}
 }
 let keyCache;
+// The Access assertion is normally forwarded by the edge. Workers Static Assets
+// can sit between Access and this handler, so also recognize the signed app cookie.
+// Both are independently validated against this application's issuer, audience,
+// expiration, signing key and email allowlist. Never trust an unsigned email header.
 export async function accessIdentity(req,env){
   const issuer=env.ACCESS_ISSUER,aud=env.ACCESS_AUDIENCE;
-  if(typeof issuer!=="string"||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||!aud)return null;
-  const jwt=req.headers.get("Cf-Access-Jwt-Assertion");
+  const failed=reason=>{console.warn("Colony device approval: "+reason);return null;};
+  if(typeof issuer!=="string"||!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||!aud)return failed("configuration");
+  const header=req.headers.get("Cf-Access-Jwt-Assertion");
+  const cookies=(req.headers.get("Cookie")||"").split(";").map(x=>x.trim()).filter(x=>x.startsWith("CF_Authorization=")).map(x=>x.slice("CF_Authorization=".length));
+  // Ambiguous duplicate cookies must not select an arbitrary identity.
+  const tokens=[...new Set([header,...(cookies.length===1?cookies:[])].filter(Boolean))];
+  if(!tokens.length)return failed("assertion missing");
   try{
-    if(!keyCache||keyCache.issuer!==issuer||keyCache.until<Date.now()){
+    const refresh=async()=>{
       const r=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error"});
-      if(!r.ok)return null;const j=await r.json();if(!Array.isArray(j.keys))return null;
-      keyCache={issuer,until:Date.now()+5*minute,keys:j.keys};
+      if(!r.ok)return false;
+      const j=await r.json();if(!Array.isArray(j.keys))return false;
+      keyCache={issuer,until:Date.now()+5*minute,keys:j.keys};return true;
+    };
+    if(!keyCache||keyCache.issuer!==issuer||keyCache.until<Date.now()){
+      if(!await refresh())return failed("signing keys unavailable");
     }
-    let id=await verifyAccessJWT(jwt,issuer,aud,keyCache.keys);
-    if(!id){keyCache=null;return null;}
-    return allow(env,id.email)?id:null;
-  }catch{return null;}
+    let identities=(await Promise.all(tokens.map(jwt=>verifyAccessJWT(jwt,issuer,aud,keyCache.keys)))).filter(Boolean);
+    if(!identities.length){
+      // Access can rotate certificates before the five-minute cache expires.
+      if(!await refresh())return failed("signing keys unavailable");
+      identities=(await Promise.all(tokens.map(jwt=>verifyAccessJWT(jwt,issuer,aud,keyCache.keys)))).filter(Boolean);
+    }
+    if(!identities.length)return failed("assertion invalid");
+    if(identities.some(id=>id.email!==identities[0].email))return failed("conflicting assertions");
+    const id={email:identities[0].email,expires:Math.min(...identities.map(x=>x.expires))};
+    return allow(env,id.email)?id:failed("email not permitted");
+  }catch{return failed("verification unavailable");}
 }
 const nouns="Viking Comet Rover Moon Atlas Ion Solar Dust Orbit Star Rocket Meteor Echo Lander Crater Pilot Aurora Terra Ridge Stone Falcon Light Dawn Ice Cloud".split(" ");
 const int=n=>crypto.getRandomValues(new Uint32Array(1))[0]%n;
@@ -97,7 +117,9 @@ export function nativeAuth(sql,env,op,b,ip,now=Date.now()){
   }
   if(op==="device/approve"){
     const pair=q("SELECT * FROM device_pairs WHERE code=? AND expires>? AND approved=0",b.code,now)[0];
-    if(!pair||!b.identity||!allow(env,b.identity.email)||pair.email!==b.identity.email||b.identity.expires<=now)return missing();
+    if(!pair||!b.identity||!allow(env,b.identity.email)||pair.email!==b.identity.email||b.identity.expires<=now){
+      console.warn("Colony device approval: challenge or identity mismatch");return missing();
+    }
     sql.exec("UPDATE device_pairs SET approved=1,grant_until=? WHERE code=?",Math.min(b.identity.expires,now+day),pair.code);
     return {approved:true};
   }

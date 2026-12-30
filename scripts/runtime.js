@@ -21,7 +21,7 @@ export async function runtime(path, port = 0, script, testProfiles, nativeTest=f
             path: file + ".js",
             contents: i === 0 ? script : file === "src/profiles" ? testProfiles : file==="server/spectator-auth"?testAuth:undefined,
           })),
-      bindings:{SPECTATOR_ENABLED:"1",...(nativeTest?{NATIVE_TESTERS:"tester@example.invalid",NATIVE_APPROVAL_URL:"https://colony.example.invalid/api/spectator/v1/device/pair"}:{})},
+      bindings:{SPECTATOR_ENABLED:"1",...(nativeTest?{NATIVE_TESTERS:"tester@example.invalid",ACCESS_ISSUER:"https://test.cloudflareaccess.com",ACCESS_AUDIENCE:"test-app",NATIVE_APPROVAL_URL:"https://colony.example.invalid/api/spectator/v1/device/pair"}:{})},
       durableObjects: {
         Directory: { className: "Directory", useSQLite: true },
         Match: { className: "Match", useSQLite: true },

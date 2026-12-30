@@ -1,8 +1,23 @@
 // Non-browser integration against a separate Worker with only Directory + SpectatorHub bindings.
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {runtime} from "../scripts/runtime.js";
-const mf=await runtime(false,0,undefined,undefined,true),origin=(await mf.ready).origin;
-const native=await mf.getWorker("native"),dir=(await mf.getDurableObjectNamespace("Directory","web")).getByName("v1");
+const {privateKey,publicKey}=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+const jwk={...await crypto.subtle.exportKey("jwk",publicKey),kid:"test"};
+// Stub only the external signing-key endpoint, not the verifier or approval RPC.
+const auth=readFileSync(new URL("../server/spectator-auth.js",import.meta.url),"utf8")+
+  '\nconst fetch=async url=>{if(url!=="https://test.cloudflareaccess.com/cdn-cgi/access/certs")throw Error("Unexpected URL");return Response.json({keys:'+JSON.stringify([jwk])+'});};';
+const mf=await runtime(false,0,undefined,undefined,true,auth),origin=(await mf.ready).origin;
+const native=await mf.getWorker("native");
+const enc=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
+async function assertion(email){
+ const prefix=enc({alg:"RS256",kid:"test"})+"."+enc({iss:"https://test.cloudflareaccess.com",aud:["test-app"],exp:Math.floor(Date.now()/1000)+3600,email,sub:"test"});
+ return prefix+"."+Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey,new TextEncoder().encode(prefix))).toString("base64url");
+}
+const approve=async(code,headers,status)=>{
+ const body=JSON.stringify({code}),r=await fetch(origin+"/api/spectator/v1/device/approve",{method:"POST",headers:{Origin:origin,"X-Colony":"1","Content-Type":"application/json","Content-Length":String(body.length),...headers},body});
+ assert.equal(r.status,status);return r.json();
+};
 const POST=async(op,b={},token="",status=200)=>{
  const body=JSON.stringify(b);const r=await native.fetch("https://tv.example.invalid/api/spectator/v1/"+op,{method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(body.length),...(token?{Authorization:"Bearer "+token}:{})},body});
  const j=await r.json();assert.equal(r.status,status,op+" "+JSON.stringify(j));return j;
@@ -12,10 +27,9 @@ try{
  await POST("home",{},"",401);
  const challenge=await POST("auth/device/start",{email:"tester@example.invalid"});
  assert.ok(challenge.device&&challenge.verificationUrl);
- // The approved Access JWT is independently signature/audience/claim tested.
- // Simulate that already-verified server-side result at the trusted DO RPC boundary.
- assert.equal((await dir.device("device/approve",{code:challenge.code,identity:{email:"attacker@example.invalid",expires:Date.now()+3600000}},"test")).status,404);
- assert.ok((await dir.device("device/approve",{code:challenge.code,identity:{email:"tester@example.invalid",expires:Date.now()+3600000}},"test")).approved);
+ await approve(challenge.code,{"Cf-Access-Authenticated-User-Email":"tester@example.invalid"},404);
+ await approve(challenge.code,{"Cf-Access-Jwt-Assertion":await assertion("attacker@example.invalid")},404);
+ assert.ok((await approve(challenge.code,{Cookie:"CF_Authorization="+await assertion("tester@example.invalid")},200)).approved);
  await sleep(5100);
  const session=await POST("auth/device/status",{device:challenge.device,code:challenge.code});
  assert.ok(session.access&&session.refresh&&session.name);
@@ -41,5 +55,5 @@ try{
  const refreshed=await POST("auth/refresh",{refresh:session.refresh});assert.equal(refreshed.name,session.name);
  await POST("home",{},session.access,401);
  await POST("auth/revoke",{},refreshed.access);await POST("home",{},refreshed.access,401);
- console.log("Native Worker: email pairing, scoped token, shared name, private invite, cross-Worker WebSocket, refresh/revoke all passed; production Access approval must be verified on host.");
+ console.log("Native Worker: email pairing, scoped token, shared name, private invite, cross-Worker WebSocket, refresh/revoke all passed; browser approval endpoint verified with signed test cookie; production Access approval must be verified on host.");
 }finally{await mf.dispose();}

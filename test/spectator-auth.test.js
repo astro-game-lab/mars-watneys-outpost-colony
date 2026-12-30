@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {allocateGuest,initIdentity,nativeAuth,nativeIdentity,verifyAccessJWT,secret,digest} from "../server/spectator-auth.js";
+import {allocateGuest,initIdentity,nativeAuth,nativeIdentity,verifyAccessJWT,accessIdentity,secret,digest} from "../server/spectator-auth.js";
 import {inviteSpectator,observeDirectory,watchLists} from "../server/spectator-directory.js";
 function memory(){
  const db=new DatabaseSync(":memory:");
@@ -54,6 +54,31 @@ test("JWT verification checks signature, application audience, email and expirat
  assert.equal(await verifyAccessJWT(jwt,issuer,"wrong",[jwk],now),null);
  assert.equal(await verifyAccessJWT(jwt,issuer,audience,[jwk],now+700000),null);
  assert.equal(await verifyAccessJWT(jwt.slice(0,-4)+"zzzz",issuer,audience,[jwk],now),null);
+});
+test("device approval recognizes only signed Access app assertions and cookies",async t=>{
+ const {privateKey,publicKey}=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+ const jwk={...await crypto.subtle.exportKey("jwk",publicKey),kid:"cookie-key"};
+ const issuer="https://cookie-test.cloudflareaccess.com",audience="app",email="tester@example.invalid";
+ const env={ACCESS_ISSUER:issuer,ACCESS_AUDIENCE:audience,NATIVE_TESTERS:email};
+ const enc=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
+ async function sign(overrides={}){
+   const prefix=enc({alg:"RS256",kid:jwk.kid})+"."+enc({iss:issuer,aud:[audience],exp:Math.floor(Date.now()/1000)+600,email,sub:"subject",...overrides});
+   return prefix+"."+Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey,new TextEncoder().encode(prefix))).toString("base64url");
+ }
+ t.mock.method(globalThis,"fetch",async url=>{assert.equal(url,issuer+"/cdn-cgi/access/certs");return Response.json({keys:[jwk]});});
+ const req=headers=>new Request("https://colony.example.invalid/api/spectator/v1/device/approve",{headers});
+ const jwt=await sign();
+ assert.equal((await accessIdentity(req({"Cf-Access-Jwt-Assertion":jwt}),env)).email,email);
+ assert.equal((await accessIdentity(req({Cookie:"other=foo; CF_Authorization="+jwt}),env)).email,email);
+ assert.equal((await accessIdentity(req({"Cf-Access-Jwt-Assertion":"invalid",Cookie:"CF_Authorization="+jwt}),env)).email,email);
+ assert.equal(await accessIdentity(req({Cookie:"CF_Authorization="+await sign({aud:["wrong"]})}),env),null);
+ assert.equal(await accessIdentity(req({Cookie:"CF_Authorization="+await sign({exp:1})}),env),null);
+ assert.equal(await accessIdentity(req({Cookie:"CF_Authorization="+jwt.slice(0,-10)+"abcdefghij"}),env),null);
+ assert.equal(await accessIdentity(req({"Cf-Access-Authenticated-User-Email":email}),env),null);
+ assert.equal(await accessIdentity(req({Cookie:"CF_Authorization="+jwt}),{...env,NATIVE_TESTERS:""}),null);
+ assert.equal(await accessIdentity(req({Cookie:"CF_Authorization="+jwt+"; CF_Authorization="+jwt}),env),null);
+ const other=await sign({email:"other@example.invalid"});
+ assert.equal(await accessIdentity(req({"Cf-Access-Jwt-Assertion":other,Cookie:"CF_Authorization="+jwt}),env),null);
 });
 test("private watch authorization independent of Join and player membership",()=>{
  const {sql,db}=memory(),now=1000;

@@ -1,3 +1,10 @@
+# 1.5.0-rc.4 — Native device authorization
+
+- Verify the signed Cloudflare Access app cookie when the authorization assertion is not forwarded; preserve signature, issuer, audience, email, expiration and scope checks.
+- Reject conflicting signed identities and retain generic rejection responses. Log only non-identifying failure categories.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.5.0-rc.3 — Final spectator layout and inactive games
 
 - Float transient public event messages over the top edge of the map. No empty notice row, map resize, or dice shift.

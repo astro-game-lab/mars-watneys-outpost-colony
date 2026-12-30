@@ -1,3 +1,9 @@
+# 1.4.0-rc.3 — Resource choice refinements
+
+- Use directly clickable resource-card faces, without a surrounding square button, for Supply rewards and special Trading Station placement.
+- Clarify the station interaction: choose a location and resource for a trading station.
+- Verify selection, accessibility, and card geometry in packaged browser tests.
+
 # 1.4.0-rc.2 — Owner acceptance refinements
 
 - Constrain selected Rover/Road artwork to normal contextual-panel size.

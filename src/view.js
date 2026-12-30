@@ -1007,6 +1007,11 @@ function advancedInfo(){
   }
 }
 const rewardNames={one:"One resource",two:"Two resources",bundle:"One Food, Oxygen and Materials",progress:"One progress card",routes:"Two free routes"};
+// Resource cards are the action target; keep the card artwork and accessible
+// button semantics without an extra button frame.
+function effectResource(k,a){
+  return btn(stack(k,1),()=>send(a),false,"effect-card",label(k));
+}
 function effectPanel(){
   const e=s.effect,actions=s.actions.filter(a=>a.type==="effectChoose");
   if(e.kind==="pod-choice")return "Supply reward · "+rewardNames[e.reward]+actions.map(a=>{
@@ -1018,13 +1023,14 @@ function effectPanel(){
     return "Move a production number · "+(a?"Confirm the selected source": "Select a highlighted source hex")+(a?btn("Confirm",()=>send(a),false,"primary"):"");
   }
   if(["route","edge","vertex","tile"].includes(e.kind)){
-    return "Choose a highlighted "+(e.kind==="route"?"route":e.kind)+actions.filter(a=>String(a.target).split("|")[1]===selection).map(a=>{
-      const k=a.target.split("|")[0];return btn(resourcesFor().includes(k)?stack(k,1):pretty(k),()=>send(a),false,"primary",pretty(k));
+    const prompt=e.kind==="edge"?"Choose a location and resource for a trading station":"Choose a highlighted "+(e.kind==="route"?"route":e.kind);
+    return '<span class="effect-prompt">'+prompt+'</span>'+actions.filter(a=>String(a.target).split("|")[1]===selection).map(a=>{
+      const k=a.target.split("|")[0];return resourcesFor().includes(k)?effectResource(k,a):btn(pretty(k),()=>send(a),false,"primary",pretty(k));
     }).join("");
   }
-  return "Scenario reward · Choose "+(e.kind==="track"?"a progress deck":e.kind==="resource"?"a resource":"a card")+actions.map(a=>{
+  return '<span class="effect-prompt">Scenario reward · Choose '+(e.kind==="track"?"a progress deck":e.kind==="resource"?"a resource":"a card")+'</span>'+actions.map(a=>{
     const k=a.target,card=s.progress?.[seat]?.hand.find(c=>c.id===k);
-    return btn(resourcesFor().includes(k)?stack(k,1):icon(card?.key??k),()=>send(a),false,"primary",resourcesFor().includes(k)?label(k):pretty(card?.key??k));
+    return resourcesFor().includes(k)?effectResource(k,a):btn(icon(card?.key??k),()=>send(a),false,"primary",pretty(card?.key??k));
   }).join("");
 }
 function instructions() {

@@ -21,9 +21,12 @@ async function post(op,data={}){
 }
 const errors=[];
 try{
- await post("home");const viewer=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+ const viewer=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
  viewer.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
  for(const [i,config] of configs.entries()){
+   // Each fixture represents a fresh host document and credential; leaving
+   // a match retires its page proof, and the per-guest create limit is six.
+   cookie="";page=crypto.randomUUID();proof=crypto.randomUUID();await post("home");
    const {room:{id}}=await post("create",{...config,seats:3,bots:["Easy","Easy"],private:false,fair:true});
    await post("start",{id});const initial=await post("poll",{id});
    await viewer.setViewportSize({width:i%2?1920:390,height:i%2?1080:844});

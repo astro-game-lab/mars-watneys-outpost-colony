@@ -46,6 +46,7 @@ PROFILE=uncharted-lands:6:variable node test/dominion-live.js
 node test/spectator-live.js
 node test/spectator-terminal.js
 node test/spectator-native.js
+node test/spectator-multi-room.js
 for engine in chromium webkit; do
   node test/spectator-browser.js "$engine"
   node test/spectator-profile-browser.js "$engine"

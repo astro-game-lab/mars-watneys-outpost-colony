@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {runtime} from '../scripts/runtime.js';
+const mf=await runtime(false),origin=(await mf.ready).origin;const pause=ms=>new Promise(r=>setTimeout(r,ms));const webs=[];
+function client(ip){let cookie="",page=crypto.randomUUID(),proof=crypto.randomUUID();const headers=()=>({Origin:origin,Cookie:cookie,"Content-Type":"application/json","X-Colony":"1","X-Colony-Page":page,"X-Colony-Seat":proof,"CF-Connecting-IP":ip});return {async post(op,b={},watch=false,status=200){let r=await fetch(origin+(watch?"/api/spectator/v1/":"/api/v1/")+op,{method:'POST',headers:headers(),body:JSON.stringify(b)});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];let j=await r.json();assert.equal(r.status,status,op+JSON.stringify(j));return j;},async stream(id,ticket,status=101){let r=await mf.dispatchFetch(origin+"/api/spectator/v1/stream?id="+id,{headers:{Origin:origin,Cookie:cookie,Upgrade:"websocket","Sec-WebSocket-Protocol":"colony.v1, ticket."+ticket,"CF-Connecting-IP":ip}});assert.equal(r.status,status);if(status!==101)return;let frames=[],ws=r.webSocket;ws.addEventListener('message',e=>frames.push(JSON.parse(e.data)));ws.accept();webs.push(ws);return frames;}}}
+const hosts=[client('192.0.2.1'),client('192.0.2.2')];
+try{
+const rooms=await Promise.all(hosts.map(async(h,i)=>{let {name}=await h.post('home');let {room:{id}}=await h.post('create',{seats:3,bots:['Easy','Easy'],fair:true,private:false,mode:'fixed'});await h.post('start',{id});let x=await h.post('poll',{id});return {id,name,x,h};}));
+const viewers=await Promise.all(Array.from({length:20},async(_,i)=>{let c=client('198.51.100.'+(i+1));await c.post('home');let room=rooms[i%2],other=rooms[1-i%2];let home=await c.post('home',{},true);assert.equal(home.watchable.length,2);let a=await c.post('admit',{id:room.id},true);await c.stream(other.id,a.ticket,404);return {room,frames:await c.stream(room.id,a.ticket)};}));
+for(let k=0;k<100&&viewers.some(v=>!v.frames.some(f=>f.snapshot));k++)await pause(40);
+assert.ok(viewers.every(v=>v.frames.some(f=>f.snapshot)));
+await Promise.all(rooms.map(async room=>{let {x,id,h}=room;let a=x.view.actions.find(a=>a.type==='roll')??x.view.actions[0];for(let i=0;!a&&i<100;i++){await pause(300);x=await h.post('poll',{id});a=x.view.actions.find(a=>a.type==='roll')??x.view.actions[0];}assert.ok(a, 'host legal action available');room.next=await h.post('command',{id,command:{version:x.view.version,id:crypto.randomUUID(),actor:x.seat,revision:x.revision,action:a}});}));
+for(let k=0;k<100&&viewers.some(v=>!v.frames.some(f=>f.snapshot?.view.revision===v.room.next.revision));k++)await pause(40);
+for(let v of viewers){assert.ok(v.frames.every(f=>f.matchId===v.room.id));assert.ok(v.frames.some(f=>f.snapshot?.view.revision===v.room.next.revision));assert.ok(v.frames.flatMap(f=>f.events??[]).length>0);}
+console.log('PASS 2 concurrently updated matches, 20 observers, cross-room tickets rejected, all events and snapshots isolated');
+}finally{for(let ws of webs)ws.close();await mf.dispose();}

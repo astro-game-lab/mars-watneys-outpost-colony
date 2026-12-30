@@ -1,3 +1,10 @@
+# 1.5.0-rc.6 — Dedicated TV authorization listener
+
+- Isolate TV approval on a protected Worker without static assets; validate Cloudflare's runtime-provided Access audience and verified email, then authorize only the matching device challenge.
+- Preserve the QR-ready login, 30-day bounded grant, rotating tokens, Directory allowlist and all game behavior.
+
+Restricted owner-test candidate; not a stable release.
+
 # 1.5.0-rc.5 — QR-ready TV pairing and authorization lifetime
 
 - Use a QR-ready protected approval URL that prefills the eight-digit device code while keeping explicit approval and manual fallback.

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {allocateGuest,initIdentity,nativeAuth,nativeIdentity,verifyAccessJWT,accessIdentity,secret,digest} from "../server/spectator-auth.js";
+import {allocateGuest,initIdentity,nativeAuth,nativeIdentity,verifyAccessJWT,accessIdentity,accessContextIdentity,secret,digest} from "../server/spectator-auth.js";
 import {inviteSpectator,observeDirectory,watchLists} from "../server/spectator-directory.js";
 function memory(){
  const db=new DatabaseSync(":memory:");
@@ -96,6 +96,16 @@ test("device approval recognizes only signed Access app assertions and cookies",
  assert.equal(await accessIdentity(req({Cookie:"CF_Authorization="+jwt+"; CF_Authorization="+jwt}),env),null);
  const other=await sign({email:"other@example.invalid"});
  assert.equal(await accessIdentity(req({"Cf-Access-Jwt-Assertion":other,Cookie:"CF_Authorization="+jwt}),env),null);
+});
+test("isolated Access context uses only the authenticated audience and human identity",async()=>{
+ const now=1000000,env={ACCESS_AUDIENCE:"colony",NATIVE_TESTERS:"tester@example.invalid"};
+ const context=(aud,identity)=>({access:{aud,getIdentity:async()=>identity}});
+ assert.equal(await accessContextIdentity({},env,now),null);
+ assert.equal(await accessContextIdentity(context("wrong",{email:"tester@example.invalid"}),env,now),null);
+ assert.equal(await accessContextIdentity(context("colony",{email:"other@example.invalid"}),env,now),null);
+ assert.equal(await accessContextIdentity(context("colony",{email:"tester@example.invalid",service_token_id:"service"}),env,now),null);
+ assert.equal(await accessContextIdentity({access:{aud:"colony",getIdentity:async()=>{throw Error()}}},env,now),null);
+ assert.deepEqual(await accessContextIdentity(context("colony",{email:"Tester@example.invalid"}),env,now),{email:"tester@example.invalid",expires:now+30*86400000});
 });
 test("private watch authorization independent of Join and player membership",()=>{
  const {sql,db}=memory(),now=1000;

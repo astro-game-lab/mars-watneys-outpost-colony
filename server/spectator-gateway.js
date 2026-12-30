@@ -1,5 +1,5 @@
 // The native listener uses only Directory and SpectatorHub bindings. No player endpoint.
-import {digest,secret,accessIdentity,error,missing} from "./spectator-auth.js";
+import {digest,secret,accessIdentity,accessContextIdentity,error,missing} from "./spectator-auth.js";
 const prefix="/api/spectator/v1/";
 
 const token=(req,scope)=>scope==="native"?(/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get("Authorization")||"")?.[1]||""):
@@ -16,8 +16,9 @@ const html=(status,code="")=>new Response(status===200? `<!doctype html><html><h
 export async function spectatorFetch(req,env,ctx,scope="web"){
   const url=new URL(req.url),op=url.pathname.slice(prefix.length);
   if(!enabled(env,url)||!url.pathname.startsWith(prefix)||(!local(url)&&url.protocol!=="https:"))return response(missing());
-  if(scope==="web"&&op==="device/pair"&&req.method==="GET")return html(200,/^\d{8}$/.test(url.searchParams.get("code")||"")?url.searchParams.get("code"):"");
-  if(scope==="web"&&(req.headers.get("Origin")!==url.origin||op!=="stream"&&req.headers.get("X-Colony")!=="1"))return response(error(403,"Same origin required"));
+  if(scope==="approval"&&(!["device/pair","device/approve"].includes(op)||!env.ACCESS_AUDIENCE||ctx.access?.aud!==env.ACCESS_AUDIENCE))return response(missing());
+  if((scope==="web"||scope==="approval")&&op==="device/pair"&&req.method==="GET")return html(200,/^\d{8}$/.test(url.searchParams.get("code")||"")?url.searchParams.get("code"):"");
+  if((scope==="web"||scope==="approval")&&(req.headers.get("Origin")!==url.origin||op!=="stream"&&req.headers.get("X-Colony")!=="1"))return response(error(403,"Same origin required"));
   if(scope==="native"&&req.headers.has("Cookie"))return response(error(403,"Native credentials required"));
   const directory=(env.Directory||ctx.exports.Directory).getByName("v1");
   const ip=await digest(req.headers.get("CF-Connecting-IP")||"local");
@@ -37,8 +38,9 @@ export async function spectatorFetch(req,env,ctx,scope="web"){
         "Sec-WebSocket-Protocol":"colony.v1","X-Colony-Grant":JSON.stringify(grant),"X-Colony-Since":String(Number.isSafeInteger(cursor)&&cursor>=0?cursor:0)}}));
     }
     let b;try{b=await body(req);}catch{return response(error(400,"Invalid request"));}
-    if(scope==="web"&&op==="device/approve"){
-      const identity=await accessIdentity(req,env);
+    if((scope==="web"||scope==="approval")&&op==="device/approve"){
+      const identity=scope==="approval"?await accessContextIdentity(ctx,env):await accessIdentity(req,env);
+      if(scope==="approval"&&!identity)console.warn("Colony device approval: authenticated context rejected");
       if(!identity||typeof b.code!=="string"||!/^\d{8}$/.test(b.code))return response(missing());
       return response(await directory.device("device/approve",{code:b.code,identity},ip));
     }

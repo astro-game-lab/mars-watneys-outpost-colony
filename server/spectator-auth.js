@@ -63,6 +63,18 @@ export async function accessIdentity(req,env){
     return allow(env,id.email)?id:failed("email not permitted");
   }catch{return failed("verification unavailable");}
 }
+// The dedicated approval Worker is directly invoked through Cloudflare Access.
+// ctx.access is platform-provided (not a request header or caller input).
+// A successful verified request authorizes a separate, bounded TV grant.
+export async function accessContextIdentity(ctx,env,now=Date.now()){
+  try{
+    if(!env.ACCESS_AUDIENCE||ctx?.access?.aud!==env.ACCESS_AUDIENCE||typeof ctx.access.getIdentity!=="function")return null;
+    const identity=await ctx.access.getIdentity();
+    const email=norm(identity?.email);
+    if(!EMAIL.test(email)||identity?.service_token_id||!allow(env,email))return null;
+    return {email,expires:now+grantDuration};
+  }catch{return null;}
+}
 const nouns="Viking Comet Rover Moon Atlas Ion Solar Dust Orbit Star Rocket Meteor Echo Lander Crater Pilot Aurora Terra Ridge Stone Falcon Light Dawn Ice Cloud".split(" ");
 const int=n=>crypto.getRandomValues(new Uint32Array(1))[0]%n;
 export function initIdentity(sql){

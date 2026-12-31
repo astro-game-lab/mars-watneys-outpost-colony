@@ -56,10 +56,10 @@ export function projectSpectator(s){
     config:config(p.config),geometry:publicGeometry(s),tiles:p.tiles.map(tile),
     stations:p.stations.map(t=>pick(t,["edge","resource"])),roads:dictionary(p.roads,scalar),
     buildings:dictionary(p.buildings,build),dice:list(p.dice),lastRoll:roll(p.lastRoll),lastAward:award(p.lastAward),
-    players:p.players.map(x=>({...pick(x,["id","points","defender"]),inventory:{
+    players:p.players.map(x=>({...pick(x,["id","points","vpCards","defender"]),inventory:{
       ...pick(x.inventory,["road","habitat","base","rover","perimeter"]),
       ...(x.inventory.ranks?{ranks:list(x.inventory.ranks)}:{})},
-      // Guardian cards already played are public; never expose unplayed cards.
+      // Public VP-card count is intentional; all other unplayed cards remain private.
       played:list(x.played).filter(k=>k==="guardian"),
       ...(x.tracks?{tracks:tracks(x.tracks)}:{})
     })),actions:[]};

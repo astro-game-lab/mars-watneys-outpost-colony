@@ -187,7 +187,9 @@ test("protocol fences, invalid payloads, replay bounds and projections", () => {
   b.players[1].hand = { ...bag(), F: 2 };
   b.bank.M += 2;
   b.bank.F -= 2;
-  b.players[1].cards[0].kind = "guardian";
+  // Non-VP identities stay private; VP count is deliberately public.
+  b.players[1].cards.push({kind:"guardian",turn:0});
+  a.players[1].cards.push({kind:"roads",turn:0});
   b.deck.reverse();
   b.initial = [];
   assert.deepEqual(project(a, 0), project(b, 0));
@@ -195,8 +197,13 @@ test("protocol fences, invalid payloads, replay bounds and projections", () => {
   for (const key of ["initial", "log", "deck", "bank"])
     assert.ok(!(key in pub));
   assert.deepEqual(pub.actions, []);
-  assert.equal(pub.players[1].development, 1);
-  assert.equal(pub.players[1].points, 0);
+  assert.equal(pub.players[1].development, 2);
+  assert.equal(pub.players[1].points, 1);
+  assert.equal(pub.players[1].vpCards, 1);
+  assert.equal(pub.players[1].cards, undefined);
+  b.players[1].cards[0].kind="guardian";
+  assert.equal(project(b,0).players[1].points,0);
+  assert.equal(project(b,0).players[1].vpCards,0);
   const own = project(a, 1);
   own.players[1].hand.M = 0;
   assert.equal(a.players[1].hand.M, 2);
@@ -429,6 +436,8 @@ test("new point wins immediately despite card use; inactive ten waits for turn",
   s = send(s, "buy");
   assert.equal(s.winner, 0);
   assert.equal(project(s, 2).players[0].revealed, 1);
+  assert.equal(project(s, 2).players[0].points, 10);
+  assert.equal(project(s, 2).players[0].vpCards, 1);
   assert.deepEqual(legal(s, 0), []);
   reject(s, "end");
   const a = blank();
@@ -437,7 +446,8 @@ test("new point wins immediately despite card use; inactive ten waits for turn",
   grantCard(a, "point", 1);
   score(a);
   assert.equal(a.winner, null);
-  assert.equal(project(a, 2).players[1].points, 8);
+  assert.equal(project(a, 2).players[1].points, 10);
+  assert.equal(project(a, 2).players[1].vpCards, 2);
   assert.equal(send(a, "end").winner, 1);
 });
 test("supply and both station types check access, rates, ownership and supply", () => {

@@ -37,6 +37,9 @@ try{
    assert.equal(await viewer.locator("#map .terrain").count(),initial.view.tiles.length);
    assert.equal(await viewer.locator("footer").isVisible(),false);
    assert.equal(await viewer.locator("#map .legal").count(),0);
+   await viewer.locator("#crew .badge button").first().click();
+   const info=await viewer.locator("#info").innerText();assert.match(info,/\d+ VP cards/);assert.doesNotMatch(info.replace(/\d+ VP cards/,""),/resources|commodities|cards/);
+   await viewer.locator("#crew .badge button").first().click();
    if(config.gameType==="ascendancy"||config.gameType==="dominion"){
      assert.equal(await viewer.locator(".raid-route .raid-stop").count(),8);
      assert.equal(await viewer.locator("#guides .guide").count(),3);

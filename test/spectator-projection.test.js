@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {create,createIsolatedV4,project,step} from "../src/rules/engine.js";
-import {installSpatial} from "../src/rules/frontier.js";
+import {installSpatial,frontier,geometry} from "../src/rules/frontier.js";
+import {boardPoints,score} from "../src/rules/world.js";
+import {usesProgress} from "../src/v4-profiles.js";
 import {spatial} from "../src/spatial.js";
 import {scenarios,v4Scenarios,options} from "../src/profiles.js";
 import {projectSpectator,publicEvents} from "../server/spectator-projection.js";
@@ -28,7 +30,12 @@ function audit(s,v){
  walk(v);
  for(const t of v.tiles)if(t.resource==="unknown")assert.equal(t.number,null);
  assert.ok(v.geometry.tiles.every(t=>!("kind" in t)&&!("resource" in t)));
- for(const p of v.players)assert.equal(p.points,s.players[p.id].points);
+ for(const p of v.players){
+   const actual=s.players[p.id],dev=actual.cards.filter(c=>c.kind==="point").length;
+   const progress=usesProgress(s)?s.progressStock.players[p.id].awards.length:0;
+   assert.equal(p.vpCards,dev+progress);
+   assert.equal(p.points,(s.phase==="finished"?boardPoints(s,actual,frontier(s)?geometry(s):undefined):actual.points)+dev);
+ }
  assert.ok(!v.encounters?.locations.some(x=>"rank" in x));
 }
 test("all stable 106 profile combinations have neutral geometry and private-field exclusions",()=>{
@@ -42,6 +49,29 @@ test("all stable 106 profile combinations have neutral geometry and private-fiel
      const rng=seeded(88+seats);
      let state=spec&&!spec.legacy?createIsolatedV4(config,rng):create(config,rng);
      const v=projectSpectator(state);audit(state,v);
+     const fixture=structuredClone(state);
+     if(usesProgress(fixture)){
+       const award=Object.keys(fixture.progressStock.cards).find(k=>fixture.progressStock.cards[k].publicAward);
+       assert.ok(award);
+       fixture.progressStock.players[0].awards.push(award);
+       const pile=fixture.progressStock.piles[fixture.progressStock.cards[award].pile];
+       pile.splice(pile.indexOf(award),1);
+       score(fixture,frontier(fixture)?geometry(fixture):undefined);
+       assert.equal(projectSpectator(fixture).players[0].vpCards,1);
+       assert.equal(projectSpectator(fixture).players[0].points,fixture.players[0].points);
+     }else{
+       fixture.players[1].cards.push({kind:"point",turn:0},{kind:"guardian",turn:0});
+       const before=JSON.stringify(fixture);
+       const pub=projectSpectator(fixture);
+       assert.equal(pub.players[1].vpCards,1);
+       assert.equal(pub.players[1].points,state.players[1].points+1);
+       assert.equal(pub.players[1].cards,undefined);
+       assert.equal(pub.players[1].development,undefined);
+       assert.equal(JSON.stringify(fixture),before);
+       for(const viewer of [null,...fixture.players.map(p=>p.id)])assert.equal(project(fixture,viewer).players[1].points,pub.players[1].points);
+       fixture.players[1].cards[1].kind="roads";
+       assert.deepEqual(projectSpectator(fixture),pub);
+     }
      let mem=emptyTurn();
      for(let i=0;i<24&&state.phase!=="finished";i++){
        const actor=decision(state),action=chooseBot(project(state,actor),actor,"Easy",mem,()=>rng(100000)/100000);

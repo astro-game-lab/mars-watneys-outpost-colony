@@ -59,6 +59,7 @@ test("depletion ends either paired opportunity, joint winners survive JSON proje
   assert.equal(out.phase,"finished");assert.equal(out.active,active);
   assert.equal(out.winner,null);assert.deepEqual(out.winners,[0,1]);
   assert.deepEqual(project(out,null).winners,[0,1]);
+  assert.deepEqual(project(out,null).players.map(p=>p.points),out.players.map(p=>p.points));
   assert.throws(()=>run(out,{type:"end"}));assert.deepEqual(legal(out,active),[]);
   s.research.data=[6,7,4,4,3,1];
   assert.equal(run(s,{type:"end"}).winner,1);

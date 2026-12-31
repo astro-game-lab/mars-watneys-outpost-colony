@@ -54,4 +54,5 @@ for engine in chromium webkit; do
   node test/spectator-browser.js "$engine"
   node test/spectator-rc2-browser.js "$engine"
   node test/spectator-profile-browser.js "$engine"
+  node test/public-vp-browser.js "$engine"
 done

@@ -35,7 +35,7 @@ try{
  await headerAndNotice();
  assert.equal(await watch.locator("#map .legal").count(),0);
  await watch.locator("#crew .badge button").first().click();
- const info=await watch.locator("#info").innerText();assert.match(info,/Habitats/);assert.doesNotMatch(info,/resources|cards|commodities/);
+ const info=await watch.locator("#info").innerText();assert.match(info,/Habitats/);assert.match(info,/\d+ VP cards/);assert.doesNotMatch(info.replace(/\d+ VP cards/,""),/resources|cards|commodities/);
  await watch.screenshot({path:"/tmp/colony150-watch-mobile.png"});
  await watch.setViewportSize({width:1920,height:1080});await watch.waitForTimeout(300);await headerAndNotice();await watch.screenshot({path:"/tmp/colony150-watch-desktop.png"});
  await watch.locator("#menu").click();await watch.getByRole("button",{name:"Leave game",exact:true}).click();

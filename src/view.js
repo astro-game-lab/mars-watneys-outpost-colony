@@ -1084,6 +1084,7 @@ function instructions() {
       " · " +
       p.points +
       " VP · " +
+      (Number.isInteger(p.vpCards)?p.vpCards+" VP cards · ":"")+
       (s.projects?.[p.id]?projects[s.projects[p.id].id].name+" · Level "+s.projects[p.id].level+" / 4 · ":"")+
       (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences · ":"")+
       (s.research?s.research.data[p.id]+" Research data · "+s.research.reserve+" reserve · ":"")+
@@ -1716,6 +1717,7 @@ function spectatorInfo(){
   if(mode==="player"&&Number.isInteger(viewedPlayer)){
     const p=s.players[viewedPlayer],i=p.inventory;
     const detail=avatar(p.id)+crew[p.id].name+" · "+p.points+" VP · "+
+      (Number.isInteger(p.vpCards)?p.vpCards+" VP cards · ":"")+
       (5-i.habitat-Number(!!s.fleet?.lanes[p.id].lairs))+" Habitats · "+((v4Spec(s.config)?.capabilities.outposts??4)-i.base)+" Outposts · "+(15-i.road)+" Roads"+
       (frontier(s)?" · "+(15-i.rover)+" Rovers":"")+
       (usesProgress(s)?" · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · "+Object.values(s.units).filter(u=>u.owner===p.id).length+" Guardians"+(s.progress[p.id]?.awards.length?" · "+s.progress[p.id].awards.map(pretty).join(" "):""):" · "+p.played.length+" Guardians")+

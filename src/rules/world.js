@@ -398,6 +398,17 @@ function award(values, min, holder) {
     ? values.indexOf(max)
     : null;
 }
+export function boardPoints(s,p,graph) {
+  let points = 2 * Number(s.route === p.id) + 2 * Number(s.army === p.id);
+  if(usesProgress(s))points+=p.defender+(s.progressStock?.players[p.id].awards.length??0)+Number(s.envoy?.owner===p.id);
+  if(s.research)points+=Math.floor(s.research.data[p.id]/2);
+  if(s.version===4)points+=podPoints(s,p.id)+pipelinePoints(s,p.id)+encounterPoints(s,p.id);
+  if(graph&&s.expedition)points+=s.expedition.points[p.id];
+  if(graph) points+=s.territories[p.id].bonus.length*s.bonusValue;
+  for (const [vertex,b] of Object.entries(s.buildings))
+    if (b.owner === p.id && (s.version!==4||!blockedBuilding(s,vertex,graph))) points += buildingPoints[b.kind]+(usesProgress(s) && b.baseTrack ? 2 : 0);
+  return points;
+}
 export function score(s, graph) {
   s.route = s.research||s.fleet ? null : award(
     s.players.map((p) => longest(s, p.id, graph)),
@@ -409,16 +420,7 @@ export function score(s, graph) {
     3,
     s.army,
   );
-  for (const p of s.players) {
-    p.points = 2 * Number(s.route === p.id) + 2 * Number(s.army === p.id);
-    if(usesProgress(s))p.points+=p.defender+(s.progressStock?.players[p.id].awards.length??0)+Number(s.envoy?.owner===p.id);
-    if(s.research)p.points+=Math.floor(s.research.data[p.id]/2);
-    if(s.version===4)p.points+=podPoints(s,p.id)+pipelinePoints(s,p.id)+encounterPoints(s,p.id);
-    if(graph&&s.expedition)p.points+=s.expedition.points[p.id];
-    if(graph) p.points+=s.territories[p.id].bonus.length*s.bonusValue;
-    for (const [vertex,b] of Object.entries(s.buildings))
-      if (b.owner === p.id && (s.version!==4||!blockedBuilding(s,vertex,graph))) p.points += buildingPoints[b.kind]+(usesProgress(s) && b.baseTrack ? 2 : 0);
-  }
+  for (const p of s.players) p.points=boardPoints(s,p,graph);
   const p = s.players[s.active];
   const hidden = p.cards.filter((c) => c.kind === "point").length;
   const level=s.projects?.[p.id]?.level??0;

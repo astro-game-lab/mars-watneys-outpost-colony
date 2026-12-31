@@ -19,6 +19,7 @@ import { quote } from "./exchange.js";
 import {
   world,
   boardFor,
+  boardPoints,
   assignments,
   placePreset,
   grant,
@@ -592,14 +593,23 @@ export function project(s, viewer = null) {
     used,
   } = s;
   const progressive=usesProgress(s);
+  // The authoritative replay still stores the historical board score (plus
+  // legacy terminal reveals). Publish the complete score without mutating it.
+  const finalGraph=phase==="finished"&&F.frontier(s)?F.geometry(s):undefined;
   const players = s.players.map((p) => {
-    const { id, points, played, losses } = p;
+    const { id, played, losses } = p;
     const own = id === viewer ? { hand: p.hand, cards: p.cards } : {};
-    const revealed =
-      (id === winner || s.winners?.includes(id)) ? p.cards.filter((c) => c.kind === "point").length : 0;
+    const developmentVP=p.cards.filter(c=>c.kind==="point").length;
+    const progressVP=progressive?(s.progressStock?.players[id].awards.length??0):0;
+    const vpCards=developmentVP+progressVP;
+    // Recalculate terminal board points: older winner/research endings already
+    // folded VP cards into p.points. Never add those cards twice.
+    const points=(phase==="finished"?boardPoints(s,p,finalGraph):p.points)+developmentVP;
+    const revealed=(id===winner||s.winners?.includes(id))?developmentVP:0;
     return {
       id,
       points,
+      vpCards,
       played,
       losses,
       resources: count(p.hand),

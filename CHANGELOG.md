@@ -1,9 +1,9 @@
-# 1.5.2-rc.1 — Public victory-point cards
+# 1.5.2 — Public victory-point cards
 
 - Display each player’s entire VP total, including acquired victory-point development cards, throughout every game. The player information panel shows the VP-card count (including public progress-card awards) to players and spectators. Other unplayed card identities remain private.
 - Expose the same count and total in the native spectator API. Avoid double-counting at game end, preserve winning conditions and deterministic command/replay state.
 
-Restricted owner-test candidate; not a stable release.
+Owner accepted the release candidate on December 31, 2026.
 
 # 1.5.1 — Android spectator compatibility
 

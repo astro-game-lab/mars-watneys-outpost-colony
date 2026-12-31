@@ -35,8 +35,13 @@ def verify(env, get):
                     and run["head_sha"] == sha and run["head_branch"] == "main"
                     and run["status"] == "completed" and run["conclusion"] == "success", "invalid run")
             jobs = get(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs")
-            require(jobs["total_count"] == 1 and len(jobs["jobs"]) == 1, "unexpected jobs")
-            result = jobs["jobs"][0]
+            expected = {job: "success"}
+            if file == "check.yml":
+                expected["public-vp-browser"] = "skipped"  # PR-only; full browser checks run in qualify.yml
+            require(jobs["total_count"] == len(jobs["jobs"]) == len(expected), "unexpected jobs")
+            require({j["name"]: j["conclusion"] for j in jobs["jobs"]} == expected, "unexpected job outcomes")
+            require(all(j["head_sha"] == sha for j in jobs["jobs"]), "wrong job SHA")
+            result = next(j for j in jobs["jobs"] if j["name"] == job)
             if result["conclusion"] != "success":
                 continue
             require(result["name"] == job and result["head_sha"] == sha, "wrong job")

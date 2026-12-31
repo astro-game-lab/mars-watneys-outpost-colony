@@ -16,7 +16,10 @@ def check(change=None, focused="push", **env):
             return {"object": {"sha": SHA}}
         if path.startswith("actions/runs/"):
             name = "check" if "/1/attempts/" in path else "qualification"
-            return dict(total_count=1, jobs=[dict(name=name, conclusion="success", head_sha=SHA)])
+            jobs = [dict(name=name, conclusion="success", head_sha=SHA)]
+            if name == "check":
+                jobs.append(dict(name="public-vp-browser", conclusion="skipped", head_sha=SHA))
+            return dict(total_count=len(jobs), jobs=jobs)
         file = path.split("/")[2]
         num = 1 if file == "check.yml" else 2
         if "?" not in path:

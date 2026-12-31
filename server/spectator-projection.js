@@ -15,7 +15,9 @@ const build=b=>pick(b,["owner","kind","color","baseTrack","perimeter"]);
 const tracks=t=>pick(t,["research","commerce","security"]);
 const config=c=>({...pick(c,["seats","mode","fair","gameType","scenarioId","profileId","rulesetVersion","mapRevision"]),
   ...(c.assignment?{assignment:{version:c.assignment.version,colors:list(c.assignment.colors)}}:{})});
-const arrayOrEntries=x=>x instanceof Map?Object.fromEntries(x):x;
+// Base/Ascendancy graph indexes are frozen read-only Map facades, not
+// actual Maps. Iterate the public graph to preserve all vertex/edge IDs.
+const arrayOrEntries=x=>typeof x?.[Symbol.iterator]==="function"?Object.fromEntries(x):x;
 const geometryCache=new Map();
 // World lattice only. Exclude graph kind/region, resource assignment, seed and concealed marker data.
 export function publicGeometry(s){
@@ -32,6 +34,19 @@ export function publicGeometry(s){
   };
   if(geometryCache.size>=64)geometryCache.delete(geometryCache.keys().next().value);
   geometryCache.set(key,out);return out;
+}
+// A paused 1.5.0 room may have persisted its old public Base/Ascendancy
+// snapshot or outbox. Repair only this known, seed-free graph format. This
+// does not call Match, advance a sequence, reveal terrain, or change game state.
+export function repairSnapshotGeometry(snapshot){
+  const v=snapshot?.view;
+  if(!v||![1,3].includes(v.version)||![3,4,5,6].includes(v.config?.seats)||!Array.isArray(v.geometry?.tiles))return snapshot;
+  const g=v.geometry;
+  if(g.tiles.every(t=>t.corners?.length===6&&t.sides?.length===6&&t.corners.every(id=>g.vertices?.[id]?.id===id)&&t.sides.every(id=>g.edges?.[id]?.id===id)))return snapshot;
+  const geometry=publicGeometry({version:v.version,config:v.config});
+  // Never substitute a different map for a malformed or foreign snapshot.
+  if(g.tiles.length!==geometry.tiles.length||g.tiles.some((t,i)=>JSON.stringify(t)!==JSON.stringify(geometry.tiles[i])))return snapshot;
+  return {...snapshot,view:{...v,geometry}};
 }
 export function projectSpectator(s){
   // Existing neutral view used only as an input for computed public inventory.

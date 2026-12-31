@@ -48,6 +48,7 @@ node test/spectator-rc2.js
 node test/spectator-expiry.js
 node test/spectator-terminal.js
 node test/spectator-native.js
+node test/spectator-geometry-cutover.js
 node test/spectator-multi-room.js
 for engine in chromium webkit; do
   node test/spectator-browser.js "$engine"

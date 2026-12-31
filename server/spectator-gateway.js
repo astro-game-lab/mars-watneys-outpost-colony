@@ -12,12 +12,15 @@ async function body(req){
   const n=Number(req.headers.get("Content-Length"));if(!n||n>4096)throw Error();
   const b=await req.json();if(b?.constructor!==Object)throw Error();return b;
 }
-const html=(status,code="")=>new Response(status===200? `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Colony TV authorization</title></head><body style="font:18px system-ui;color:#fff;background:#182935;max-width:420px;margin:3em auto;padding:20px"><h1>Authorize Colony TV</h1><p>Sign in with your approved email address. Confirm the eight-digit pairing code displayed on your TV to authorize this device to watch games. If you scanned the QR code, it is already entered.</p><form id="pair"><input id="code" value="${code}" aria-label="Pairing code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required><button>Authorize TV</button></form><p id="status" role="status"></p><script>document.getElementById('pair').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/spectator/v1/device/approve',{method:'POST',headers:{'Content-Type':'application/json','X-Colony':'1'},body:JSON.stringify({code:document.getElementById('code').value})});document.getElementById('status').textContent=r.ok?'TV authorized. Return to your TV.':'Unable to authorize. Check the email and code.';};</script></body></html>`:"Unavailable",{status,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"}});
+const html=(status,code="",proof="")=>new Response(status===200? `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Colony TV authorization</title></head><body style="font:18px system-ui;color:#fff;background:#182935;max-width:420px;margin:3em auto;padding:20px"><h1>Authorize Colony TV</h1><p>Sign in with your approved email address. Confirm the eight-digit pairing code displayed on your TV to authorize this device to watch games. If you scanned the QR code, it is already entered.</p><form id="pair"><input id="code" value="${code}" aria-label="Pairing code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required${proof?" readonly":""}><button>Authorize TV</button></form><p id="status" role="status"></p><script>document.getElementById('pair').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/spectator/v1/device/approve',{method:'POST',headers:{'Content-Type':'application/json','X-Colony':'1'},body:JSON.stringify({code:document.getElementById('code').value,...(${JSON.stringify(proof)}?{proof:${JSON.stringify(proof)}}:{})})});document.getElementById('status').textContent=r.ok?'TV authorized. Return to your TV.':'Unable to authorize. Check the email and code.';};</script></body></html>`:"Unavailable",{status,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"}});
 export async function spectatorFetch(req,env,ctx,scope="web"){
   const url=new URL(req.url),op=url.pathname.slice(prefix.length);
   if(!enabled(env,url)||!url.pathname.startsWith(prefix)||(!local(url)&&url.protocol!=="https:"))return response(missing());
   if(scope==="approval"&&(!["device/pair","device/approve"].includes(op)||!env.ACCESS_AUDIENCE||ctx.access?.aud!==env.ACCESS_AUDIENCE))return response(missing());
-  if((scope==="web"||scope==="approval")&&op==="device/pair"&&req.method==="GET")return html(200,/^\d{8}$/.test(url.searchParams.get("code")||"")?url.searchParams.get("code"):"");
+  if((scope==="web"||scope==="approval")&&op==="device/pair"&&req.method==="GET"){
+    const code=url.searchParams.get("code")||"",proof=url.searchParams.get("proof")||"";
+    return html(200,/^\d{8}$/.test(code)?code:"",/^[a-f0-9]{64}$/.test(proof)?proof:"");
+  }
   if((scope==="web"||scope==="approval")&&(req.headers.get("Origin")!==url.origin||op!=="stream"&&req.headers.get("X-Colony")!=="1"))return response(error(403,"Same origin required"));
   if(scope==="native"&&req.headers.has("Cookie"))return response(error(403,"Native credentials required"));
   const directory=(env.Directory||ctx.exports.Directory).getByName("v1");
@@ -42,17 +45,21 @@ export async function spectatorFetch(req,env,ctx,scope="web"){
       const identity=scope==="approval"?await accessContextIdentity(ctx,env):await accessIdentity(req,env);
       if(scope==="approval"&&!identity)console.warn("Colony device approval: authenticated context rejected");
       if(!identity||typeof b.code!=="string"||!/^\d{8}$/.test(b.code))return response(missing());
-      return response(await directory.device("device/approve",{code:b.code,identity},ip));
+      if(b.proof!==undefined&&(typeof b.proof!=="string"||!/^[a-f0-9]{64}$/.test(b.proof)))return response(missing());
+      return response(await directory.device("device/approve",{code:b.code,identity,...(b.proof?{proof:await digest(b.proof)}:{})},ip));
     }
     if(scope==="native"&&op.startsWith("auth/")){
       const action=op.slice(5);
       if(action==="device/start"){
         if(typeof env.NATIVE_APPROVAL_URL!=="string"||(!local(url)&&!env.NATIVE_APPROVAL_URL.startsWith("https://")))return response(error(503,"Device authorization unavailable"));
-        const device=secret(),email=typeof b.email==="string"?b.email.trim().toLowerCase():"";
-        const r=await directory.device(action,{email,emailKey:await digest(email),device:await digest(device),...(typeof b.resume==="string"&&/^[a-f0-9]{64}$/.test(b.resume)?{resume:await digest(b.resume)}:{})},ip);
+        const qr=b.mode==="qr";
+        if(b.mode!==undefined&&!qr||qr&&b.email!==undefined)return response(error(400,"Unable to start authorization"));
+        const device=secret(),proof=qr?secret():"",email=typeof b.email==="string"?b.email.trim().toLowerCase():"";
+        const r=await directory.device(action,{email,emailKey:await digest(email),device:await digest(device),...(qr?{mode:"qr",proof:await digest(proof)}:{}),...(typeof b.resume==="string"&&/^[a-f0-9]{64}$/.test(b.resume)?{resume:await digest(b.resume)}:{})},ip);
         if(r.error)return response(r);
         const complete=new URL(env.NATIVE_APPROVAL_URL);
         complete.searchParams.set("code",r.code);
+        if(qr)complete.searchParams.set("proof",proof);
         return response({...r,device,verificationUrl:env.NATIVE_APPROVAL_URL,verificationUrlComplete:complete.href});
       }
       if(action==="device/status"){

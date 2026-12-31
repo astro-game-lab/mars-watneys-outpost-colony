@@ -15,6 +15,11 @@ function audit(s,v){
  assert.deepEqual(v.actions,[]);
  assert.deepEqual(v.tiles.map(t=>t.resource),s.tiles.map(t=>t.resource));
  assert.equal(v.geometry.tiles.length,s.tiles.length);
+ const {vertices,edges,tiles}=v.geometry;
+ assert.ok(tiles.every(t=>t.corners.length===6&&t.corners.every(id=>vertices[id]?.id===id&&Number.isFinite(vertices[id].x)&&Number.isFinite(vertices[id].y))));
+ assert.ok(tiles.every(t=>t.sides.length===6&&t.sides.every(id=>edges[id]?.id===id&&edges[id].ends.length===2&&edges[id].ends.every(e=>vertices[e]))));
+ for(const [id,e] of Object.entries(edges))assert.equal(e.id,id);
+ for(const [id,p] of Object.entries(vertices))assert.equal(p.id,id);
  function walk(value,path=""){
    if(value&&typeof value==="object")for(const [k,x] of Object.entries(value)){
       assert.ok(!denied.has(k),path+"."+k);walk(x,path+"."+k);
@@ -61,4 +66,22 @@ test("rapid rolls emit once per accepted revision; no private action/log or hidd
    rolls+=dice.length;m=advance(m,action);s=next;
  }
  assert.ok(rolls>3);
+});
+
+test("1.5.0 paused Base and Ascendancy snapshots can be repaired without Match state or new sequence",async()=>{
+ const {repairSnapshotGeometry}=await import("../server/spectator-projection.js");
+ for(const gameType of ["base","ascendancy"])for(const seats of [3,6]){
+  const config={gameType,seats,mode:"fixed",fair:true,...(gameType==="ascendancy"?{rulesetVersion:1}:{})};
+  const v=projectSpectator(create(config,seeded(23+seats)));
+  const saved={view:{...v,geometry:{...v.geometry,vertices:{size:{tiles:[]},get:{tiles:[]}},edges:{size:{ends:[],tiles:[]}}}},names:["A","B","C"],bots:[],closed:null};
+  const initial=JSON.stringify(saved);
+  const out=repairSnapshotGeometry(saved);
+  assert.deepEqual(out.view,v);
+  assert.deepEqual(out.names,saved.names);
+  assert.equal(JSON.stringify(saved),initial);
+  assert.equal(repairSnapshotGeometry(out),out);
+  // Invalid/foreign tile graph should fail closed rather than silently guess geometry.
+  const mismatch={...saved,view:{...saved.view,geometry:{...saved.view.geometry,tiles:[{...saved.view.geometry.tiles[0],x:999},...saved.view.geometry.tiles.slice(1)]}}};
+  assert.equal(repairSnapshotGeometry(mismatch),mismatch);
+ }
 });

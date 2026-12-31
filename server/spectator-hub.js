@@ -1,5 +1,6 @@
 // One read-only fan-out object per match. No Match reference or game commands here.
 import {DurableObject} from "cloudflare:workers";
+import {repairSnapshotGeometry} from "./spectator-projection.js";
 const cap=100, maxEvents=256, maxBytes=2*1024*1024, keep=10*60*1000;
 const reply=(status,error)=>Response.json({status,error},{status,headers:{"Cache-Control":"no-store"}});
 export class SpectatorHub extends DurableObject {
@@ -51,7 +52,7 @@ export class SpectatorHub extends DurableObject {
     const resumed=since>0&&since<=r.seq;
     const events=resumed?this.events(since):[];
     const gap=resumed&&since<r.seq&&(!events.length||events[0].seq>since+1);
-    server.send(this.frame("snapshot",{matchId:grant.id,seq:r.seq,snapshot:r.snapshot,events:gap?[]:events,resyncRequired:gap}));
+    server.send(this.frame("snapshot",{matchId:grant.id,seq:r.seq,snapshot:repairSnapshotGeometry(r.snapshot),events:gap?[]:events,resyncRequired:gap}));
   }
   this.ctx.waitUntil(this.count(grant.id));
   await this.schedule();
@@ -62,8 +63,9 @@ export class SpectatorHub extends DurableObject {
   if(this.env.SPECTATOR_ENABLED!=="1"){for(const ws of this.sockets())try{ws.close(1008,"Spectating disabled");}catch{}return {ack:batch.seq};}
   const old=this.record();if(old?.terminal||old?.seq>=batch.seq)return {ack:old.seq};
   const now=Date.now();
-  const r={id:batch.id,seq:batch.seq,snapshot:batch.snapshot,terminal:batch.snapshot.closed||null,
-    ...(batch.snapshot.closed?{retireAt:now+120000}:{})};
+  const snapshot=repairSnapshotGeometry(batch.snapshot);
+  const r={id:batch.id,seq:batch.seq,snapshot,terminal:snapshot.closed||null,
+    ...(snapshot.closed?{retireAt:now+120000}:{})};
   this.ctx.storage.transactionSync(()=>{
     for(const entry of batch.tail){if(entry.seq>batch.seq||entry.seq<1||!Array.isArray(entry.events))continue;
       this.sql.exec("INSERT OR IGNORE INTO public_events VALUES(?,?,?)",entry.seq,Number.isFinite(entry.at)?entry.at:now,JSON.stringify(entry.events));}
@@ -77,8 +79,8 @@ export class SpectatorHub extends DurableObject {
   let delta=null,removed=[];
   if(old?.snapshot?.view){
     delta={};
-    for(const [key,value] of Object.entries(batch.snapshot.view))if(JSON.stringify(value)!==JSON.stringify(old.snapshot.view[key]))delta[key]=value;
-    removed=Object.keys(old.snapshot.view).filter(k=>!Object.hasOwn(batch.snapshot.view,k));
+    for(const [key,value] of Object.entries(snapshot.view))if(JSON.stringify(value)!==JSON.stringify(old.snapshot.view[key]))delta[key]=value;
+    removed=Object.keys(old.snapshot.view).filter(k=>!Object.hasOwn(snapshot.view,k));
   }
   for(const ws of active){
     if(ws.readyState!==1)continue;
@@ -87,8 +89,8 @@ export class SpectatorHub extends DurableObject {
     let frame=frames.get(a.seq);
     if(!frame){const tail=retained.filter(e=>e.seq>a.seq),gap=a.seq<batch.seq&&(!tail.length||tail[0].seq>a.seq+1);
       const incremental=!!delta&&a.seq===old?.seq&&!gap;
-      const snapshot=incremental?{...batch.snapshot,view:delta}:batch.snapshot;
-      frame=this.frame("snapshot",{matchId:batch.id,seq:batch.seq,snapshot,events:gap?[]:tail,resyncRequired:gap,
+      const payload=incremental?{...snapshot,view:delta}:snapshot;
+      frame=this.frame("snapshot",{matchId:batch.id,seq:batch.seq,snapshot:payload,events:gap?[]:tail,resyncRequired:gap,
         ...(incremental?{baseSeq:old.seq,removed}: {})});frames.set(a.seq,frame);}
     try{
       ws.send(frame);

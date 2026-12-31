@@ -22,6 +22,7 @@ function validate(profile) {
 }
 const reports = {
   start: "rolled for first seat",
+  sampleRedeem:"spent Samples",sampleReplace:"resolved a Sample choice",transferContamination:"transferred a Contaminated Sample",creditBuy:"bought a resource with Credits",creditExchange:"earned a Credit",bridge:"built a Bridge",carrierBid:"bid for a Carrier",carrierVote:"voted for a Carrier",carrierPlace:"placed a Carrier",invasionMove:"moved a Guardian",invasionFinish:"resolved Guardian movement",invasionDeploy:"deployed a Guardian",invasionDeployCard:"deployed a Guardian",invasionCapture:"captured a Marauder",invasionRelocate:"moved a Marauder",invasionRetreat:"retreated a Guardian",invasionTheft:"took a resource",invasionReady:"readied a Guardian",invasionPromote:"promoted a Guardian",freightUpgrade:"upgraded the Hauler",doubleShift:"played Double Shift",freightMove:"moved the Hauler",freightFinish:"finished Hauler movement",freightFood:"spent Food to move",freightChase:"attempted to drive off a Marauder",freightRelocateObstacle:"moved a Marauder",freightGuardianChase:"sent a Guardian to drive off a Marauder",freightObstacle:"moved a Marauder",
   effectChoose:"resolved a scenario choice",confront:"confronted a Sentinel",takeResource:"took a resource",
   roll: "rolled",
   ready:"readied a Guardian",promote:"promoted a Guardian",deploy:"deployed a Guardian",

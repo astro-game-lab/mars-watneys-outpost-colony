@@ -1383,3 +1383,17 @@ body[data-spectator] #info{min-height:34px}
  #spectator-nickname{margin-left:3px}
  #spectator-nickname svg{width:18px;height:18px}
 }
+/* Prosperity additions stay within the existing resource-card scale. */
+#guides .guide:nth-child(4){left:var(--hauler-x)}
+.sample-holder,.sample-token,.credit-holder{border:0!important;background:none!important;box-shadow:none!important;padding:0!important;min-width:0!important}
+.sample-stack{display:inline-flex;align-items:center;isolation:isolate;white-space:nowrap}
+.sample-face{position:relative;width:var(--card-width,38px);height:var(--card-height,47px);display:inline-grid;place-items:center;background:#172936;border:2px solid var(--sample-frame,#851e27);border-radius:4px;box-sizing:border-box}
+.sample-face img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+.sample-stack>.sample-face:not(:first-child){margin-left:-28px}
+.sample-stack.individual>.sample-token:not(:first-child){margin-left:-20px}
+.sample-token.chosen .sample-face{outline:2px solid white;transform:translateY(-5px)}
+.credits-art{display:inline-flex;align-items:center;gap:3px;color:#ffe0a0}
+.credits-art img,.credit-holder>img{width:30px;height:30px;object-fit:contain}
+.sample-reward small{font-size:12px;color:#ffd5a0}
+.hauler-guide>img{max-width:90px;max-height:65px;object-fit:contain}
+.hauler-guide .unit{display:inline-block}

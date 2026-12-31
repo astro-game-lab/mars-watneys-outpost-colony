@@ -6,14 +6,14 @@ export function camera(map, select) {
   const guides = map.parentElement.querySelector("#guides");
   const cardWidth = () => Math.min(336, Math.max(280, innerWidth - 24));
   const cardCenter = () => bounds.x + 14 + cardWidth()/2;
-  const extra=()=>guides?.children.length===3?cardWidth()+14:0;
+  const extra=()=>Math.max(0,(guides?.children.length??2)-2)*(cardWidth()+14);
   const centers=()=>{
-    if(bounds.guides && guides?.children.length===3) {
+    if(bounds.guides && guides?.children.length>=3) {
       const gap=42, width=cardWidth(), half=width/2;
       const development=bounds.guides.left-gap-half;
-      return [development-width-gap,bounds.guides.right+gap+half,development];
+      return [development-width-gap-(guides.children.length>=4?width+gap:0),bounds.guides.right+gap+half,development,development-width-gap];
     }
-    return [-cardCenter()-extra(),cardCenter(),-cardCenter()];
+    return [-cardCenter()-extra(),cardCenter(),-cardCenter(),-cardCenter()-cardWidth()-14];
   };
   let origin,
     viewport,
@@ -52,10 +52,11 @@ export function camera(map, select) {
     if (guides) {
       guides.style.transform = `translate(${origin.x-left}px,${origin.y-top}px) scale(${scale})`;
       guides.style.setProperty("--card-x",cardCenter()+"px");
-      const [cost,mission,development]=centers();
+      const [cost,mission,development,hauler]=centers();
       guides.style.setProperty("--cost-x",cost+"px");
       guides.style.setProperty("--mission-x",mission+"px");
       guides.style.setProperty("--development-x",development+"px");
+      guides.style.setProperty("--hauler-x",hauler+"px");
       guides.style.setProperty("--card-w",cardWidth()+"px");
       guides.style.setProperty("--card-h",Math.max(108,Math.min(550,(h-16)/scale))+"px");
       guides.style.setProperty("--dev-card-h",Math.max(108,Math.min(740,(h-16)/scale))+"px");

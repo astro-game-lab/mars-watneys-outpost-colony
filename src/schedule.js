@@ -1,6 +1,7 @@
 // Public decisions, plus bounded turn memory independent of the hidden state.
 export const botDelay = (phase) => (phase === "trade" ? 700 : 1000);
 export function decision(view) {
+  if(view.phase==="prosperity")return view.prosperityPhase?.actor??view.prosperityFlow?.queue[0]?.actor??view.active;
   if(view.phase==="effect")return view.effect?.actor??view.effects.queue[0].actor;
   if(view.phase==="progress")return view.progressChoice?.actor??view.progressFlow.actor;
   if(view.phase==="decision")return view.choice?.actor??view.decisions.pending.queue[0].actor;

@@ -1,3 +1,10 @@
+import {freightActions} from "./prosperity/freight.js";
+import {invasionActions,conqueredBuilding} from "./prosperity/invasion.js";
+import {carrierActions} from "./prosperity/carriers.js";
+import {credits,changeCredits,creditActions} from "./prosperity/credits.js";
+import {surveyActions,surveyReplacementActions} from "./prosperity/survey.js";
+import {prosperity,caps5} from "../prosperity-profiles.js";
+import {prosperityMap} from "../prosperity-maps.js";
 import {progressActions,cannotEnd} from "./progress.js";
 import {upgrades,pendingActions} from "./development.js";
 import {unitActions,retreatActions,reserves} from "./units.js";
@@ -41,11 +48,13 @@ export function move(from, to, bundle, seats = 3, ledger) {
   }
 }
 export function produce(s, total) {
-  const graph = F.frontier(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
+  const graph = F.customGraph(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
   const extra=usesProgress(s)?{P:"electronics",O:"lifeSupport",W:"fuel"}:{};
   const due = s.players.map(() => bag());
+  const p5=prosperity(s)?prosperityMap(s.config,s.layout):null;
   s.tiles.forEach((tile, i) => {
-    if (tile.number !== total || tile.id === s.pirate || s.version===4&&(dryTile(s,tile.id)||occupiedTile(s,tile.id))) return;
+    if(p5&&(!types.includes(tile.resource)||(s.scenario?.invasion?.occupation[tile.id]??0)>=3))return;
+    if ((tile.number !== total && !(p5?.public.extraRolls[tile.id]??[]).includes(total)) || tile.id === s.pirate || s.version===4&&(dryTile(s,tile.id)||occupiedTile(s,tile.id))) return;
     for (const v of graph.tiles[i].corners) {
       const b = s.buildings[v];
       if (b && b.owner !== null && tile.resource === "hub")
@@ -76,8 +85,8 @@ export function settleClaims(s,due) {
   }
 }
 export function pirateTargets(s) {
-  if(F.frontier(s)) return F.threats(s);
-  const graph = F.frontier(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
+  if(F.customGraph(s)) return F.threats(s);
+  const graph = F.customGraph(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
   const choices = [];
   for (const tile of graph.tiles) {
     if (tile.id === s.pirate) continue;
@@ -96,23 +105,24 @@ export function pirateTargets(s) {
   return s.config.fair ? choices.filter((c) => tally(c) === min) : choices;
 }
 export function inventory(s, id) {
-  const v4=s.version===4?rulesFor(s.config).capabilities:null;
+  const v4=s.version===4?rulesFor(s.config).capabilities:caps5(s);
   const left = { road: 15, habitat: 5, base: v4?.outposts??4 };
   if(s.fleet?.lanes[id].lairs)left.habitat--;
   if(F.frontier(s)||v4?.rovers) left.rover=15-Object.values(s.rovers).filter(x=>x===id).length;
-  for (const owner of Object.values(s.roads)) if (owner === id) left.road--;
+  for (const [edge,owner] of Object.entries(s.roads)) if (owner === id && !(caps5(s)?.canyons&&s.scenario.canyons.bridges[edge]!==undefined)) left.road--;
   for (const b of Object.values(s.buildings))
     if (b.owner === id) left[b.kind]--;
-  if(usesProgress(s)||v4?.guardians) {
+  if(usesProgress(s)&&!caps5(s)?.invasion||s.version===4&&v4?.guardians) {
     Object.assign(left,reserves(s,id));
     for(const b of Object.values(s.buildings))if(b.owner===id && b.rebuild){
       left.habitat++;left.base--;
     }
   }
+  if(caps5(s)?.canyons)left.bridge=3-Object.values(s.scenario.canyons.bridges).filter(x=>x===id).length;
   return left;
 }
 export function roads(s, id) {
-  if(F.frontier(s)) return [...F.placements(s,id,"road"),...F.placements(s,id,"rover")];
+  if(F.customGraph(s)) return [...F.placements(s,id,"road"),...(F.frontier(s)?F.placements(s,id,"rover"):[])];
   const { incident, edges } = boardFor(s.config.seats);
   if (!inventory(s, id).road) return [];
   return edges
@@ -129,7 +139,7 @@ export function roads(s, id) {
     .map((e) => ({ type: "road", edge: e.id }));
 }
 function habitats(s, id) {
-  if(F.frontier(s)) return F.habitatSites(s,id);
+  if(F.customGraph(s)) return F.habitatSites(s,id);
   const { vertices, incident } = boardFor(s.config.seats);
   return vertices
     .filter(
@@ -182,10 +192,10 @@ function cards(s, p) {
   return out;
 }
 function exchanges(s, p) {
-  const graph = F.frontier(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
+  const graph = F.customGraph(s) ? F.geometry(s) : boardFor(s.config.seats).graph;
   const out = [];
   const access = s.stations.filter((t) =>
-    (F.frontier(s)?graph.edges[t.edge]:graph.edges.get(t.edge)).ends.some((v) => s.buildings[v]?.owner === p.id)||s.version===4&&stationGuardian(s,t.edge,p.id),
+    (F.customGraph(s)?graph.edges[t.edge]:graph.edges.get(t.edge)).ends.some((v) => s.buildings[v]?.owner === p.id&&(!prosperity(s)||!s.scenario.invasion||!conqueredBuilding(s,v)))||s.version===4&&stationGuardian(s,t.edge,p.id),
   );
   const keys=usesProgress(s)?ledgerFor(s.config).keys:types;
   for (const give of keys) {
@@ -202,6 +212,20 @@ function exchanges(s, p) {
   }
   return out;
 }
+const tradeCredits=s=>prosperity(s)&&!!s.scenario.credits;
+const tradeHand=(s,p)=>tradeCredits(s)?{...p.hand,credits:credits(s,p.id)}:p.hand;
+const funded=(s,p,bundle)=>holds(tradeHand(s,p),bundle);
+function tradeBundle(s,bundle,ledger){
+ if(!tradeCredits(s))return validBundle(bundle,s.config.seats,ledger);
+ if(!bundle||typeof bundle!=="object"||Array.isArray(bundle)||!Object.keys(bundle).length)return false;
+ return Object.entries(bundle).every(([k,n])=>k==="credits"?Number.isSafeInteger(n)&&n>0&&n<=1000000:validBundle({[k]:n},s.config.seats,ledger));
+}
+function tradeMove(s,from,to,bundle,ledger){
+ if(!tradeCredits(s))return move(from.hand,to.hand,bundle,s.config.seats,ledger);
+ const {credits:amount,...basic}=bundle;
+ if(Object.keys(basic).length)move(from.hand,to.hand,basic,s.config.seats,ledger);
+ if(amount){changeCredits(s,from.id,-amount);changeCredits(s,to.id,amount);}
+}
 function resolved(s) {
   return s.players.every(({ id }) => id === s.active || s.offer.responses[id]);
 }
@@ -210,7 +234,7 @@ export function tradeActions(s, p) {
   if (p.id !== s.active) {
     if (responses[p.id]) return [];
     const out = [{ type: "reject" }];
-    if (holds(p.hand, want)) out.push({ type: "accept" }, { type: "counter" });
+    if (funded(s,p,want)) out.push({ type: "accept" }, { type: "counter" });
     return out;
   }
   const out = [{ type: "cancel" }];
@@ -221,7 +245,7 @@ export function tradeActions(s, p) {
     if (originals && reply?.type === "accept")
       out.push({ type: "settle", partner: id });
     if (!originals && reply?.type === "counter") {
-      if (reply.request && holds(p.hand, reply.request))
+      if (reply.request && funded(s,p,reply.request))
         out.push({ type: "settle", partner: id });
       out.push({ type: "decline", partner: id });
     }
@@ -230,12 +254,12 @@ export function tradeActions(s, p) {
 }
 export function trade(s, id, c) {
   const ledger=usesProgress(s)?ledgerFor(s.config):undefined;
-  const keys=ledger?.keys??types;
+  const keys=tradeCredits(s)?[...(ledger?.keys??types),"credits"]:ledger?.keys??types;
   const actor = s.players[s.active];
   function terms(give, want) {
     requireRule(
-      validBundle(give, s.config.seats, ledger) &&
-        validBundle(want, s.config.seats, ledger) &&
+      tradeBundle(s,give,ledger) &&
+        tradeBundle(s,want,ledger) &&
         !keys.some((k) => give[k] && want[k]),
       "Expected distinct positive trade bundles",
     );
@@ -248,11 +272,11 @@ export function trade(s, id, c) {
     terms(give, want);
     const payment = want;
     requireRule(
-      holds(other.hand, payment) && holds(actor.hand, give),
+      funded(s,other,payment) && funded(s,actor,give),
       "Trade no longer funded",
     );
-    move(other.hand, actor.hand, payment, s.config.seats, ledger);
-    move(actor.hand, other.hand, give, s.config.seats, ledger);
+    tradeMove(s,other,actor,payment,ledger);
+    tradeMove(s,actor,other,give,ledger);
     // Only the executed bundles are public. Never copy pending responses.
     s.lastTrade = {
       revision: s.revision + 1,
@@ -266,12 +290,12 @@ export function trade(s, id, c) {
   }
   if (c.type === "offer") {
     terms(c.give, c.want);
-    requireRule(holds(actor.hand, c.give), "Insufficient offer");
+    requireRule(funded(s,actor,c.give), "Insufficient offer");
     s.offer = { give: c.give, want: c.want, responses: {} };
     // A counter can change only the proposer's payment. Recipients who
     // cannot fund the whole request have no decision to make.
     for (const p of s.players)
-      if (p.id !== s.active && !holds(p.hand, c.want))
+      if (p.id !== s.active && !funded(s,p,c.want))
         s.offer.responses[p.id] = { type: "reject" };
     if (resolved(s)) s.offer = null;
     else s.phase = "trade";
@@ -291,7 +315,7 @@ export function trade(s, id, c) {
       keys.some((k) => c.request[k] !== give[k]),
       "Accept unchanged terms",
     );
-    requireRule(holds(s.players[id].hand, want), "Insufficient counteroffer");
+    requireRule(funded(s,s.players[id],want), "Insufficient counteroffer");
     responses[id] = { type: "counter", request: c.request };
   } else if (c.type === "decline") responses[c.partner] = { type: "reject" };
   else responses[id] = { type: c.type };
@@ -318,6 +342,7 @@ export function legal(s, id) {
   if (!Number.isInteger(id) || !s.players[id] || s.phase === "finished")
     return [];
   const p = s.players[id];
+  if(prosperity(s)&&s.phase==="prosperity"){return [...(s.scenario.survey?surveyReplacementActions(s,id):[]),...(s.scenario.carriers?carrierActions(s,id):[]),...(s.scenario.invasion?invasionActions(s,id):[]),...(s.scenario.freight?freightActions(s,id):[])];}
   if(s.version===4&&s.phase==="effect")return effectActions(s,id);
   if(s.version===4&&s.phase==="victim")return victimActions(s,id);
   if(s.phase==="progress" && usesProgress(s))return progressActions(s,id);
@@ -346,21 +371,25 @@ export function legal(s, id) {
       if (out.some((a) => a.type === "exchange")) out.push({ type: "batch" });
       if(s.projects)out.push(...projectActions(s,F.geometry(s),p));
       const stock = inventory(s, id);
-      if (s.role !== "secondary" && count(p.hand)) out.push({ type: "offer" });
-      if(F.frontier(s)){
+      if (s.role !== "secondary" && (count(p.hand)||tradeCredits(s)&&credits(s,id)>0)) out.push({ type: "offer" });
+      if(F.customGraph(s)){
         if(holds(p.hand,costs.road)) out.push(...F.placements(s,id,"road"));
-        if(holds(p.hand,F.roverCost)) out.push(...F.placements(s,id,"rover"));
-        out.push(...F.movable(s,id));
+        if(F.frontier(s)){if(holds(p.hand,F.roverCost)) out.push(...F.placements(s,id,"rover"));
+        out.push(...F.movable(s,id));}
       } else if (holds(p.hand, costs.road)) out.push(...roads(s, id));
       if (stock.habitat && holds(p.hand, costs.habitat))
         out.push(...habitats(s, id));
-      if(usesProgress(s))out.push(...unitActions(s,p),...upgrades(s,p));
+      if(usesProgress(s))out.push(...(caps5(s)?.invasion?unitActions(s,p).filter(a=>a.type==="perimeter"):unitActions(s,p)),...upgrades(s,p));
       const priority=usesProgress(s) && Object.values(s.buildings).some(b=>b.owner===id&&b.rebuild);
       if ((stock.base||priority) && holds(p.hand, costs.base))
         for (const [vertex, b] of Object.entries(s.buildings))
-          if (b.owner === id && b.kind === "habitat" && (!priority||b.rebuild) && (s.version!==4||encounterUpgrade(s,vertex)))
+          if (b.owner === id && b.kind === "habitat" && (!prosperity(s)||!s.scenario.invasion||!F.geometry(s).vertices[vertex].tiles.some(t=>(s.scenario.invasion.occupation[t]??0)>=3)) && (!priority||b.rebuild) && (s.version!==4||encounterUpgrade(s,vertex)))
             out.push({ type: "base", vertex });
       if (s.deck.length && holds(p.hand, costs.buy)) out.push({ type: "buy" });
+      if(prosperity(s)&&s.scenario.survey)out.push(...surveyActions(s,id,roads(s,id)));
+      if(prosperity(s)&&s.scenario.credits)out.push(...creditActions(s,id));
+      if(prosperity(s)&&s.scenario.invasion)out.push(...invasionActions(s,id));
+      if(prosperity(s)&&s.scenario.freight)out.push(...freightActions(s,id));
       return out;
     }
     default:

@@ -1,3 +1,10 @@
+# 1.6.0-rc.1 — Prosperity
+
+- Add Prosperity and its ten standalone and combined scenarios for 3–6 players.
+- Introduce Samples, Credits, Canyons and Bridges, Carriers, localized Marauder occupation, and Hauler cargo.
+- Add public spectator parity and a version-5 authoritative rules contract.
+- Candidate for restricted testing; not a stable release.
+
 # 1.5.2 — Public victory-point cards
 
 - Display each player’s entire VP total, including acquired victory-point development cards, throughout every game. The player information panel shows the VP-card count (including public progress-card awards) to players and spectators. Other unplayed card identities remain private.

@@ -1,5 +1,5 @@
 import {preview} from "./preview.js";
-import {scenarios,options,rulesFor,dominionScenarios,v4Scenarios} from "./profiles.js";
+import {scenarios,options,rulesFor,dominionScenarios,v4Scenarios,prosperityScenarios} from "./profiles.js";
 export function setupControls(root,count,multiplayer=false){
   if(!preview) return ()=>({});
   const layout=root.querySelector("#layout");
@@ -9,10 +9,11 @@ export function setupControls(root,count,multiplayer=false){
   if(rulesFor({gameType:"ascendancy"}).enabled)game.add(new Option("Ascendancy","ascendancy"));
   const enabled=rulesFor({gameType:"dominion",scenarioId:"beyond-the-outpost"}).enabled;
   if(enabled)game.add(new Option("Dominion","dominion"));
+  if(rulesFor({gameType:"prosperity",scenarioId:"field-survey"}).enabled)game.add(new Option("Prosperity","prosperity"));
   const frontier=[...scenarios,...(enabled?v4Scenarios.filter(s=>s.gameType==="frontier"):[])];
   function sync(){
-    const extended=["frontier","dominion"].includes(game.value);
-    const ready=game.value==="dominion"?dominionScenarios:frontier;
+    const extended=["frontier","dominion","prosperity"].includes(game.value);
+    const ready=game.value==="prosperity"?prosperityScenarios:game.value==="dominion"?dominionScenarios:frontier;
     const previous=scenario.value;
     const selected=ready.find(s=>s.id===previous);
     for(const o of count.options)o.disabled=extended&&!!selected?.maxSeats&&Number(o.value)+(multiplayer?0:1)>selected.maxSeats;
@@ -38,7 +39,7 @@ export function setupControls(root,count,multiplayer=false){
   for(const el of [count,game,scenario])el.addEventListener("change",sync);
   sync();
   return ()=>{
-    const spec=v4Scenarios.find(s=>s.gameType===game.value&&s.id===scenario.value);
+    const spec=[...v4Scenarios,...prosperityScenarios].find(s=>s.gameType===game.value&&s.id===scenario.value);
     return spec?{gameType:game.value,scenarioId:scenario.value,rulesetVersion:1,mapRevision:spec.mapRevision}:
       game.value==="ascendancy"?{gameType:"ascendancy",rulesetVersion:1}:game.value==="frontier"?{gameType:"frontier",scenarioId:scenario.value,mapRevision:2025}:{};
   };

@@ -56,3 +56,11 @@ for engine in chromium webkit; do
   node test/spectator-profile-browser.js "$engine"
   node test/public-vp-browser.js "$engine"
 done
+
+# Prosperity qualification. All scenario/player-count combinations.
+for level in Easy Medium Hard; do BOT_LEVEL="$level" node test/prosperity-games.js; done
+node test/prosperity-browser.js
+node test/prosperity-interactions.js
+node test/prosperity-rendered-games.js
+PROFILE=trade-routes:3:variable node test/prosperity-live.js
+PROFILE=economic-supremacy:6:variable node test/prosperity-live.js

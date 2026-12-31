@@ -1,3 +1,12 @@
+import {freightStart,freightStep,beginFreightEnd,beginFreightObstacle,freightView} from "./prosperity/freight.js";
+import {invasionAfterBuild,invasionBuy,invasionStep,beginInvasionEnd,beginDirectTheft,invasionView} from "./prosperity/invasion.js";
+import {collectCarrier,beginCarrierRound,carrierStep,carrierView} from "./prosperity/carriers.js";
+import {creditStep,creditView,canyonAward,resetCreditTurn} from "./prosperity/credits.js";
+import {surveyStarting,surveyProduction,replaceSample,surveyStep,surveyView} from "./prosperity/survey.js";
+import {phaseProjection} from "./prosperity/phases.js";
+import {prosperityMap} from "../prosperity-maps.js";
+import {createV5State} from "./prosperity/state.js";
+import {prosperity,caps5} from "../prosperity-profiles.js";
 import {initializeProgress,drainDraws,progressView,playProgress,resolveProgress,resumeSupply,clearProgressTurn} from "./progress.js";
 import {initializeDevelopment, develop, event, fallback, resolve} from "./development.js";
 import {choiceView} from "./decisions.js";
@@ -43,6 +52,7 @@ import {
 } from "./actions.js";
 export { legal, inventory };
 // Explicit isolated fixture entry point; ordinary create is gated.
+export const createIsolatedV5 = (input,source)=>createV5State(input,source);
 export const createIsolatedV4 = (input,source,prepare=F.mapForV4)=>createV4State(input,source,prepare);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -58,6 +68,7 @@ export function create(
 ) {
   const extended=input.gameType==="frontier", advanced=input.gameType==="ascendancy";
   const version=rulesFor(input).version;
+  if(version===5){requireRule(rulesFor(input).enabled,"Unsupported version");return createIsolatedV5(input,source);}
   if(version===4){requireRule(rulesFor(input).enabled,"Unsupported version");return createIsolatedV4(input,source);}
   if (advanced) requireRule(input.rulesetVersion===1 && (input.version===undefined || input.version===3),"Unpinned rules");
   const {seats=3,mode="variable",fair=extended || advanced,assignment:given}=input;
@@ -188,6 +199,7 @@ function start(s, draw) {
 }
 function roll(s, draw, selected=null) {
   s.dice = selected ?? dice(draw);
+  if(prosperity(s)&&s.scenario.freight&&s.config.seats<=4&&s.config.scenarioId!=="badlands-cargo"&&[2,12].includes(count(s.dice))){const choices=Array.from({length:36},(_,i)=>[Math.floor(i/6)+1,i%6+1]).filter(d=>![2,12].includes(count(d)));s.dice=choices[draw(choices.length)];}
   s.lastRoll = {
     revision: s.revision + 1,
     actor: s.active,
@@ -200,13 +212,14 @@ function roll(s, draw, selected=null) {
     convoy(s,F.geometry(s),draw,F.request);
     if(s.claims){s.phase="distribution";return;}
   }
-  distribute(s);
+  distribute(s,draw);
 }
-function distribute(s){
+function distribute(s,draw){
   const total = count(s.dice);
   if (total !== 7) {
     const before=usesProgress(s)?s.players.map(p=>count(p.hand)):null;
     produce(s, total);
+    if(prosperity(s)&&s.scenario.survey&&surveyProduction(s,total,draw))return;
     if(s.version===4){
       if(s.claims){s.productionBefore=before;s.productionPending=true;s.phase="distribution";return;}
       finishV4Production(s,before);return;
@@ -232,6 +245,8 @@ function finishV4Production(s,before){
  s.phase="action";
 }
 function afterDiscard(s){
+  if(prosperity(s)&&s.scenario.freight){if(!beginFreightObstacle(s,s.active,s.resume)){s.phase=s.resume;delete s.resume;}return;}
+  if(prosperity(s)&&s.scenario.invasion){if(!beginDirectTheft(s,s.active)){s.phase=s.resume;delete s.resume;}return;}
   if(s.version===4&&s.scenario.outbreak){
     if(victimActions(s,s.active).length)s.phase="victim";
     else{s.phase=s.resume;delete s.resume;}
@@ -282,11 +297,35 @@ function play(s, p, c) {
       if (other !== p && n)
         move(other.hand, p.hand, { [c.resource]: n }, s.config.seats);
     }
+  if(prosperity(s)&&s.scenario.freight&&c.type==="guardian"){beginFreightObstacle(s,p.id,s.phase);return;}
   if (c.type === "guardian" || c.type === "roads") {
     s.resume = s.phase;
     s.phase = c.type === "guardian" ? "pirate" : "freeRoad";
     if (c.type === "roads") s.remaining = 2;
   }
+}
+function advanceTurn(s,id){
+  // turn counts card-play opportunities. cycle counts primary rolls.
+      if(F.frontier(s)){s.fresh=[];s.moved=false;}
+      if(usesProgress(s))clearProgressTurn(s,id);
+      if(prosperity(s))resetCreditTurn(s,id);
+      s.turn++;
+      s.used = false;
+      if (s.role === "primary") {
+        s.active = (s.primary + 3) % s.players.length;
+        s.role = "secondary";
+        if(prosperity(s))s.phase="action";
+        return;
+      }
+      if (s.role === "secondary") {
+        s.primary = (s.primary + 1) % s.players.length;
+        s.active = s.primary;
+        s.role = "primary";
+        s.cycle++;
+        s.dice = null;
+        if(usesProgress(s))s.lastRoll=null;
+      } else {s.active = (s.active + 1) % s.players.length;if(usesProgress(s))s.lastRoll=null;}
+      s.phase = "roll";
 }
 function apply(s, id, c, draw) {
   const p = s.players[id];
@@ -295,6 +334,12 @@ function apply(s, id, c, draw) {
   if (s.phase === "action" && Object.hasOwn(costs, c.type))
     move(p.hand, s.bank, costs[c.type], s.config.seats);
   switch (c.type) {
+    case "freightUpgrade":case "doubleShift":case "freightGuardianChase":case "freightFood":case "freightMove":case "freightChase":case "freightRelocateObstacle":case "freightObstacle":case "freightFinish":{if(freightStep(s,id,c,draw)){score(s,F.geometry(s));if(s.phase!=="finished")return advanceTurn(s,s.active);}return;}
+    case "invasionRetreat":case "invasionTheft":case "invasionCapture":case "invasionDeployCard":case "invasionRelocate":case "invasionMove":case "invasionFinish":case "invasionDeploy":case "invasionReady":case "invasionPromote":{if(invasionStep(s,id,c,draw)){s.phase="action";score(s,F.geometry(s));if(s.phase!=="finished")return advanceTurn(s,s.active);}return;}
+    case "carrierBid":case "carrierVote":case "carrierPlace":{if(carrierStep(s,id,c)){s.phase="action";score(s,F.geometry(s));if(s.phase!=="finished")return advanceTurn(s,s.active);}return;}
+    case "creditBuy":case "creditExchange":case "bridge":return creditStep(s,id,c);
+    case "sampleReplace":return replaceSample(s,id,c,draw);
+    case "sampleRedeem":case "transferContamination":return surveyStep(s,id,c,draw);
     case "effectChoose":return effectAction(s,id,c);
     case "playProgress":case "progressDiscard":
       return playProgress(s,id,c);
@@ -302,14 +347,14 @@ function apply(s, id, c, draw) {
     case "progressChoose":case "progressBundle":{
       const result=resolveProgress(s,id,c,draw);
       if(result.dice)return roll(s,draw,result.dice);
-      if(result.resume==="production")distribute(s);
+      if(result.resume==="production")distribute(s,draw);
       return;
     }
     case "develop":
       return develop(s,p,c,cost=>move(p.hand,s.bank,cost,s.config.seats,ledger));
     case "choose":
       resolve(s,p,c);
-      if(s.phase==="production"&&!drainDraws(s))distribute(s);
+      if(s.phase==="production"&&!drainDraws(s))distribute(s,draw);
       return;
     case "deploy":case "perimeter":case "promote":case "ready":
     case "relocate":case "chase":case "retreat":case "confront":
@@ -319,7 +364,7 @@ function apply(s, id, c, draw) {
       if(due){settleClaims(s,due);if(s.phase==="distribution"){
         if(s.version===4&&s.productionPending){const before=s.productionBefore;delete s.productionBefore;delete s.productionPending;
           finishV4Production(s,before);
-        }else distribute(s);
+        }else distribute(s,draw);
       }}
       return;
     }
@@ -352,32 +397,20 @@ function apply(s, id, c, draw) {
         s.phase="finished";
         return;
       }
-      // turn counts card-play opportunities. cycle counts primary rolls.
-      if(F.frontier(s)){s.fresh=[];s.moved=false;}
-      if(usesProgress(s))clearProgressTurn(s,id);
-      s.turn++;
-      s.used = false;
-      if (s.role === "primary") {
-        s.active = (s.primary + 3) % s.players.length;
-        s.role = "secondary";
-        return;
-      }
-      if (s.role === "secondary") {
-        s.primary = (s.primary + 1) % s.players.length;
-        s.active = s.primary;
-        s.role = "primary";
-        s.cycle++;
-        s.dice = null;
-        if(usesProgress(s))s.lastRoll=null;
-      } else {s.active = (s.active + 1) % s.players.length;if(usesProgress(s))s.lastRoll=null;}
-      s.phase = "roll";
-      return;
+      if(prosperity(s)&&s.scenario.carriers&&beginCarrierRound(s,id))return;
+      if(prosperity(s)&&s.scenario.freight&&beginFreightEnd(s,id))return;
+      if(prosperity(s)&&s.scenario.invasion){if(beginInvasionEnd(s,id,draw))return;score(s,F.geometry(s));if(s.phase==="finished")return;}
+      return advanceTurn(s,id);
     case "habitat":
     case "base":
-      if(F.frontier(s) && (c.type==="habitat"||s.version===4&&s.phase==="initialHabitat")) F.settleRegion(s,id,c.vertex);
+      if(F.customGraph(s) && (c.type==="habitat"||[4,5].includes(s.version)&&s.phase==="initialHabitat")) F.settleRegion(s,id,c.vertex);
       s.buildings[c.vertex] = { owner: id, kind: c.type };
       if (s.phase === "initialHabitat") {
-        if (s.queue.length <= s.players.length) (F.frontier(s)?F.startingYield:grant)(s, id, c.vertex);
+        if (s.queue.length <= s.players.length) {
+          (F.customGraph(s)?F.startingYield:grant)(s, id, c.vertex);
+          if(prosperity(s)&&s.scenario.survey)surveyStarting(s,id,c.vertex,draw);
+          if(prosperity(s)&&s.scenario.freight)freightStart(s,id,c.vertex);
+        }
         s.anchor = c.vertex;
         s.phase = "initialRoad";
       }
@@ -438,6 +471,7 @@ function apply(s, id, c, draw) {
       move(s.bank, p.hand, { [c.take]: 1 }, s.config.seats, ledger);
       return;
     case "buy":
+      if(prosperity(s)&&s.scenario.invasion&&!usesProgress(s))return invasionBuy(s,id,draw);
       p.cards.push({ kind: s.deck.pop(), turn: s.turn });
       return;
     case "guardian":
@@ -486,7 +520,7 @@ export function step(state, command, source = uniform) {
     state.version === rulesFor(state.config).version && command?.version === state.version,
     "Unsupported version",
   );
-  if(F.frontier(state)) F.geometry(state);
+  if(F.customGraph(state)) F.geometry(state);
   if(state.version===4){
     const p=resolveProfile(state.config);
     requireRule(state.config.profileId===p.profileId&&state.config.rulesetVersion===p.rulesetVersion&&
@@ -512,11 +546,14 @@ export function step(state, command, source = uniform) {
   const s = clone(data),
     random = [];
   apply(s, actor, c, record(source, random));
+  if(prosperity(s)&&s.scenario.canyons)canyonAward(s,actor,c,state.phase);
+  if(prosperity(s)&&s.scenario.carriers)collectCarrier(s,c,state.phase);
+  if(prosperity(s)&&s.scenario.invasion)invasionAfterBuild(s,c,state.phase,record(source,random));
   if(s.version===4){F.flushRouteCommits(s);pipelineUpdate(s);
     if(s.scenario.outbreak&&["habitat","base"].includes(c.type)&&state.phase==="action")gather(s);
     if(s.scenario.pods&&["habitat","base","road","rover","moveRover"].includes(c.type))maybePodPort(s,actor);
   }
-  if(F.frontier(s)){
+  if(F.customGraph(s)){
     if(s.claims && !types.some(k=>s.bank[k])){
       if(s.phase==="hub") s.phase=s.claims.after;
       delete s.claims;
@@ -563,7 +600,7 @@ export function replay({ version: v, config, initial, log }, isolatedMap) {
     "Missing seat assignment",
   );
   requireRule(v!==4||rulesFor(config).enabled||typeof isolatedMap==="function","Isolated replay required");
-  let s = consume(initial, (draw) => v===4?createIsolatedV4(config,draw,isolatedMap):create(config, draw));
+  let s = consume(initial, (draw) => v===4?createIsolatedV4(config,draw,isolatedMap):v===5?createIsolatedV5(config,draw):create(config, draw));
   if (v>=2) requireRule(config.profileId===s.config.profileId &&
     config.rulesetVersion===s.config.rulesetVersion, "Unpinned replay");
   for (const { command, random } of log)
@@ -595,7 +632,7 @@ export function project(s, viewer = null) {
   const progressive=usesProgress(s);
   // The authoritative replay still stores the historical board score (plus
   // legacy terminal reveals). Publish the complete score without mutating it.
-  const finalGraph=phase==="finished"&&F.frontier(s)?F.geometry(s):undefined;
+  const finalGraph=phase==="finished"&&F.customGraph(s)?F.geometry(s):undefined;
   const players = s.players.map((p) => {
     const { id, played, losses } = p;
     const own = id === viewer ? { hand: p.hand, cards: p.cards } : {};
@@ -634,7 +671,8 @@ export function project(s, viewer = null) {
           : { type: reply.type };
   return clone({
     version:s.version,
-    ...(F.frontier(s)?F.extras(s,viewer):{}),
+    ...(F.customGraph(s)?F.extras(s,viewer):{}),
+    ...(prosperity(s)?{prosperityGeometry:prosperityMap(config,s.layout).public,prosperityPhase:phaseProjection(s.prosperityFlow,viewer),...(s.scenario.survey?{survey:surveyView(s,viewer)}:{}),...(s.scenario.credits?{creditStatus:creditView(s)}:{}),...(s.scenario.canyons?{bridges:s.scenario.canyons.bridges}:{} ),...(s.scenario.carriers?{carriers:carrierView(s)}:{}),...(s.scenario.invasion?{invasion:invasionView(s)}:{}),...(s.scenario.freight?{freight:freightView(s)}:{})}:{}),
     ...(s.version===4&&!F.frontier(s)?{layout:s.layout,rovers:s.rovers,travel:s.travel,goal:s.goal}:{}),
     ...(s.version===4?{effect:effectProjection(s,viewer),...(s.scenario.pods?{supplyPods:podView(s)}:{}),...(s.scenario.numbers?{productionNumbers:numberView(s)}:{}),...(s.scenario.pipeline?{pipeline:pipelineView(s)}:{}),...(s.scenario.encounters?{encounters:encounterView(s,viewer)}:{}),...(s.scenario.outbreak?{outbreak:outbreakView(s)}:{})}:{}),
     config,

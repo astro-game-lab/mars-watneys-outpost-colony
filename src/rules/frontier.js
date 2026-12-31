@@ -2,6 +2,8 @@
 // profile and public layout draw. Never derive private outcomes from it.
 import {researchSetup,researchPaths,researchThefts,establish} from "./research.js";
 import { candidate } from "../candidates.js";
+import {prosperity,caps5,usesRovers5} from "../prosperity-profiles.js";
+import {prosperityMap} from "../prosperity-maps.js";
 import { resolveProfile } from "../profiles.js";
 import {v4Playable,usesProgress,v4Spec} from "../v4-profiles.js";
 import {queueEffects} from "./continuation.js";
@@ -27,7 +29,8 @@ export function installSpatial(source){
   requireRule(!spatialSource && typeof source==="function","Map source already configured");
   spatialSource=source;
 }
-export const frontier = s => s.version === 2 || v4Playable(s);
+export const frontier = s => s.version === 2 || v4Playable(s) || usesRovers5(s);
+export const customGraph = s => frontier(s) || prosperity(s);
 export const land = t => t.resource !== "open" && t.resource !== "unknown";
 export const roverCost = {P:1,O:1};
 
@@ -56,6 +59,7 @@ export function mapForV4(config,seed){
 }
 export function geometry(s) {
   const profile=resolveProfile(s.config);
+  if(prosperity(s)){requireRule(profile.profileId===s.config.profileId&&profile.rulesetVersion===s.config.rulesetVersion&&profile.mapRevision===s.config.mapRevision,"Invalid v5 profile pin");return prosperityMap(s.config,s.layout).graph;}
   requireRule(profile.profileId===s.config.profileId &&
     profile.rulesetVersion===s.config.rulesetVersion &&
     (s.version===4||Object.hasOwn(goals,profile.scenarioId)),"Invalid profile pin");
@@ -112,28 +116,33 @@ export function settleRegion(s,id,vertex) {
 export function habitatSites(s,id) {
   const g=geometry(s), landIds=new Set(s.tiles.filter(t=>s.expedition?!!t.number:land(t)).map(t=>t.id));
   const lane=s.fleet?.lanes[id];
+  const p5=prosperity(s)?prosperityMap(s.config,s.layout):null;
   const beach=lane&&trail(g,lane).reached?lane.beach:null;
   return (s.phase==="initialHabitat"||s.research?g.initial:Object.keys(g.vertices)).filter(v=>
     (!lane||g.initial.includes(v)||v===beach)&&!(s.version===4&&s.units?.[v])&&
+    (!p5||(!s.units?.[v]&&!p5.public.blockedVertices.includes(v)&&!g.vertices[v].tiles.some(t=>(s.scenario?.invasion?.occupation[t]??0)>=3)))&&
     (s.version!==4||!s.scenario.pipeline||homeVertex(s,v))&&
     (s.version!==4||encounterHabitat(s,v))&&
     (s.version!==4||!(s.scenario.pipeline||s.scenario.encounters)||s.phase!=="initialHabitat"||s.queue.length>s.players.length||
         Object.entries(s.buildings).some(([w,b])=>b.owner===id&&isCoastal(s,w))||isCoastal(s,v))&&g.vertices[v].tiles.some(t=>landIds.has(t)) &&
     g.incident[v].every(e=>g.edges[e].ends.every(w=>!s.buildings[w])) &&
-    (s.phase==="initialHabitat"||g.incident[v].some(e=>s.rovers[e]===id||s.roads[e]===id&&(s.version!==4||!blockedRoad(s,e,g)))))
-    .map(vertex=>({type:s.version===4&&usesProgress(s)&&s.phase==="initialHabitat"&&
+    (s.phase==="initialHabitat"||g.incident[v].some(e=>s.rovers[e]===id||s.roads[e]===id&&(s.version!==4||!blockedRoad(s,e,g))||p5&&s.scenario?.canyons?.bridges[e]===id)))
+    .map(vertex=>({type:(s.version===4&&usesProgress(s)||p5&&caps5(s).initialOutpost)&&s.phase==="initialHabitat"&&
       Math.floor((resolveProfile(s.config).placement.rounds*s.players.length-s.queue.length)/s.players.length)===1?"base":"habitat",vertex}));
 }
 
 export function placements(s,id,kind,remove=null) {
   const g=geometry(s), rover=kind==="rover", own=rover?s.rovers:s.roads;
-  if(!remove && Object.values(own).filter(v=>v===id).length>=15) return [];
+  const p5=prosperity(s)?prosperityMap(s.config,s.layout):null;
+  if(p5&&rover&&!caps5(s).rovers)return [];
+  if(!remove && Object.entries(own).filter(([k,v])=>v===id&&!(p5&&!rover&&s.scenario?.canyons?.bridges[k]!==undefined)).length>=15) return [];
   const valid=new Set(s.tiles.filter(t=>rover?t.resource==="open":land(t)).map(t=>t.id));
   const out=[];
   for(const e of Object.values(g.edges)){
     // The inner frame borders every one-tile side. The outer frame has no graph edges.
     const rim=rover&&e.tiles.length===1;
     const marked=rover&&s.expedition&&s.expedition.sides.includes(e.id);
+    if(p5&&(rover&&e.spoke||!rover&&p5.public.bridgeSites.includes(e.id)||e.tiles.some(t=>(s.scenario?.invasion?.occupation[t]??0)>=3)||s.scenario?.canyons?.bridges[e.id]!==undefined))continue;
     if(s.version===4&&(!waterRouteAllowed(s,e,kind,id,remove)||!rover&&(!encounterRoad(s,e)||blockedRoad(s,e.id,g))))continue;
     if(e.id in s.roads || e.id in s.rovers || (!rim&&!marked&&!e.tiles.some(k=>valid.has(k))) ||
        (rover && !s.fleet && e.tiles.includes(s.travel))) continue;
@@ -142,7 +151,7 @@ export function placements(s,id,kind,remove=null) {
       if(s.phase==="initialRoad") return v===s.anchor;
       if(s.buildings[v]) return s.buildings[v].owner===id;
       if(s.version===4&&s.units?.[v])return s.units[v].owner===id&&g.incident[v].some(k=>k!==remove&&own[k]===id);
-      return g.incident[v].some(k=>k!==remove && own[k]===id&&(s.version!==4||rover||!blockedRoad(s,k,g)));
+      return g.incident[v].some(k=>k!==remove && (own[k]===id&&(s.version!==4||rover||!blockedRoad(s,k,g)) || p5&&!rover&&s.scenario?.canyons?.bridges[k]===id));
     })) out.push(remove?{type:"moveRover",from:remove,edge:e.id}:{type:kind,edge:e.id});
   }
   return s.fleet?laneOptions(s,g,id,out,rover,remove):out;
@@ -199,7 +208,7 @@ export function threats(s) {
   if(s.fleet)return raidChoices(s);
   if(s.research)return researchThefts(s,geometry(s),s.research);
   const g=geometry(s), out=[];
-  const caps=s.version===4?v4Spec(s.config).capabilities:null;
+  const caps=s.version===4?v4Spec(s.config).capabilities:caps5(s);
   if(caps?.raid&&!s.raid.arrivals)return [];
   for(const [i,t] of s.tiles.entries()){
     if(t.resource==="unknown") continue;

@@ -64,3 +64,6 @@ node test/prosperity-interactions.js
 node test/prosperity-rendered-games.js
 PROFILE=trade-routes:3:variable node test/prosperity-live.js
 PROFILE=economic-supremacy:6:variable node test/prosperity-live.js
+for engine in chromium webkit; do
+  node test/prosperity-spectator-browser.js "$engine"
+done

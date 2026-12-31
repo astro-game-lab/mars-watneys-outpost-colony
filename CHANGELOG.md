@@ -1,3 +1,11 @@
+# 1.5.1 — Android spectator compatibility
+
+- Support no-input QR device authorization with one-use high-entropy browser proof, explicit approval by an Access-verified allowlisted email, and separate device-secret claim. Existing email-first native authorization and grant scope remain unchanged.
+- Correct Base and Ascendancy public graph vertex/edge serialization; repair known legacy snapshots and stale outbox projections during upgrade without calling Match or changing gameplay.
+- Add security, protocol and persistent-cutover regression tests. No changes to game rules or player interface (other than release label).
+
+Owner authorized the separate 1.5.1 release on December 30, 2026. Native Kotlin client integration against isolated Workers passed QR pairing, public/private game discovery, private invitation acceptance/rejection, live snapshots/deltas, reconnection and credential renewal. Tester restrictions remain unchanged.
+
 # 1.5.0 — Live spectating
 
 - Watch running public multiplayer games or invited private games without occupying a player seat. Reuse the existing map, public player boxes, reference cards, dice and event notices without exposing private hands or player actions.

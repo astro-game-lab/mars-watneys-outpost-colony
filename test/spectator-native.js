@@ -14,8 +14,8 @@ async function assertion(email){
  const prefix=enc({alg:"RS256",kid:"test"})+"."+enc({iss:"https://test.cloudflareaccess.com",aud:["test-app"],exp:Math.floor(Date.now()/1000)+3600,email,sub:"test"});
  return prefix+"."+Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey,new TextEncoder().encode(prefix))).toString("base64url");
 }
-const approve=async(code,headers,status)=>{
- const body=JSON.stringify({code}),r=await fetch(origin+"/api/spectator/v1/device/approve",{method:"POST",headers:{Origin:origin,"X-Colony":"1","Content-Type":"application/json","Content-Length":String(body.length),...headers},body});
+const approve=async(code,headers,status,proof)=>{
+ const body=JSON.stringify({code,...(proof?{proof}:{})}),r=await fetch(origin+"/api/spectator/v1/device/approve",{method:"POST",headers:{Origin:origin,"X-Colony":"1","Content-Type":"application/json","Content-Length":String(body.length),...headers},body});
  assert.equal(r.status,status);return r.json();
 };
 const POST=async(op,b={},token="",status=200)=>{
@@ -25,6 +25,27 @@ const POST=async(op,b={},token="",status=200)=>{
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 try{
  await POST("home",{},"",401);
+ const qr=await POST("auth/device/start",{mode:"qr"});
+ const qrLink=new URL(qr.verificationUrlComplete),qrProof=qrLink.searchParams.get("proof");
+ assert.match(qrProof,/^[a-f0-9]{64}$/);assert.notEqual(qrProof,qr.device);assert.equal(qrLink.searchParams.get("code"),qr.code);
+ assert.ok(!qr.verificationUrlComplete.includes(qr.device));
+ const qrPage=await fetch(origin+qrLink.pathname+qrLink.search);assert.equal(qrPage.status,200);
+ const pageText=await qrPage.text();assert.ok(pageText.includes(qrProof));assert.ok(pageText.includes("readonly"));assert.equal(qrPage.headers.get("referrer-policy"),"no-referrer");
+ const malformed=await fetch(origin+qrLink.pathname+"?code="+qr.code+"&proof="+encodeURIComponent('"><script>bad</script>'));
+ assert.ok(!(await malformed.text()).includes('"><script>bad</script>'));
+ await approve(qr.code,{"Cf-Access-Jwt-Assertion":await assertion("tester@example.invalid")},404);
+ await approve(qr.code,{"Cf-Access-Jwt-Assertion":await assertion("tester@example.invalid")},404,qr.device);
+ await approve(qr.code,{"Cf-Access-Jwt-Assertion":await assertion("attacker@example.invalid")},404,qrProof);
+ await approve(qr.code,{"Cf-Access-Authenticated-User-Email":"tester@example.invalid"},404,qrProof);
+ assert.ok((await approve(qr.code,{"Cf-Access-Jwt-Assertion":await assertion("tester@example.invalid")},200,qrProof)).approved);
+ await approve(qr.code,{"Cf-Access-Jwt-Assertion":await assertion("tester@example.invalid")},404,qrProof);
+ await sleep(5100);
+ await POST("auth/device/status",{code:qr.code,device:qrProof},"",404);
+ const qrSession=await POST("auth/device/status",{code:qr.code,device:qr.device});
+ assert.equal((await POST("home",{},qrSession.access)).name,qrSession.name);
+ await POST("auth/device/status",{code:qr.code,device:qr.device},"",404);
+ await POST("auth/revoke",{},qrSession.access);await POST("home",{},qrSession.access,401);
+
  const challenge=await POST("auth/device/start",{email:"tester@example.invalid"});
  assert.ok(challenge.device&&challenge.verificationUrl);
  const complete=new URL(challenge.verificationUrlComplete);

@@ -126,3 +126,44 @@ test("private watch authorization independent of Join and player membership",()=
  assert.deepEqual(JSON.parse(sql.exec("SELECT data FROM rooms WHERE id=?",room.id).toArray()[0].data),room);
  db.close();
 });
+
+test("email-free QR must use distinct proof, verified identity and original device",()=>{
+ const {sql,db}=memory(),env={NATIVE_TESTERS:"tester@example.invalid,other@example.invalid"},now=1000000;
+ const device=secret(),proof=secret(),access=secret(),refresh=secret();
+ const start=nativeAuth(sql,env,"device/start",{mode:"qr",device,proof},"qr-ip",now);
+ assert.match(start.code,/^\d{8}$/);
+ const identity={email:"other@example.invalid",expires:now+30*86400000};
+ const approve=(b={},id=identity,at=now)=>nativeAuth(sql,env,"device/approve",{code:start.code,identity:id,...b},"approve-ip",at);
+ assert.equal(approve().status,404);
+ assert.equal(approve({proof:device}).status,404);
+ assert.equal(approve({proof},{email:"intruder@example.invalid",expires:identity.expires}).status,404);
+ assert.equal(nativeAuth(sql,env,"device/status",{code:start.code,device,access,refresh},"qr-ip",now+5001).pending,true);
+ assert.equal(nativeAuth(sql,env,"device/status",{code:start.code,device:secret(),access,refresh},"qr-ip",now+5001).status,404);
+ assert.equal(approve({proof}).approved,true);
+ assert.equal(approve({proof}).status,404);
+ assert.equal(approve({proof},{email:"tester@example.invalid",expires:identity.expires}).status,404);
+ const session=nativeAuth(sql,env,"device/status",{code:start.code,device,access,refresh},"qr-ip",now+10002);
+ assert.match(session.name,/^[A-Za-z]+\d+$/);
+ assert.equal(session.grantExpiresAt,identity.expires);
+ assert.ok(nativeIdentity(sql,env,access,now+10003));
+ assert.equal(nativeIdentity(sql,{NATIVE_TESTERS:"tester@example.invalid"},access,now+10003),null);
+ assert.equal(nativeAuth(sql,env,"device/status",{code:start.code,device,access:secret(),refresh:secret()},"qr-ip",now+15003).status,404);
+ assert.equal(db.prepare("SELECT count(*) n FROM device_pair_qr").get().n,0);
+ db.close();
+});
+
+test("QR pairing rate bounds, expiry, and legacy email binding remain separate",()=>{
+ const {sql,db}=memory(),env={NATIVE_TESTERS:"one@example.invalid,two@example.invalid"},now=2000000;
+ const identity={email:"one@example.invalid",expires:now+86400000};
+ const proof=secret(),device=secret();
+ assert.equal(nativeAuth(sql,env,"device/start",{mode:"qr",email:"one@example.invalid",proof,device},"start",now).status,400);
+ assert.equal(nativeAuth(sql,env,"device/start",{mode:"qr",device},"start",now).status,400);
+ const qr=nativeAuth(sql,env,"device/start",{mode:"qr",proof,device},"start",now);
+ for(let i=0;i<3;i++)assert.match(nativeAuth(sql,env,"device/start",{mode:"qr",device:secret(),proof:secret()},"start",now).code,/^\d{8}$/);
+ assert.equal(nativeAuth(sql,env,"device/start",{mode:"qr",device:secret(),proof:secret()},"start",now).status,429);
+ assert.equal(nativeAuth(sql,env,"device/approve",{code:qr.code,proof,identity},"other",now+600001).status,404);
+ const old=nativeAuth(sql,env,"device/start",{email:"two@example.invalid",emailKey:"two",device:secret()},"old",now);
+ assert.equal(nativeAuth(sql,env,"device/approve",{code:old.code,proof,identity},"other",now).status,404);
+ assert.equal(nativeAuth(sql,env,"device/approve",{code:old.code,identity:{...identity,email:"two@example.invalid"}},"other",now).approved,true);
+ db.close();
+});

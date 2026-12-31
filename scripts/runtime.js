@@ -1,5 +1,5 @@
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-export async function runtime(path, port = 0, script, testProfiles, nativeTest=false, testAuth=undefined) {
+export async function runtime(path, port = 0, script, testProfiles, nativeTest=false, testAuth=undefined, testHub=undefined) {
   const worker={
       name:"web",
       compatibilityDate: "2026-07-30",
@@ -19,7 +19,7 @@ export async function runtime(path, port = 0, script, testProfiles, nativeTest=f
           ].map((file, i) => ({
             type: "ESModule",
             path: file + ".js",
-            contents: i === 0 ? script : file === "src/profiles" ? testProfiles : file==="server/spectator-auth"?testAuth:undefined,
+            contents: i === 0 ? script : file === "src/profiles" ? testProfiles : file==="server/spectator-auth"?testAuth:file==="server/spectator-hub"?testHub:undefined,
           })),
       bindings:{SPECTATOR_ENABLED:"1",...(nativeTest?{NATIVE_TESTERS:"tester@example.invalid",ACCESS_ISSUER:"https://test.cloudflareaccess.com",ACCESS_AUDIENCE:"test-app",NATIVE_APPROVAL_URL:"https://colony.example.invalid/api/spectator/v1/device/pair"}:{})},
       durableObjects: {

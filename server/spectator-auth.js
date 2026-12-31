@@ -78,7 +78,7 @@ export async function accessContextIdentity(ctx,env,now=Date.now()){
 const nouns="Viking Comet Rover Moon Atlas Ion Solar Dust Orbit Star Rocket Meteor Echo Lander Crater Pilot Aurora Terra Ridge Stone Falcon Light Dawn Ice Cloud".split(" ");
 const int=n=>crypto.getRandomValues(new Uint32Array(1))[0]%n;
 export function initIdentity(sql){
-  sql.exec("CREATE TABLE IF NOT EXISTS nickname_reservations(name TEXT PRIMARY KEY COLLATE NOCASE,id TEXT UNIQUE); CREATE TABLE IF NOT EXISTS native_sessions(id TEXT PRIMARY KEY,access TEXT UNIQUE,refresh TEXT UNIQUE,email TEXT,access_until INTEGER,grant_until INTEGER); CREATE TABLE IF NOT EXISTS device_pairs(code TEXT PRIMARY KEY,device TEXT UNIQUE,email TEXT,expires INTEGER,approved INTEGER,grant_until INTEGER,next_poll INTEGER,resume TEXT); CREATE TABLE IF NOT EXISTS watch_invites(room TEXT,user TEXT,inviter TEXT,status TEXT,PRIMARY KEY(room,user)); CREATE TABLE IF NOT EXISTS watch_tickets(ticket TEXT PRIMARY KEY,room TEXT,user TEXT,scope TEXT,expires INTEGER,session_until INTEGER); CREATE TABLE IF NOT EXISTS watch_counts(room TEXT PRIMARY KEY,count INTEGER)");
+  sql.exec("CREATE TABLE IF NOT EXISTS nickname_reservations(name TEXT PRIMARY KEY COLLATE NOCASE,id TEXT UNIQUE); CREATE TABLE IF NOT EXISTS native_sessions(id TEXT PRIMARY KEY,access TEXT UNIQUE,refresh TEXT UNIQUE,email TEXT,access_until INTEGER,grant_until INTEGER); CREATE TABLE IF NOT EXISTS device_pairs(code TEXT PRIMARY KEY,device TEXT UNIQUE,email TEXT,expires INTEGER,approved INTEGER,grant_until INTEGER,next_poll INTEGER,resume TEXT); CREATE TABLE IF NOT EXISTS device_pair_qr(code TEXT PRIMARY KEY,proof TEXT NOT NULL); CREATE TABLE IF NOT EXISTS watch_invites(room TEXT,user TEXT,inviter TEXT,status TEXT,PRIMARY KEY(room,user)); CREATE TABLE IF NOT EXISTS watch_tickets(ticket TEXT PRIMARY KEY,room TEXT,user TEXT,scope TEXT,expires INTEGER,session_until INTEGER); CREATE TABLE IF NOT EXISTS watch_counts(room TEXT PRIMARY KEY,count INTEGER)");
   // Names used by old live rooms/invitations remain reserved even after expiry.
   sql.exec("INSERT OR IGNORE INTO nickname_reservations SELECT name,id FROM guests");
   for(const {data} of sql.exec("SELECT data FROM rooms").toArray()){
@@ -105,6 +105,7 @@ export function limited(sql,key,max,period=minute,now=Date.now()){
 }
 export function cleanObserver(sql,now){
   sql.exec("DELETE FROM device_pairs WHERE expires<=?",now);
+  sql.exec("DELETE FROM device_pair_qr WHERE NOT EXISTS(SELECT 1 FROM device_pairs WHERE device_pairs.code=device_pair_qr.code)");
   sql.exec("DELETE FROM native_sessions WHERE NOT EXISTS(SELECT 1 FROM guests WHERE guests.id=native_sessions.id AND expires>?)",now);
   sql.exec("DELETE FROM watch_tickets WHERE expires<=?",now);
 }
@@ -118,21 +119,37 @@ export function nativeAuth(sql,env,op,b,ip,now=Date.now()){
   if(limited(sql,"native:ip:"+ip,60,minute,now))return slow();
   const q=(s,...a)=>sql.exec(s,...a).toArray();
   if(op==="device/start"){
-    const email=norm(b.email);
-    if(!EMAIL.test(email)||!validToken(b.device)||limited(sql,"native:email:"+String(b.emailKey||""),4,minute,now))return error(400,"Unable to start authorization");
+    const qr=b.mode==="qr",email=norm(b.email);
+    if(!validToken(b.device)||qr&&(!validToken(b.proof)||email)||!qr&&!EMAIL.test(email)||b.mode!==undefined&&b.mode!=="qr")
+      return error(400,"Unable to start authorization");
+    if(qr?limited(sql,"native:qr:start:"+ip,4,minute,now):limited(sql,"native:email:"+String(b.emailKey||""),4,minute,now))
+      return qr?slow():error(400,"Unable to start authorization");
     if(q("SELECT count(*) n FROM device_pairs WHERE expires>?",now)[0].n>=256)return slow();
     for(let i=0;i<16;i++){
       const code=String(int(100000000)).padStart(8,"0");
-      if(q("INSERT OR IGNORE INTO device_pairs VALUES(?,?,?,?,0,0,?,?) RETURNING code",code,b.device,email,now+10*minute,now+5000,validToken(b.resume)?b.resume:null).length)
+      if(q("INSERT OR IGNORE INTO device_pairs VALUES(?,?,?,?,0,0,?,?) RETURNING code",code,b.device,email,now+10*minute,now+5000,validToken(b.resume)?b.resume:null).length){
+        // New table instead of changing device_pairs columns, so old Workers can
+        // roll back without breaking positional legacy inserts. Empty email fails
+        // closed under old code; QR proof is independent of the device secret.
+        if(qr)sql.exec("INSERT OR REPLACE INTO device_pair_qr VALUES(?,?)",code,b.proof);
+        else sql.exec("DELETE FROM device_pair_qr WHERE code=?",code);
         return {code,expiresIn:600,interval:5};
+      }
     }return slow();
   }
   if(op==="device/approve"){
     const pair=q("SELECT * FROM device_pairs WHERE code=? AND expires>? AND approved=0",b.code,now)[0];
-    if(!pair||!b.identity||!allow(env,b.identity.email)||pair.email!==b.identity.email||b.identity.expires<=now){
+    if(!pair||!b.identity||!allow(env,b.identity.email)||b.identity.expires<=now){
       console.warn("Colony device approval: challenge or identity mismatch");return missing();
     }
-    sql.exec("UPDATE device_pairs SET approved=1,grant_until=? WHERE code=?",Math.min(b.identity.expires,now+grantDuration),pair.code);
+    const qr=q("SELECT proof FROM device_pair_qr WHERE code=?",pair.code)[0];
+    if(qr?(pair.email!==""||!validToken(b.proof)||!q("SELECT code FROM device_pair_qr WHERE code=? AND proof=?",pair.code,b.proof).length)
+          :pair.email!==b.identity.email){
+      console.warn("Colony device approval: challenge or identity mismatch");return missing();
+    }
+    sql.exec("UPDATE device_pairs SET email=?,approved=1,grant_until=? WHERE code=?",b.identity.email,Math.min(b.identity.expires,now+grantDuration),pair.code);
+    // The proof is no longer usable; device/status still requires device secret.
+    if(qr)sql.exec("DELETE FROM device_pair_qr WHERE code=?",pair.code);
     return {approved:true};
   }
   if(op==="device/status"){
@@ -148,6 +165,7 @@ export function nativeAuth(sql,env,op,b,ip,now=Date.now()){
     const until=Math.min(now+15*minute,pair.grant_until);
     sql.exec("INSERT INTO native_sessions VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET access=excluded.access,refresh=excluded.refresh,email=excluded.email,access_until=excluded.access_until,grant_until=excluded.grant_until",guest.id,b.access,b.refresh,pair.email,until,pair.grant_until);
     sql.exec("DELETE FROM device_pairs WHERE code=?",pair.code);
+    sql.exec("DELETE FROM device_pair_qr WHERE code=?",pair.code);
     return {name:guest.name,expiresAt:until,grantExpiresAt:pair.grant_until};
   }
   if(op==="refresh"){

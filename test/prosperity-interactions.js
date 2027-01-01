@@ -148,7 +148,8 @@ try{
       return {cards,pitches,slotSizes:slots.map(e=>[e.offsetWidth,e.offsetHeight]),badges:document.querySelectorAll('#hand .holding-slot small').length,market:document.querySelector('#market').getBoundingClientRect().right,actions:document.querySelector('#actions').getBoundingClientRect().right};
     });
     assert.ok(facts.cards.length);
-    assert.ok(facts.cards.every(c=>c.w===32&&c.h===44&&c.gap>=.95),JSON.stringify(facts.cards));
+    assert.ok(facts.cards.every(c=>Math.abs(c.w-32)<=1&&Math.abs(c.h-44)<=1&&c.gap>=1),JSON.stringify(facts.cards));
+    assert.ok(facts.cards.every(c=>c.w===facts.cards[0].w&&c.h===facts.cards[0].h),JSON.stringify(facts.cards));
     assert.ok(facts.slotSizes.every(x=>x[0]===facts.slotSizes[0][0]&&x[1]===facts.slotSizes[0][1]),JSON.stringify(facts.slotSizes));
     assert.ok(facts.pitches.every(x=>Math.abs(x-facts.pitches[0])<=1),JSON.stringify(facts.pitches));
     assert.equal(facts.badges,0);

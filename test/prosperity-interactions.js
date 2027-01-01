@@ -16,6 +16,7 @@ installSpatial(spatial);
 import {chooseBot} from '../src/bot.js';
 import {decision,advance,emptyTurn} from '../src/schedule.js';
 import {seeded} from './scenario.js';
+import {pirateFixture} from './pirate-ui-fixtures.js';
 const cases={},fixtures={};
 const desired=['sampleRedeem','bridge','road','creditBuy','creditExchange','carrierBid','carrierPlace','invasionDeploy','invasionMove','freightMove','freightUpgrade','freightObstacle'];
 for(const id of ['field-survey','canyons','trade-routes','marauder-invasion','freight','marauder-siege','economic-supremacy']){
@@ -92,6 +93,90 @@ try{
    await page.goto((await worker.ready).origin);await page.click('#solo');await page.click('#home .primary');await page.waitForSelector('#map .terrain');
    const button=async name=>page.getByRole('button',{name,exact:true}).first().click();
    const map=async id=>page.locator('[data-id="'+id+'"]').first().press('Enter');
+   const installPirate=async fixture=>page.evaluate(({view,actor})=>window.installSnapshot(view,actor),fixture);
+   const pirateTiles=actions=>[...new Set(actions.filter(a=>a.tile&&a.tile!=="frame").map(a=>a.tile))].sort();
+   const highlightedPirates=()=>page.locator('#map polygon.legal').evaluateAll(es=>es.map(e=>e.dataset.id).sort());
+   const clickVictim=async a=>button(a.victim===null?"Take nothing":(a.takeData?"Take Research data from ":"Take a resource from ")+"Player "+(a.victim+1));
+   // The user-reported Field Survey issue also applies to classic Base,
+   // Ascendancy, Great Projects and single-Pirate Dominion profiles.
+   for(const kind of ['survey','base','ascendancy','projects','deep']){
+     const f=pirateFixture(kind);await installPirate(f);
+     assert.equal(await page.locator('#info').innerText(),'Choose a highlighted tile',kind);
+     assert.equal(await page.locator('#info .pirate-choice,#info button[aria-label=Back]').count(),0,kind);
+     assert.deepEqual(await highlightedPirates(),pirateTiles(f.view.actions),kind);
+     if(kind==='survey'&&process.env.COLONY_PIRATE_SHOTS)await page.screenshot({path:process.env.COLONY_PIRATE_SHOTS+'-'+engine.name()+'-single.png'});
+     const target=f.view.actions.find(a=>a.victim!==null);
+     const neutral=f.view.actions.find(a=>a.victim===null&&a.tile);
+     assert.ok(target&&neutral,kind);
+     await map(target.tile);assert.equal(await page.locator('#info button[aria-label=Back]').count(),1);
+     await button('Back');assert.equal(await page.locator('#info').innerText(),'Choose a highlighted tile');
+     assert.deepEqual(await highlightedPirates(),pirateTiles(f.view.actions),kind);
+     await map(neutral.tile);await clickVictim(neutral);
+     assert.deepEqual(await page.evaluate(()=>window.receipt),neutral,kind);
+   }
+   // All generations of dual-pirate scenarios: no selectable tiles before
+   // choosing a helmet, exact legal targets after choice, and two Back stages.
+   for(const [i,kind] of ['frontier','science','dominion','territorial'].entries()){
+     await page.setViewportSize({width:i%2?390:1440,height:900});
+     const f=pirateFixture(kind);await installPirate(f);
+     const choices=page.locator('#info .pirate-choice');
+     assert.equal(await page.locator('#info').innerText(),'Choose Pirate',kind);
+     assert.equal(await choices.count(),2,kind);
+     assert.ok(await choices.first().isEnabled()&&await choices.last().isEnabled());
+     const helmets=await choices.locator('img').evaluateAll(es=>es.map(e=>({src:e.getAttribute('src'),ready:e.complete&&e.naturalWidth>0})));
+     assert.ok(helmets.every(h=>h.ready)&&helmets[0].src!==helmets[1].src,kind);
+     assert.deepEqual(await highlightedPirates(),[],kind);
+     assert.equal(await page.locator('#info button[aria-label=Back]').count(),0);
+     if(kind==='frontier'&&process.env.COLONY_PIRATE_SHOTS)await page.screenshot({path:process.env.COLONY_PIRATE_SHOTS+'-'+engine.name()+'-choose.png'});
+     const land=f.view.actions.filter(a=>a.piece==='land'),travel=f.view.actions.filter(a=>a.piece==='travel');
+     await page.locator('#map [data-id="'+land[0].tile+'"]').dispatchEvent('keydown',{key:'Enter'});
+     assert.equal(await page.locator('#info').innerText(),'Choose Pirate');
+     await button('Move land Pirate');
+     assert.match(await page.locator('#info').innerText(),/Choose a highlighted tile/);
+     assert.deepEqual(await highlightedPirates(),pirateTiles(land),kind);
+     assert.equal(await page.locator('#info .pirate-choice').count(),0);
+     assert.equal(await page.locator('#info button[aria-label="Move to frame"]').count(),0);
+     if(kind==='frontier'&&process.env.COLONY_PIRATE_SHOTS)await page.screenshot({path:process.env.COLONY_PIRATE_SHOTS+'-'+engine.name()+'-land.png'});
+     const illegal=travel.find(a=>a.tile!=='frame');
+     await page.locator('#map [data-id="'+illegal.tile+'"]').dispatchEvent('keydown',{key:'Enter'});
+     assert.match(await page.locator('#info').innerText(),/Choose a highlighted tile/);
+     const target=land.find(a=>a.victim!==null);assert.ok(target);
+     await map(target.tile);assert.equal(await page.locator('#info .take-choice').count(),land.filter(a=>a.tile===target.tile&&a.victim!==null).length);
+     await button('Back');assert.match(await page.locator('#info').innerText(),/Choose a highlighted tile/);
+     assert.deepEqual(await highlightedPirates(),pirateTiles(land),kind);
+     await button('Back');assert.equal(await page.locator('#info').innerText(),'Choose Pirate');
+     assert.deepEqual(await highlightedPirates(),[]);
+     await button('Move travel Pirate');assert.deepEqual(await highlightedPirates(),pirateTiles(travel),kind);
+     assert.equal(await page.locator('#info button[aria-label="Move to frame"]').count(),1);
+     const park=travel.find(a=>a.tile==='frame');assert.ok(park);
+     await button('Move to frame');await button('Back');
+     assert.deepEqual(await highlightedPirates(),pirateTiles(travel));
+     await button('Move to frame');await clickVictim(park);
+     assert.deepEqual(await page.evaluate(()=>window.receipt),park,kind);
+     // Preserve exact target/card-data semantics when selecting Travel.
+     await installPirate(f);await button('Move travel Pirate');
+     const victim=travel.find(a=>kind==='science'?a.takeData:a.victim!==null);assert.ok(victim);
+     await map(victim.tile);await clickVictim(victim);
+     assert.deepEqual(await page.evaluate(()=>window.receipt),victim,kind);
+   }
+   await page.setViewportSize({width:390,height:900});
+   const fair=pirateFixture('frontier',{fair:true});await installPirate(fair);
+   assert.equal(await page.locator('#info').innerText(),'Choose Pirate');
+   assert.ok(await page.getByRole('button',{name:'Move land Pirate',exact:true}).isVisible());
+   assert.ok(await page.getByRole('button',{name:'Move land Pirate',exact:true}).isDisabled());
+   assert.deepEqual(await highlightedPirates(),[]);
+   await button('Move travel Pirate');assert.deepEqual(await highlightedPirates(),pirateTiles(fair.view.actions));
+   await button('Back');assert.equal(await page.locator('#info').innerText(),'Choose Pirate');
+   // Authoritative replacement/reconnect discards stale private UI selection.
+   await button('Move travel Pirate');await installPirate(fair);
+   assert.equal(await page.locator('#info').innerText(),'Choose Pirate');assert.deepEqual(await highlightedPirates(),[]);
+   const fleet=pirateFixture('fleet');await installPirate(fleet);
+   assert.equal(await page.locator('#info .pirate-choice,#info button[aria-label=Back]').count(),0);
+   assert.ok(await page.getByRole('button',{name:'Skip taking a resource'}).isVisible());
+   await button('Skip taking a resource');assert.deepEqual(await page.evaluate(()=>window.receipt),fleet.view.actions.find(a=>a.victim===null));
+   await page.setViewportSize({width:1440,height:900});
+   console.log(engine.name(),'Single/dual pirate choice, Back stages, fair restriction, frame, victim/resource/data and convoy receipt passed');
+   if(process.argv.includes('--pirate-only')){assert.deepEqual(errors,[]);continue;}
    await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),cases.sampleRedeem);
    const site=page.locator('.chit[data-chit=survey-site]').first();await site.press('Enter');
    const note=page.locator('.chit-note');assert.ok(await note.isVisible());assert.ok((await note.boundingBox()).y<900);

@@ -39,8 +39,12 @@ window.fixture=(kind)=>{
   p.hand={P:6,M:4,O:2,F:8,W:3};
   p.cards=Object.keys(cards).map(kind=>({kind,turn:0}));
   if(kind==="science"||kind==="fleet"||kind==="ordinary"){
+    if(kind!=="fleet"){
+      s=seatView(game({gameType:"frontier",scenarioId:kind==="science"?"science-exchange":"beyond-the-outpost",seats:4,mode:"fixed",...(kind==="science"?{mapRevision:2025}:{})}),0);
+      s.active=0;
+    }
     s.phase="pirate";
-    const tile=s.tiles[0].id;
+    const tile=s.tiles.find(t=>t.resource==="open")?.id??s.tiles[0].id;
     s.actions=[1,2].map(victim=>({type:"pirate",piece:"travel",victim,tile}));
     if(kind==="science"){
       s.research={sites:[],data:[0,1,0,0]};
@@ -51,7 +55,7 @@ window.fixture=(kind)=>{
       s=seatView(game({gameType:"frontier",scenarioId:"pirate-territory",seats:4,mode:"fixed",mapRevision:2025}),0);
       s.phase="pirate";s.active=0;s.actions=actions;
       s.actions.push({type:"pirate",victim:null});
-    }else selection=tile;
+    }else {piratePiece="travel";selection=tile;}
   }
   if(kind==="trade"||kind==="counter"){
     s.phase="trade";
@@ -197,6 +201,11 @@ try{
        assert.equal(await page.locator(".player-choice").first().locator("button").count(),kind==="science"?2:1);
        const old=await state();
        await button("Back").press("Enter");assert.deepEqual((await state()).slice(0,2),old.slice(0,2));
+       assert.match(await page.locator("#info").textContent(),/Choose a highlighted tile/);
+       assert.ok(await page.locator("#map polygon.legal").count());
+       await button("Back").press("Enter");
+       assert.match(await page.locator("#info").textContent(),/Choose Pirate/);
+       assert.equal(await page.locator("#map polygon.legal").count(),0);
      }
    }
    assert.deepEqual(errors,[]);

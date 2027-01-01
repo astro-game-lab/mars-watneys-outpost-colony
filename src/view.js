@@ -12,7 +12,7 @@ import { roads, inspectableHabitat } from "./rules/actions.js";
 import { online, layoutField, showGuest } from "./online.js";
 import { soloHome } from "./solo-home.js";
 import { camera } from "./camera.js";
-import { renderMap } from "./map.js";
+import { renderMap, dualPirateChoice, pirateMoveActions } from "./map.js";
 import {
   label,
   sprite,
@@ -63,6 +63,7 @@ const crop = camera(map, (el) => {
 });
 const names = ["Vega", "Atlas", "Nova", "Luna"];
 let p5Selected=new Set(),p5Reward="",p5From="",p5Obstacle=null;
+let piratePiece="";
 let controller,
   crew = [],
   s,
@@ -290,6 +291,7 @@ function clear() {
   give = {};
   want = {};
   p5Selected=new Set();p5Reward="";p5From="";p5Obstacle=null;
+  piratePiece="";
 }
 function choose(next = "") {
   clear();
@@ -768,7 +770,7 @@ function inspect(id) {
     return;
   }
   if (s.phase === "pirate") {
-    if (s.actions.some((a) => a.tile === id && (!mode.startsWith("piece-") || mode==="piece-"+a.piece))) {
+    if (pirateMoveActions(s,piratePiece).some(a=>a.tile===id&&a.tile!=="frame")) {
       mode = "";
       selection = id;
       render();
@@ -960,13 +962,21 @@ function routePanel(){
       btn(costArt(a.type),()=>send(a),false,"primary","Build "+caption[a.type])+"</span>").join("")+close();
 }
 function piratePanel(){
-  const icons=["land","travel"].filter(piece=>s.actions.some(a=>a.piece===piece))
-    .map(piece=>btn(`<img alt="" src="${sprite(piece==="land"?"assets/pirate-a-helmet.svg":"assets/travel.svg")}">`,
-      ()=>choose("piece-"+piece),false,mode==="piece-"+piece?"primary":"","Move "+piece+" Pirate")).join("");
-  const park=mode==="piece-travel" && legal("pirate",a=>a.tile==="frame")
+  const dual=dualPirateChoice(s);
+  if(dual&&!piratePiece){
+    return "Choose Pirate"+["land","travel"].map(piece=>btn(
+      `<img alt="" src="${sprite(piece==="land"?"assets/pirate-a-helmet.svg":"assets/travel.svg")}">`,
+      ()=>{piratePiece=piece;selection=mode="";render();},
+      !s.actions.some(a=>a.type==="pirate"&&a.piece===piece),"pirate-choice",
+      "Move "+piece+" Pirate")).join("");
+  }
+  const back=dual&&piratePiece?btn("Back",()=>{piratePiece=selection=mode="";render();}):"";
+  const actions=pirateMoveActions(s,piratePiece);
+  if(selection)return takeChoices(actions.filter(a=>a.tile===selection),true,()=>{selection=mode="";render();});
+  const park=actions.some(a=>a.tile==="frame")
     ?btn('<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="26" height="26" rx="4"/><path d="M10 22 26 6M15 6h11v11"/></svg>',
-      ()=>{selection="frame";render();},false,"","Move to frame"):"";
-  return icons+park+(s.travel==="frame"?"Travel Pirate on frame · ":"")+(mode.startsWith("piece-")?"Choose a highlighted tile":"Space Pirate · Choose helmet or tile");
+      ()=>{selection="frame";mode="";render();},false,"","Move to frame"):"";
+  return back+(actions.some(a=>a.tile!=="frame")?"Choose a highlighted tile":"Choose a destination")+park;
 }
 const projectArt=id=>'<img alt="" src="'+sprite("assets/project-"+id+".svg")+'">';
 function projectDock(){
@@ -1202,8 +1212,6 @@ function instructions() {
       return "Place recovered station · "+s.expedition.pending[seat].map(k=>k==="any"?"3:1":label(k)+" 2:1").join(" · ");
     }
     if(s.phase==="station") return "Place Trading Station · "+(s.station==="any"?"3:1":label(s.station)+" 2:1");
-    if(s.fleet&&s.phase==="pirate") return takeChoices(s.actions);
-    if(s.phase==="pirate"&&!selection) return piratePanel();
     if(s.phase==="initialRoad"||s.phase==="freeRoad")
       return (s.phase==="freeRoad"?"Free route · "+s.remaining+" left · ":"")+
         (has("rover")&&has("road")?"Place a Road or Rover":has("rover")?"Place a Rover":"Place a Road");
@@ -1222,14 +1230,7 @@ function instructions() {
     return "Roll for first player · Highest total starts";
   if (s.phase === "discard")
     return "Discard " + countLabel(s.owed[seat],"card") + " · Tap your hand";
-  if (s.phase === "pirate") {
-    if (!selection)
-      return (
-        (s.config.fair ? "Fair " : "") +
-        "Space Pirate · Choose a highlighted tile"
-      );
-    return takeChoices(s.actions.filter(a=>a.tile===selection));
-  }
+  if (s.phase === "pirate") return s.fleet?takeChoices(s.actions):piratePanel();
   if (s.phase === "trade") return responses();
   if (mode === "inspect") return inspection();
   if (mode === "trade")
@@ -1249,7 +1250,7 @@ function instructions() {
 }
 let controllerPlan = [];
 const unknownBadge = '<svg class="take-badge" aria-hidden="true" viewBox="0 0 24 24"><g stroke="#272432"><rect x="1" y="1" width="14" height="18" rx="2" fill="#b69572"/><rect x="5" y="3" width="14" height="18" rx="2" fill="#dec39c"/><rect x="9" y="5" width="14" height="18" rx="2" fill="#fff2d2"/></g><path fill="none" stroke="#841e22" stroke-width="2.4" stroke-linecap="round" d="M13.5 11a2.6 2.6 0 1 1 4 2.3L16 15m0 3h.01"/></svg>';
-function takeChoices(actions) {
+function takeChoices(actions,showBack=!s.fleet&&s.phase!=="victim",onBack=()=>choose()) {
   const groups = new Map();
   for(const a of actions) {
     if(a.victim===null) continue;
@@ -1261,7 +1262,7 @@ function takeChoices(actions) {
     groups.set(id,(groups.get(id)??"")+action);
   }
   const skip=actions.find(a=>a.victim===null);
-  return (s.fleet||s.phase==="victim"?"":btn("Back",()=>choose()))+
+  return (showBack?btn("Back",onBack):"")+
     '<span class="choice-label">'+(s.research?"Take from:":"Take resource from:")+'</span>'+
     [...groups].map(([id,buttons])=>`<span class="player-choice">${buttons}${crew[id].name}</span>`).join("")+
     (skip?s.fleet?btn(symbol("cancel"),()=>send(skip),false,"","Skip taking a resource"):
@@ -1866,7 +1867,7 @@ function render() {
       (usesProgress(s) && info.querySelector(".dismiss"))))
       ? selection
       : "";
-  const key = [s.revision, marked, locked, landing, seat, s.version>=2?mode:"",usesProgress(s)&&raidArrivalShown,...(prosperity(s)?[p5From,p5Obstacle,p5Reward,[...p5Selected].sort().join(",")]:[])].join("|");
+  const key = [s.revision, marked, locked, landing, seat, s.phase==="pirate"?piratePiece:"", s.version>=2?mode:"",usesProgress(s)&&raidArrivalShown,...(prosperity(s)?[p5From,p5Obstacle,p5Reward,[...p5Selected].sort().join(",")]:[])].join("|");
   let bounds;
   if (previousMap !== key) {
     let mapView=s;
@@ -1877,7 +1878,7 @@ function render() {
       if(mode==="samplePay")actions=actions.filter(a=>a.type==="sampleRedeem"&&a.reward===p5Reward&&a.pay===[...p5Selected].sort().join(","));
       mapView={...s,actions};
     }
-    bounds = renderMap(map, mapView, crew, marked, landing, seat, mode, raidArrivalShown);
+    bounds = renderMap(map, mapView, crew, marked, landing, seat, s.phase==="pirate"&&piratePiece?"piece-"+piratePiece:mode, raidArrivalShown);
     const ship = map.querySelector(".rocket");
     if (ship) {
       const finish = () => {

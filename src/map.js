@@ -28,6 +28,19 @@ const frontierTerrain = {
   barren:terrains.B, open:["Open terrain",null,"none"],
   unknown:["Unknown terrain",null,"white"], hub:["Resource hub",null,"#cd963e"],
 };
+// Scenario capability, not the current filtered legal list, defines whether
+// a player must choose a pirate. Fair theft and a Guardian chase may disable
+// one of the two choices without turning the scenario into a single-pirate one.
+export function dualPirateChoice(s){
+  if(s.phase!=="pirate"||s.fleet)return false;
+  const caps=s.version===4?v4Spec(s.config)?.capabilities:caps5(s);
+  if(caps)return !!(caps.landPirate&&caps.travelPirate);
+  return s.version===2&&!s.projects;
+}
+export function pirateMoveActions(s,piece=""){
+  const dual=dualPirateChoice(s);
+  return s.actions.filter(a=>a.type==="pirate"&&(!dual||!!piece&&a.piece===piece));
+}
 const oldFog=new WeakMap();
 // This decorative route is not part of the playable graph. Eight positions
 // represent exactly seven advances of one hex-edge length. The last position
@@ -224,7 +237,8 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     bounds.y = Math.max(bounds.y, Math.abs(y) + ry + 68);
   }
   for (const v of graph.vertices.values()) include(coords(v), 30, 30);
-  const targets = new Set(s.actions.flatMap(a=>{
+  const actions=s.phase==="pirate"&&!s.fleet?pirateMoveActions(s,mode.startsWith("piece-")?mode.slice(6):""):s.actions;
+  const targets = new Set(actions.flatMap(a=>{
     if(p5&&a.type==="freightMove")return [a.to];
     if(p5&&a.type==="invasionMove")return [a.from,a.to];
     if(p5&&a.type==="invasionRelocate")return [a.from,a.tile];
@@ -242,7 +256,6 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     }
     if(mode==="relocate") return a.from===selection?[a.edge]:[];
     if(a.type==="moveRover") return [a.from];
-    if(a.piece && mode.startsWith("piece-") && mode!=="piece-"+a.piece) return [];
     return [a.edge || a.vertex || a.tile];
   }));
   const sentinel=(r,count)=>'<circle r="'+r+'" fill="#101a22" stroke="#b7bec2" stroke-width="2"/>'+stamp("assets/sentinel.svg",r*1.9)+(count?'<g transform="translate('+r*.72+' '+r*.72+')"><circle r="11" fill="#0e1a24" stroke="#ffc78c" stroke-width="1.5"/><text y="5" font-size="15" fill="white">'+count+'</text></g>':"");

@@ -329,8 +329,8 @@ polygon[data-id]:focus-visible {
 #actions button {
   box-shadow: 0 3px 10px #100b0a52;
 }
-/* Disabled hand cards and player identities still convey game state. */
-body[data-phase] button:disabled:not(.resource, .dev, .identity) {
+/* Disabled hand cards, player identities and unavailable pirate choices still convey game state. */
+body[data-phase] button:disabled:not(.resource, .dev, .identity, .pirate-choice) {
   display: none;
 }
 #actions .primary {

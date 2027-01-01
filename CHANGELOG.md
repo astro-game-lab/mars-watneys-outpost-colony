@@ -1,3 +1,7 @@
+## 1.6.0 RC7
+
+- Select a pirate type only in scenarios with both Space Pirate and Travel Pirate. The two distinct helmet controls precede tile highlighting; a Back control returns to the type picker, and victim-selection Back retains the selected pirate. Single-pirate scenarios show eligible tiles directly, while preserving legal parking, victim selection, fair targeting, and convoy actions.
+
 ## 1.6.0 RC6
 
 - In every Sample action panel, show the actual selected payment as "Selected Samples X/Y", followed by the selected Sample cards and a contextual next-action label before the unlocked legal controls. This applies to all five rewards and replacement; the approved "Selected Resources" label remains for supply redemption.

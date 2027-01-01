@@ -1,3 +1,4 @@
+import {prosperitySpec} from "./prosperity-profiles.js";
 import { resolveProfile } from "./profiles.js";
 
 const guides = {
@@ -14,6 +15,21 @@ const guides = {
 
 export function mission(s) {
   const profile = resolveProfile(s.config);
+  if(s.version===5){
+    const c=prosperitySpec(s.config).capabilities,rows=[
+      ["Opening",c.initialOutpost?"Place a Habitat, then an Outpost, with connected routes.":"Place two Habitats and connected routes."],
+      ["Resources","Ordinary numbered resource terrain produces as normal. Build and trade using existing rules."]];
+    if(c.samples)rows.push(["Samples","Survey Sites and Basins grant valued Samples. Spend 2/3/4/5/7 for special rewards. Hold up to seven tokens; contamination adds one required VP."]);
+    if(c.canyons)rows.push(["Canyons","Only edges crossed by a Canyon accept Bridges. Build a Bridge for 2 Materials and 1 Power; earn Credits from canyon construction."],["Wealth","The unique richest earns 1 VP. Every poorest player loses 2 VP."]);
+    if(c.credits)rows.push(["Credits","Exchange resources for Credits at trading rates, or spend 2 Credits for a resource up to twice per turn."]);
+    if(c.carriers)rows.push(["Trade Routes","Building triggers a vote at turn end. Bid Food or Oxygen; the winning placement extends a neutral Carrier route. Shared route edges count twice."]);
+    if(c.invasion)rows.push(["Invasion","New buildings trigger occupation. Three Marauders conquer a coastal hex. Move Guardians at turn end to overpower occupying Marauders and earn capture VP."]);
+    if(c.freight)rows.push(["Freight","Upgrade your Hauler and move at turn end. Deliver cargo to its destination facility for VP and Credits. Pay route tolls and avoid Marauders."]);
+    if(c.progress)rows.push(["Development","Develop tracks and play progress cards. "+(c.raid?"Prepare for periodic Marauder raids.":"Guardians defend against territorial occupation.")]);
+    if(c.regionAwards)rows.push(["Territories","Settle a new territory for "+s.bonusValue+" extra VP."]);
+    if(s.config.seats>4)rows.push(["Paired turns","The secondary player builds and resolves scenario-specific end phases without rolling or trading with other players."]);
+    return {title:"Prosperity · "+profile.label,objective:"Reach "+s.goal+" VP on your turn."+ (c.samples?" Contaminated Sample requires one extra VP.":""),rows};
+  }
   if(s.version===4){
     const advanced=s.config.gameType==="dominion", rows=[
       ["Opening",advanced?"Place a Habitat, then an Outpost in reverse order"+(profile.placement.rounds===3?", then a Habitat":"")+". Connect each with a legal Road or Rover.":"Place two Habitats with legal Roads or Rovers."],

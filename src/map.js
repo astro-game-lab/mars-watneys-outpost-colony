@@ -1,7 +1,9 @@
+import {countLabel} from "./count-label.js";
 import {usesProgress,v4Spec} from "./v4-profiles.js";
-import {helmet,wall,baseArt,pretty,marauderArt} from "./advanced.js";
+import {helmet,wall,baseArt,pretty,marauderArt,marauderCount} from "./advanced.js";
 import {projects} from "./rules/projects.js";
-import { geometry, frontier } from "./rules/frontier.js";
+import {prosperity,caps5} from "./prosperity-profiles.js";
+import { geometry, frontier, customGraph } from "./rules/frontier.js";
 import { boardFor, structureLabel } from "./rules/world.js";
 import { colors, terrains, resourceFile, sprite } from "./art.js";
 
@@ -11,10 +13,34 @@ const group = ([x, y], html) =>
   '<g transform="translate(' + x + " " + y + ')">' + html + "</g>";
 const stamp = (file, size, offsetY = 0) =>
   `<image data-art="${file}" href="${sprite(file)}" x="${-size / 2}" y="${offsetY - size / 2}" width="${size}" height="${size}"/>`;
+// Fixed outward starting routes for a Logistics Hub. These arrows sit
+// beyond the facility artwork, entirely inside the hex. Their orientation
+// is taken from the public origin corner rather than a hard-coded angle.
+export function carrierOriginPath([cx,cy],[vx,vy]){
+  const dx=vx-cx,dy=vy-cy,r=Math.hypot(dx,dy);
+  const nx=-dy/r,ny=dx/r;
+  const depth=3.5*r/90,halfspan=Math.sqrt(3)*depth,base=.8-depth/r;
+  const tip=[.8*dx,.8*dy];
+  const left=[base*dx+nx*halfspan,base*dy+ny*halfspan],right=[base*dx-nx*halfspan,base*dy-ny*halfspan];
+  return `M${left.join(" ")}L${tip.join(" ")}L${right.join(" ")}`;
+}
 const frontierTerrain = {
   barren:terrains.B, open:["Open terrain",null,"none"],
   unknown:["Unknown terrain",null,"white"], hub:["Resource hub",null,"#cd963e"],
 };
+// Scenario capability, not the current filtered legal list, defines whether
+// a player must choose a pirate. Fair theft and a Guardian chase may disable
+// one of the two choices without turning the scenario into a single-pirate one.
+export function dualPirateChoice(s){
+  if(s.phase!=="pirate"||s.fleet)return false;
+  const caps=s.version===4?v4Spec(s.config)?.capabilities:caps5(s);
+  if(caps)return !!(caps.landPirate&&caps.travelPirate);
+  return s.version===2&&!s.projects;
+}
+export function pirateMoveActions(s,piece=""){
+  const dual=dualPirateChoice(s);
+  return s.actions.filter(a=>a.type==="pirate"&&(!dual||!!piece&&a.piece===piece));
+}
 const oldFog=new WeakMap();
 // This decorative route is not part of the playable graph. Eight positions
 // represent exactly seven advances of one hex-edge length. The last position
@@ -188,7 +214,9 @@ export function dominionRaidRoute(graph,stations){
   marauderRoutes.set(key,best);return best;
 }
 export function renderMap(map, s, crew, selection, landing, seat, mode="", raidArrival=false) {
-  const fixture=frontier(s)?(s.geometry??geometry(s)):null;
+  const fixture=customGraph(s)?(s.geometry??geometry(s)):null;
+  const p5=prosperity(s)?s.prosperityGeometry:null;
+  const raid=usesProgress(s)&&(!p5||caps5(s).raid);
   const previous=oldFog.get(map);
   const fog=new Set();
   let dx=0,dy=0;
@@ -209,7 +237,12 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     bounds.y = Math.max(bounds.y, Math.abs(y) + ry + 68);
   }
   for (const v of graph.vertices.values()) include(coords(v), 30, 30);
-  const targets = new Set(s.actions.flatMap(a=>{
+  const actions=s.phase==="pirate"&&!s.fleet?pirateMoveActions(s,mode.startsWith("piece-")?mode.slice(6):""):s.actions;
+  const targets = new Set(actions.flatMap(a=>{
+    if(p5&&a.type==="freightMove")return [a.to];
+    if(p5&&a.type==="invasionMove")return [a.from,a.to];
+    if(p5&&a.type==="invasionRelocate")return [a.from,a.tile];
+    if(p5&&a.type==="sampleRedeem"&&a.reward==="road"&&mode!=="samplePay")return [];
     if(mode==="deploy")return a.type==="deploy"?[a.vertex]:[];
     if(mode==="march")return a.type==="relocate"&&a.vertex===selection?[a.to]:[];
     if(mode==="claimBase")return a.type==="develop"&&a.track===selection?[a.vertex]:[];
@@ -217,17 +250,16 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     if(a.type==="progressChoose"||a.type==="choose"||a.type==="effectChoose"){
       const parts=String(a.target).split("|");
       if(mode==="progressDevelop")return parts[0]===selection?[parts[1]]:[];
-      if(s.version===4&&parts.length===2&&/^(?:e|v|t)/.test(parts[1]))return [parts[1]];
+      if((s.version===4||p5)&&parts.length===2&&/^(?:e|v|t)/.test(parts[1]))return [parts[1]];
       if(["research","commerce","security"].includes(parts[0]))return [];
       return [parts[0]];
     }
     if(mode==="relocate") return a.from===selection?[a.edge]:[];
     if(a.type==="moveRover") return [a.from];
-    if(a.piece && mode.startsWith("piece-") && mode!=="piece-"+a.piece) return [];
     return [a.edge || a.vertex || a.tile];
   }));
   const sentinel=(r,count)=>'<circle r="'+r+'" fill="#101a22" stroke="#b7bec2" stroke-width="2"/>'+stamp("assets/sentinel.svg",r*1.9)+(count?'<g transform="translate('+r*.72+' '+r*.72+')"><circle r="11" fill="#0e1a24" stroke="#ffc78c" stroke-width="1.5"/><text y="5" font-size="15" fill="white">'+count+'</text></g>':"");
-  let inspections="";
+  let inspections="",facilityChits="";
   function inspectTarget([x,y],kind,description,r=20){
     inspections+=`<circle cx="${x}" cy="${y}" r="${r}" tabindex="0" role="button" class="chit" data-chit="${kind}" aria-label="${description}"/>`;
   }
@@ -276,8 +308,8 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
   let fills = "",
     art = "",
     hits = "",raidLayout;
-  if(usesProgress(s)){
-    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations,s.version===4);
+  if(raid){
+    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations,s.version===4||!!p5);
     const route=stops.map(([x,y])=>coords({x,y}));
     const end=route.at(-1), [a,b]=graph.edges.get(edge).ends.map(point);
     const xmin=Math.min(...route.map(p=>p[0]))-28,xmax=Math.max(...route.map(p=>p[0]))+28;
@@ -322,7 +354,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       points = t.corners.map(point).join(" ");
     const [terrain, , color] = terrains[k] ?? frontierTerrain[k];
     const poly = '<polygon points="' + points + '" ';
-    const infected=s.outbreak?.occupied[id]??0, dry=s.pipeline&&!s.pipeline.complete&&s.pipeline.dry.includes(id);
+    const invaded=s.invasion?.occupation[id]??0, infected=s.outbreak?.occupied[id]??0, dry=s.pipeline&&!s.pipeline.complete&&s.pipeline.dry.includes(id);
     const blocked = s.pirate === id || s.travel===id;
     if(k==="hub")inspectTarget(coords(t),"hub",seat===null?"Resource hub · Linked player chooses a resource when this tile produces.":"Resource hub · Choose the resource you receive when this tile produces.",24);
     const name = [terrain, number, blocked ? "Space Pirate" : ""]
@@ -351,8 +383,37 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     fills += poly + `class="terrain" fill="${color}" fill-opacity=".5"/>`;
     if(k==="unknown") fog.add(id);
     const unnumbered=s.productionNumbers&&["P","M","O","F","W"].includes(k)&&number===null;
-    art += group(coords(t), (infected||dry||unnumbered?'<g opacity=".48">':"")+
-      (unnumbered?stamp(resourceFile(k),108):token)+(infected||dry||unnumbered?"</g>":""));
+    art += group(coords(t), (infected||invaded>=3||dry||unnumbered?'<g opacity=".48">':"")+
+      (unnumbered?stamp(resourceFile(k),108):token)+(infected||invaded>=3||dry||unnumbered?"</g>":""));
+    if(p5){
+      const facility=p5.facilitySites?.[id]?.type||(p5.logisticsHubs?.includes(id)?"logistics":p5.guardianPosts?.includes(id)?"guardian-post":p5.surveyBasins?.some(b=>b.id===id)?"survey-basin":null);
+      const names={mine:"Mine",foundry:"Foundry",assembly:"Assembly Plant",logistics:"Logistics Hub","guardian-post":"Guardian Post","survey-basin":"Survey Basin"};
+      if(facility){
+        const name=names[facility],small=!!p5.facilitySites?.[id];
+        const body=small?'<circle r="24" fill="#182632" stroke="#d4b9a5" stroke-width="2"/>'+stamp("assets/prosperity/"+facility+".png",42):stamp("assets/prosperity/"+facility+".png",108);
+        const piece=group(coords(t),'<g class="prosperity-facility" data-facility="'+facility+'">'+body+'</g>');
+        if(small)facilityChits+=piece;else art+=piece;
+        if(facility==="logistics"){
+          const center=coords(t);
+          for(const o of p5.carrierOrigins.filter(origin=>origin.hub===id)){
+            art+=group(center,`<path class="carrier-origin-arrow" data-hub="${o.hub}" data-edge="${o.edge}" data-from="${o.from}" data-to="${o.to}" d="${carrierOriginPath(center,point(o.from))}" fill="none" stroke="#fff1d0" stroke-width="1.8" opacity=".55" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" aria-hidden="true"/>`);
+          }
+        }
+        if(facility==="survey-basin"){
+          const numbers=p5.surveyBasins.find(x=>x.id===id).numbers;
+          art+=group(coords(t),numbers.map((n,i)=>group([(i-(numbers.length-1)/2)*27,-40],'<circle r="12" fill="#fff1d0" stroke="#362423" stroke-width="1.5"/><text y="5" font-size="15" fill="#221e1b">'+n+'</text>')).join(""));
+        }
+        if(!targets.has(p5.facilitySites?.[id]?.center))inspectTarget(coords(t),facility,name+" · "+(facility==="survey-basin"?"Samples on "+p5.surveyBasins.find(x=>x.id===id).numbers.join(", "):facility==="logistics"?"Carrier route origin":facility==="guardian-post"?"Guardian deployment facility":"Hauler cargo pickup or delivery"),small?24:45);
+      }
+      if(p5.extraRolls?.[id]?.length){
+        art+=group(offset(coords(t),31,-26),'<circle r="13" fill="#fff1d0" stroke="#362423" stroke-width="1.5"/><text y="5" font-size="16" fill="#221e1b">'+p5.extraRolls[id][0]+'</text>');
+      }
+      if(invaded){
+        const at=offset(coords(t),42,-31);
+        art+=group(at,'<g class="invasion-marker"><circle r="17" fill="#142330" stroke="#c8bab0" stroke-width="2"/>'+stamp("assets/marauder.webp",27)+'<circle cx="13" cy="13" r="9" fill="#172632" stroke="#eac4a0"/><text x="13" y="17" font-size="12" fill="white">'+invaded+'</text></g>');
+        inspectTarget(at,"marauder",marauderCount(invaded)+(invaded>=3?" · Conquered; production is blocked":" · Produces normally"),17);
+      }
+    }
     if(infected){
       art+=group(coords(t),'<g class="sentinel-outbreak">'+sentinel(24,infected)+'</g>');
       if(!targets.has(id))inspectTarget(coords(t),"sentinel","Sentinels · "+infected+" on this hex. Production is blocked. Play a Guardian card to clear one.",24);
@@ -382,6 +443,21 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
           borders.set(side, boundary(graph.edges.get(side)));
     }
   });
+  if(p5?.canyonPaths)for(const path of p5.canyonPaths){
+    const points=path.map(id=>coords(graph.tiles.find(t=>t.id===id)));
+    const last=graph.tiles.find(t=>t.id===path.at(-1)),exit=last.sides.find(e=>p5.bridgeSites.includes(e)&&graph.edges.get(e).tiles.length===1);
+    if(exit)points.push(mid(...graph.edges.get(exit).ends.map(point)));
+    const d="M"+points.join("L");
+    fills+='<g class="canyon-track" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'" stroke="#684637" stroke-opacity=".58" stroke-width="11"/><path d="'+d+'" stroke="#b58b6e" stroke-opacity=".7" stroke-width="5"/></g>';
+  }
+  if(p5?.surveySites)for(const site of p5.surveySites){
+    const [x,y]=site.center;
+    const at=coords({x,y}),corners=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]].map(([a,b])=>coords({x:x+a,y:y+b}));
+    include(at,78,90);
+    fills+='<polygon class="survey-hex" points="'+corners.join(" ")+'" fill="#52605b" fill-opacity=".55" stroke="#4c4c4c" stroke-width="2"/>';
+    art+=group(at,stamp("assets/prosperity/survey-site.png",108)+'<circle r="24" fill="#fff1d0" stroke="#362423" stroke-width="2"/><text y="4" font-size="24" fill="'+([6,8].includes(site.number)?'#a82216':'#201a18')+'">'+site.number+'</text>'+Array.from({length:6-Math.abs(7-site.number)},(_,j)=>'<circle cx="'+((j-(5-Math.abs(7-site.number))/2)*7)+'" cy="11" r="2.4" fill="'+([6,8].includes(site.number)?'#a82216':'#201a18')+'"/>').join(""));
+    inspectTarget(at,"survey-site","Survey Site · Rolls "+site.number+" produce Samples",45);
+  }
   oldFog.set(map,{profile:s.config.profileId,revision:s.revision,fog});
   // Draw each shared boundary once, behind roads and structures.
   art += `<path d="${edges.map((e) => "M" + e.ends.map(point).join("L")).join("")}" stroke="#f5c199" stroke-opacity=".75" stroke-width="1.4" fill="none"/>`;
@@ -394,7 +470,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     if (owner !== undefined)
       art +=
         line + `class="road" ${s.outbreak?.blockedRoads.includes(id)?'opacity=".35"':""} stroke="${crew[owner].color}" stroke-width="10"/>`;
-    else art += group(mid(a, b), '<circle r="3" fill="#ffdaaa"/>');
+    else art += group(mid(a, b), '<circle r="3" fill="'+(p5?.bridgeSites?.includes(id)?"#4c4c4c":"#ffdaaa")+'"/>');
     const reward=s.expedition?.rewards[id];
     if(reward){
       const disc='<circle r="20" fill="#192e39" stroke="#e6ae6c" stroke-width="3"/>';
@@ -413,22 +489,28 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       art+=group(mid(a,b),`<circle class="rover armour" r="16.5" fill="#152331" stroke="${crew[owner].color}" stroke-width="3.75"/>`+stamp("assets/armour.svg",31.5));
     else if(s.rovers?.[id]!==undefined)
       art+=group(mid(a,b),`<circle class="rover" r="14.25" fill="#152331" stroke="${crew[owner].color}" stroke-width="3"/>`+stamp("assets/rover.svg",27));
+    if(s.bridges?.[id]!==undefined)art+=group(mid(a,b),'<g class="bridge"><circle r="14.25" fill="#152331" stroke="'+crew[s.bridges[id]].color+'" stroke-width="3"/>'+stamp("assets/prosperity/bridge.svg",27)+'</g>');
+    // Carrier is a circular neutral chit, not a directional route segment.
+    // Translate to the edge centre; keep its artwork upright on every edge.
+    if(s.carriers?.pieces?.some(c=>c.edge===id))art+=group(mid(a,b),'<g class="carrier" data-edge="'+id+'"><circle r="14.25" fill="#28343c" stroke="#e1cdb7" stroke-width="3"/>'+stamp("assets/prosperity/carrier.png",27)+'</g>');
+    if(s.invasion?.guardians?.[id]){const u=s.invasion.guardians[id];art+=group(mid(a,b),'<g class="edge-guardian" transform="scale(.82)">'+helmet(u.rank,u.ready,crew[u.owner].color)+'</g>');}
+    if(s.freight?.obstacles?.some(o=>o.edge===id))art+=group(mid(a,b),'<g class="freight-obstacle"><circle r="14.25" fill="#18232b" stroke="#b9b3ad" stroke-width="2"/>'+stamp("assets/marauder.webp",26)+'</g>');
     hits += group(
       mid(a, b),
       '<circle r="22" ' +
         target(
           id,
           owner === undefined
-            ? (reward?reward.kind+" reward "+(reward.resource??""):fixture?"Empty route site":"Empty road site")
-            : (s.fleet?.lanes[owner]?.armour.includes(id)?"Armoured Rover · ":s.rovers?.[id]!==undefined?"Rover · ":"Road · ") + crew[owner].name,
+            ? (p5?.bridgeSites?.includes(id)?"Canyon crossing":reward?reward.kind+" reward "+(reward.resource??""):fixture?"Empty route site":"Empty road site")
+            : (s.fleet?.lanes[owner]?.armour.includes(id)?"Armoured Rover · ":s.rovers?.[id]!==undefined?"Rover · ":s.bridges?.[id]!==undefined?"Bridge · ":"Road · ") + crew[owner].name,
         ) +
         "/>",
     );
   }
   for (const v of graph.vertices.keys()) {
     const piece = s.buildings[v];
-    let shape =
-      '<circle r="6" fill="#322521" stroke="#efc69a" stroke-width="2"/>';
+    const center=graph.vertices.get(v).facilityCenter||p5&&Object.values(p5.facilitySites??{}).some(f=>f.center===v);
+    let shape = center?"":'<circle r="6" fill="#322521" stroke="#efc69a" stroke-width="2"/>';
     if (piece) {
       const color =
         piece.owner === null ? colors[piece.color] : crew[piece.owner].color;
@@ -449,7 +531,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
         const fort=l.fort===v;
         const shift=targets.has(v)?[0,-46]:[0,0];
         inspectTarget(offset(point(v),...shift),fort?"outpost":"landing",fort?
-          "Pirate Outpost · "+l.lairs+" defences left. Each victory removes one.":
+          "Pirate Outpost · "+countLabel(l.lairs,"defence")+" left. Each victory removes one.":
           "Landing site · Build your Habitat here on the way to your outpost.");
         shape=group(shift,'<circle r="23" fill="#132231" stroke="'+crew[i].color+'" stroke-width="5"/>'+
           (l.fort===v
@@ -564,6 +646,14 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
           (any ? `<text y="5" font-size="${inset?11:15}" fill="white">3:1</text>` : stamp(resourceFile(k),inset?19:28)),
       );
   });
+  art+=facilityChits;
+  if(s.freight)for(const h of s.freight.haulers)if(h.position&&graph.vertices.has(h.position)){
+    const same=s.freight.haulers.filter(x=>x.position===h.position);
+    const shift=same.length>1?[(same.indexOf(h)-(same.length-1)/2)*17,-17]:s.buildings[h.position]?[22,-19]:[0,0];
+    const at=offset(point(h.position),...shift);
+    art+=group(at,'<g class="hauler" role="img" aria-label="Hauler · '+crew[h.owner].name+'"><circle r="14.25" fill="#182632" stroke="'+crew[h.owner].color+'" stroke-width="3"/>'+stamp("assets/prosperity/hauler.png",27)+'</g>');
+    if(seat===null||h.owner!==seat)inspectTarget(at,"hauler","Hauler · "+crew[h.owner].name+" · Level "+h.level,15);
+  }
   // A neighbouring triangle or its landing animation cannot paint over a rate.
   fills += stationChits;
   if (selection && s.phase !== "pirate" && (graph.vertices.has(selection)||graph.edges.has(selection))) {
@@ -598,12 +688,12 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       tile.onblur = () => paint();
     }
   }
-  if (usesProgress(s) && map.isConnected) {
-    const route = map.querySelector(".raid-route").getBBox();
+  if ((raid || s.freight) && map.isConnected) {
+    const route = map.querySelector(".raid-route")?.getBBox();
     // Use the actual visual artwork (including station pads), not a symmetric
     // pan safety rectangle. Keep the same gutter on both sides of the board.
     const picture = map.firstElementChild.getBBox();
-    bounds.guides = {left:Math.min(route.x,picture.x), right:picture.x+picture.width};
+    bounds.guides = {left:Math.min(route?.x??picture.x,picture.x), right:picture.x+picture.width};
   }
   return bounds;
 }

@@ -27,6 +27,7 @@ try{
     const science=scenario==="science-exchange";
     if(science){
       const tile=initial.view.actions.find(a=>a.takeData&&a.victim===1).tile;
+      await click("Move travel Pirate");
       const select=()=>page.locator('#map [data-id="'+tile+'"]').press("Enter");
       await select();
       await click("Back");

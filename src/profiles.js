@@ -2,6 +2,8 @@ import { inventoryFor } from "./inventory.js";
 // Supported seat counts, setup options and board validation.
 import { boardFor, types } from "./rules/world.js";
 import { compileSlots } from "./board.js";
+import { prosperitySpec, prosperityScenarios } from "./prosperity-profiles.js";
+export {prosperityScenarios} from "./prosperity-profiles.js";
 import { v4Spec, v4Scenarios } from "./v4-profiles.js";
 export {v4Scenarios,dominionScenarios} from "./v4-profiles.js";
 
@@ -32,11 +34,16 @@ const modes = freeze({
   frontier: { version: 2, enabled: true },
   ascendancy: { version: 3, enabled: true },
 });
-let v4Enabled=false;
+let v4Enabled=false, v5Enabled=false;
+// Activation remains trusted and disabled until integrated RC qualification.
+export const installV5=()=>{v5Enabled=true;};
 // Trusted runtime activation; never read from a request or URL parameter.
 export const installV4=()=>{v4Enabled=true;};
 export function rulesFor(config = {}) {
   const {gameType = "base"}=config;
+  const p5=prosperitySpec(config);
+  if(p5)return freeze({version:5,enabled:v5Enabled,capabilities:p5.capabilities});
+  if(gameType==="prosperity")throw Error("Unknown Prosperity scenario");
   const spec=v4Spec(config);
   if(spec)return freeze({version:4,enabled:v4Enabled,capabilities:spec.capabilities});
   if(gameType==="dominion") throw Error("Unknown Dominion scenario");
@@ -64,6 +71,8 @@ export function ledgerFor(config) {
 const cache = new Map();
 export function options(gameType, seats, scenarioId) {
   if (![3,4,5,6].includes(seats)) throw Error("Unsupported seats");
+  const p5=prosperitySpec({gameType,scenarioId});
+  if(p5)return p5.modes;
   const spec=v4Spec({gameType,scenarioId});
   if(spec){if(seats>spec.maxSeats)throw Error("Unsupported seats");return seats>4?spec.large:spec.small;}
   if ((gameType === "base" || gameType === "ascendancy") && scenarioId === undefined) return both;
@@ -74,6 +83,20 @@ export function options(gameType, seats, scenarioId) {
 
 export function resolveProfile(config) {
   const { gameType = "base", scenarioId, seats, mode, fair, rulesetVersion, profileId } = config;
+  const p5=prosperitySpec(config);
+  if(p5){
+    if(!options(gameType,seats,scenarioId).includes(mode)||(fair!==undefined&&typeof fair!=="boolean"))throw Error("Invalid Prosperity setup");
+    const id=[gameType,scenarioId,seats,mode,"v1"].join("/");
+    if((profileId!==undefined&&profileId!==id)||(rulesetVersion!==undefined&&rulesetVersion!==1)||
+       (config.mapRevision!==undefined&&config.mapRevision!==p5.mapRevision)||(config.version!==undefined&&config.version!==5))throw Error("Unknown Prosperity revision");
+    if(!cache.has(id))cache.set(id,freeze({gameType,scenarioId,seats,mode,profileId:id,rulesetVersion:1,version:5,
+      mapRevision:p5.mapRevision,label:p5.name,goal:p5.goal,capabilities:p5.capabilities,
+      board:{source:p5.source,ready:false,roverSupply:p5.capabilities.rovers?15:0},
+      placement:{automatic:false,region:p5.region,rounds:2,yieldRound:2,preplaced:0,
+        types:["habitat",p5.capabilities.initialOutpost?"base":"habitat"],
+        order:[Array.from({length:seats},(_,i)=>i),Array.from({length:seats},(_,i)=>seats-1-i)]}}));
+    return cache.get(id);
+  }
   const spec=v4Spec(config);
   if(spec){
     if(!options(gameType,seats,scenarioId).includes(mode) ||

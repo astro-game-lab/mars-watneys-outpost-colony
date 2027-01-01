@@ -1,15 +1,18 @@
+import {countLabel} from "./count-label.js";
+import {prosperity,caps5,RULES5} from "./prosperity-profiles.js";
 import {usesProgress,v4Spec} from "./v4-profiles.js";
-import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary} from "./advanced.js";
+import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary,marauderCount} from "./advanced.js";
 import {tracks} from "./rules/development.js";
+import {catalogue} from "./rules/progress.js";
 import {ledgerFor} from "./profiles.js";
 import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
-import { geometry, roverCost, frontier } from "./rules/frontier.js";
+import { geometry, roverCost, frontier, customGraph } from "./rules/frontier.js";
 import { roads, inspectableHabitat } from "./rules/actions.js";
 import { online, layoutField, showGuest } from "./online.js";
 import { soloHome } from "./solo-home.js";
 import { camera } from "./camera.js";
-import { renderMap } from "./map.js";
+import { renderMap, dualPirateChoice, pirateMoveActions } from "./map.js";
 import {
   label,
   sprite,
@@ -18,6 +21,9 @@ import {
   colorNames,
   cards,
   stack,
+  holdingFace,
+  holdingStack,
+  resourceHolding,
   retainSprites,
 } from "./art.js";
 import {
@@ -56,6 +62,8 @@ const crop = camera(map, (el) => {
   chitTimer=setTimeout(()=>note.remove(),5000);
 });
 const names = ["Vega", "Atlas", "Nova", "Luna"];
+let p5Selected=new Set(),p5Reward="",p5From="",p5Obstacle=null;
+let piratePiece="";
 let controller,
   crew = [],
   s,
@@ -78,6 +86,7 @@ const has = (type) => !!legal(type);
 const caption = {
   road: "Road",
   rover: "Rover",
+  bridge:"Bridge",
   ...structureNames,
   buy: "Development card",
 };
@@ -88,12 +97,14 @@ const bin = (bundle, hand) =>
   Object.entries(bundle)
     .map(
       ([k, n]) =>
-        `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${stack(k, n, hand?.[k])}</span>`,
+        `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${k==="credits"?creditHolding(n):stack(k, n, hand?.[k])}</span>`,
     )
     .join("");
 const eye='<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
 let guideSeat=null,inviteDraft="",inviteNotice="",spectatorQueue=[],spectatorNoticeTimer,spectatorRoll=null;
 const glyphs = {
+  Hauler:"M2 7h12v11H2zM14 10h4l4 4v4h-8M17 10v4h5M6 18a2 2 0 1 0 4 0M16 18a2 2 0 1 0 4 0",
+  "Exchange for Credits":"M3 5h10m-3-3 3 3-3 3M21 19H11m3-3-3 3 3 3M17 8a4 4 0 1 0 0 6",
   Open:"M3 7l9-5 9 5-9 5ZM3 7v10l9 5 9-5V7M12 12v10M5 10l-3-5m17 5 3-5",
   Secure:"M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v3",
   "Move Rover": "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
@@ -115,12 +126,8 @@ const glyphs = {
 };
 function symbol(name) {
   if (name === "Trade")
-    return `<svg class="trade-art" viewBox="0 0 44 44" fill="none" stroke="#fcf3e4" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-      <rect x="5" y="8" width="13" height="19" rx="1.5"/>
-      <path stroke-width=".9" d="M12.5 14.5l-3 4h2l-1 3 3-4h-2Z"/>
-      <rect x="26" y="17" width="13" height="19" rx="1.5"/>
-      <path stroke-width=".9" d="M32.5 23.5q-3 4-3 5a3 3 0 0 0 6 0q0-1-3-5Z"/>
-      <path d="M21 10q9-6 13 3m-5-1 5 1 1-5M23 34q-9 6-13-3m5 1-5-1-1 5"/>
+    return `<svg class="trade-art" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <path d="M7 22H37 M15 14L7 22L15 30 M29 14L37 22L29 30"/>
     </svg>`;
   if (name === "Buy card")
     return '<svg class="deckArt" aria-hidden="true" viewBox="0 0 32 32" stroke-linejoin="round"><g stroke="#ffdfab" stroke-width="1.5"><rect x="3" y="6" width="18" height="23" rx="3" fill="#774529" transform="rotate(-10 12 17)"/><rect x="10" y="2" width="19" height="25" rx="3" fill="#25425b"/></g><circle cx="19.5" cy="14.5" r="7.5" fill="#be5030"/><path fill="#fff2c9" d="M19.5 7l2 5 5 .5-4 3.5 1.2 5-4.2-2.8-4.2 2.8 1.2-5-4-3.5 5-.5z"/></svg>';
@@ -138,6 +145,7 @@ function symbol(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${glyphs[key] ?? glyphs.confirm}"/></svg>`;
 }
 function costArt(type) {
+  if(type==="bridge")return '<svg class="bridge-cost-icon" aria-hidden="true" viewBox="0 0 32 32"><g transform="rotate(-22 16 16)" fill="none" stroke="#f58732" stroke-width="2.4" stroke-linecap="round"><path d="M3 12H29M3 20H29M5 12v8M12 12v8M20 12v8M27 12v8"/></g></svg>';
   if(type==="rover") return `<img alt="" src="${sprite("assets/rover.svg")}">`;
   if (type === "road")
     return '<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="2" y="13" width="28" height="6" rx="2" fill="#f58732" stroke="#ffd6a0" transform="rotate(-22 16 16)"/></svg>';
@@ -146,7 +154,7 @@ function costArt(type) {
 }
 function guides() {
   const {title, objective, rows} = mission(s);
-  const prices = frontier(s) ? {...costs, rover:roverCost} : costs;
+  const prices = {...costs,...(frontier(s)?{rover:roverCost}:{}),...(s.bridges?{bridge:RULES5.credits.bridgeCost}:{})};
   const build = Object.entries(prices).filter(([k])=>!usesProgress(s)||k!=="buy").map(([type, price]) =>
     `<div class="costRow">${costArt(type)}<div>${caption[type]}<small>${type==="buy"?"?":buildingPoints[type]??0} VP</small></div><div>${
       Object.entries(price).map(([k,n])=>bin({[k]:1}).repeat(n)).join("")
@@ -154,9 +162,9 @@ function guides() {
     (usesProgress(s)?advancedCosts():'<p>An Outpost replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>');
   const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>Habitat 1 VP · Outpost 2 VP</p>` +
     rows.map(([heading,copy])=>`<h3>${heading}</h3><p>${copy}</p>`).join("");
-  put("#guides", [build,brief,...(usesProgress(s)?[reference(s,controller?.spectator?s.active:seat)]:[])].map((content,i)=>{
-    const name=i===2?"Development":i?"Mission":"Building costs";
-    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${i===2?icon("research"):symbol(name)}</button>
+  const cards=[["Building costs",build],["Mission",brief],...(usesProgress(s)?[["Development",reference(s,controller?.spectator?s.active:seat)]]:[]),...(s.freight?[["Hauler",haulerGuide(controller?.spectator?s.active:seat)]]:[])];
+  put("#guides", cards.map(([name,content],i)=>{
+    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${name==="Development"?icon("research"):name==="Hauler"?symbol("Hauler"):symbol(name)}</button>
       <article><div class="guide-title"><h2>${name}</h2><button aria-label="Close ${name}" title="Close ${name}">${symbol("cancel")}</button></div>
       <div class="guide-copy" tabindex="0">${content}</div></article></aside>`;
   }).join(""));
@@ -282,6 +290,8 @@ function clear() {
   expanded = false;
   give = {};
   want = {};
+  p5Selected=new Set();p5Reward="";p5From="";p5Obstacle=null;
+  piratePiece="";
 }
 function choose(next = "") {
   clear();
@@ -348,6 +358,7 @@ function homeScreen(setup = false) {
                   (holder === null ? " unclaimed" : " · " + crew[holder].name);
               }
             }
+            if(changed){const credits=creditNotice(s,next);if(credits)message=credits;}
             s = next;
             render();
           });
@@ -506,6 +517,7 @@ function leave() {
   $("#crew").classList.remove("large");
   delete document.body.dataset.phase;
   delete document.body.dataset.frontier;
+  delete document.body.dataset.prosperity;
   home.hidden = false;
   homeScreen();
 }
@@ -552,12 +564,20 @@ function schedule() {
           " for " +
           bin(t.receive);
       }
+      const credits=creditNotice(before,s);if(credits)message=credits;
       render();
     } catch {
       botFailure = "Opponent paused. Retry or leave via Menu.";
       render();
     }
   }, botDelay(s.phase));
+}
+function creditNotice(before,after){
+  if(!before?.creditStatus||!after?.creditStatus)return "";
+  return after.creditStatus.balances.map((n,id)=>{
+    const change=n-before.creditStatus.balances[id];
+    return change?crew[id].name+" · "+(change>0?"+":"")+countLabel(change,"Credit")+" · balance "+n:"";
+  }).filter(Boolean).join(" · ");
 }
 function send(action,remaining=[]) {
   if(controller?.spectator)return;
@@ -654,11 +674,12 @@ function send(action,remaining=[]) {
         landing = result.stations.find(
           (t) =>
             t.resource === (unit.rate === 3 ? "any" : unit.give) &&
-            (frontier(result)?geometry(result).edges[t.edge]:boardFor(result.config.seats).graph.edges.get(t.edge))
+            (customGraph(result)?geometry(result).edges[t.edge]:boardFor(result.config.seats).graph.edges.get(t.edge))
               .ends.some((v) => result.buildings[v]?.owner === seat),
         )?.edge;
       message = unit ? "Station exchange complete" : "Supply exchange complete";
     }
+    const credits=creditNotice(old,result);if(credits)message=credits;
     locked = !difficulty && next !== seat && result.phase !== "finished";
     seat = difficulty ? 0 : next;
     s = locked ? controller.view(null) : result;
@@ -684,6 +705,7 @@ function reveal() {
 }
 function inspect(id) {
   if (!s || locked || waiting() || s.phase === "finished") return;
+  if(prosperity(s)&&prosperityInspect(id))return;
   if(s.version===4&&s.phase==="effect"){
     const choices=s.actions.filter(a=>a.type==="effectChoose"&&(a.target===id||String(a.target).split("|")[1]===id));
     if(s.effect?.kind==="number-source"&&choices.length){selection=id;render();return;}
@@ -710,7 +732,7 @@ function inspect(id) {
       return;
     }
   }
-  if(frontier(s)) {
+  if(customGraph(s)) {
     if(s.phase==="recover"){
       const choices=s.actions.filter(a=>a.edge===id);
       if(choices.length===1)send(choices[0]);
@@ -748,7 +770,7 @@ function inspect(id) {
     return;
   }
   if (s.phase === "pirate") {
-    if (s.actions.some((a) => a.tile === id && (!mode.startsWith("piece-") || mode==="piece-"+a.piece))) {
+    if (pirateMoveActions(s,piratePiece).some(a=>a.tile===id&&a.tile!=="frame")) {
       mode = "";
       selection = id;
       render();
@@ -848,7 +870,7 @@ function header() {
   if(controller.spectator){
     const nickname=document.createElement("span");nickname.id="spectator-nickname";showGuest(nickname,controller.nickname);$("header").append(nickname);
   }
-  else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",controller.spectators+" spectators");tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
+  else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",countLabel(controller.spectators,"spectator"));tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
   tools.hidden = !menu;
   $("#menu").setAttribute("aria-expanded", String(!!menu));
   let content = btn("Leave game", () => {
@@ -857,6 +879,7 @@ function header() {
   });
   content += btn("Building costs", () => visitGuide(0)) + btn("Mission", () => visitGuide(1));
   if(usesProgress(s))content+=btn(icon("research"),()=>visitGuide(2),false,"","Development");
+  if(s.freight)content+=btn(symbol("Hauler"),()=>visitGuide(usesProgress(s)?3:2),false,"","Hauler");
   if(!controller.spectator&&controller.remote&&controller.canInviteSpectator)
     content+=btn("Invite spectator",()=>{menu="invite-spectator";inviteDraft=inviteNotice="";render();});
   if (menu === "leave")
@@ -874,7 +897,7 @@ function header() {
 
 }
 function cost(type, action) {
-  const price = costs[type],
+  const price = type==="bridge"?RULES5.credits.bridgeCost:costs[type],
     hand = mine().hand,
     stock = mine().inventory[type];
   const reason =
@@ -900,7 +923,7 @@ function cost(type, action) {
       () => send(action),
       !action,
       "primary",
-      type === "base" ? "Upgrade" : type === "buy" ? "Buy" : "Build",
+      type === "base" ? "Upgrade" : type === "buy" ? "Buy" : type==="bridge"?"Build a Bridge":"Build",
     ) +
     reason +
     close()
@@ -932,20 +955,28 @@ function routePanel(){
   if(s.rovers[selection]===seat) return routeArt("rover")+(s.fleet?.lanes[seat].armour.includes(selection)?"Armoured Rover":"Rover")+
     (legal("moveRover",a=>a.from===selection)?
       btn("Move Rover",()=>{mode="relocate";render();},false,"primary"):" · Cannot move")+close();
-  if(s.roads[selection]===seat) return routeArt("road")+"Road"+close();
-  return s.actions.filter(a=>a.edge===selection && ["road","rover"].includes(a.type))
+  if(s.roads[selection]===seat) return routeArt(s.bridges?.[selection]!==undefined?"bridge":"road")+(s.bridges?.[selection]!==undefined?"Bridge":"Road")+close();
+  return s.actions.filter(a=>a.edge===selection && ["road","rover","bridge"].includes(a.type))
     .map(a=>'<span class="route-price">'+
-      (s.phase==="action"?bin(a.type==="road"?costs.road:roverCost,mine().hand):"")+
+      (s.phase==="action"?bin(a.type==="bridge"?RULES5.credits.bridgeCost:a.type==="road"?costs.road:roverCost,mine().hand):"")+
       btn(costArt(a.type),()=>send(a),false,"primary","Build "+caption[a.type])+"</span>").join("")+close();
 }
 function piratePanel(){
-  const icons=["land","travel"].filter(piece=>s.actions.some(a=>a.piece===piece))
-    .map(piece=>btn(`<img alt="" src="${sprite(piece==="land"?"assets/pirate-a-helmet.svg":"assets/travel.svg")}">`,
-      ()=>choose("piece-"+piece),false,mode==="piece-"+piece?"primary":"","Move "+piece+" Pirate")).join("");
-  const park=mode==="piece-travel" && legal("pirate",a=>a.tile==="frame")
+  const dual=dualPirateChoice(s);
+  if(dual&&!piratePiece){
+    return "Choose Pirate"+["land","travel"].map(piece=>btn(
+      `<img alt="" src="${sprite(piece==="land"?"assets/pirate-a-helmet.svg":"assets/travel.svg")}">`,
+      ()=>{piratePiece=piece;selection=mode="";render();},
+      !s.actions.some(a=>a.type==="pirate"&&a.piece===piece),"pirate-choice",
+      "Move "+piece+" Pirate")).join("");
+  }
+  const back=dual&&piratePiece?btn("Back",()=>{piratePiece=selection=mode="";render();}):"";
+  const actions=pirateMoveActions(s,piratePiece);
+  if(selection)return takeChoices(actions.filter(a=>a.tile===selection),true,()=>{selection=mode="";render();});
+  const park=actions.some(a=>a.tile==="frame")
     ?btn('<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="26" height="26" rx="4"/><path d="M10 22 26 6M15 6h11v11"/></svg>',
-      ()=>{selection="frame";render();},false,"","Move to frame"):"";
-  return icons+park+(s.travel==="frame"?"Travel Pirate on frame · ":"")+(mode.startsWith("piece-")?"Choose a highlighted tile":"Space Pirate · Choose helmet or tile");
+      ()=>{selection="frame";mode="";render();},false,"","Move to frame"):"";
+  return back+(actions.some(a=>a.tile!=="frame")?"Choose a highlighted tile":"Choose a destination")+park;
 }
 const projectArt=id=>'<img alt="" src="'+sprite("assets/project-"+id+".svg")+'">';
 function projectDock(){
@@ -961,7 +992,7 @@ function projectDock(){
 function fleetReport(s){
   const f=s.fleet,b=f.battle,r=f.raid;
   if(b&&(b.turn===s.turn-1||s.phase==="finished"&&b.turn===s.turn))
-    return crew[b.id].name+" · Armour "+b.power+" vs "+b.die+" · "+(b.lost?b.lost+" lost":f.lanes[b.id].lairs+" defences left");
+    return crew[b.id].name+" · Armour "+b.power+" vs "+b.die+" · "+(b.lost?b.lost+" lost":countLabel(f.lanes[b.id].lairs,"defence")+" left");
   if(!r)return "";
   return "Convoy "+r.power+(r.safe?" · Safe":r.results.map(a=>" · "+crew[a.id].name+" "+(a.result>0?"+1":a.result<0?"−"+a.lost:"tie")).join(""));
 }
@@ -1084,24 +1115,21 @@ function instructions() {
       " · " +
       p.points +
       " VP · " +
-      (Number.isInteger(p.vpCards)?p.vpCards+" VP cards · ":"")+
+      (Number.isInteger(p.vpCards)?countLabel(p.vpCards,"VP card")+" · ":"")+
       (s.projects?.[p.id]?projects[s.projects[p.id].id].name+" · Level "+s.projects[p.id].level+" / 4 · ":"")+
-      (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences · ":"")+
+      (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+countLabel(s.fleet.lanes[p.id].lairs,"defence")+" · ":"")+
       (s.research?s.research.data[p.id]+" Research data · "+s.research.reserve+" reserve · ":"")+
-      (s.expedition?s.expedition.points[p.id]+" reward VP · "+s.expedition.pending[p.id].length+" pending stations · ":"")+
-      (usesProgress(s)?p.basic+" resources · "+p.commodities+" commodities · "+(s.progress?.[p.id]?.held??0)+" progress cards · "+
+      (s.expedition?s.expedition.points[p.id]+" reward VP · "+countLabel(s.expedition.pending[p.id].length,"pending station")+" · ":"")+
+      (usesProgress(s)?countLabel(p.basic,"resource")+" · "+countLabel(p.commodities,"commodity","commodities")+" · "+countLabel(s.progress?.[p.id]?.held??0,"progress card")+" · "+
         (s.progress?.[p.id]?.awards??[]).map(pretty).join(" ")+
         " · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · ":
-        p.resources+" resources · "+p.development+" cards · ")+
-      (5 - i.habitat - Number(!!s.fleet?.lanes[p.id].lairs)) +
-      " Habitats · " +
-      ((v4Spec(s.config)?.capabilities.outposts??4) - i.base) +
-      " Outposts · " +
-      (15 - i.road) +
-      " Roads · " + (frontier(s)?(15-i.rover)+" Rovers · ":"") +
-      (usesProgress(s)?Object.values(s.units).filter(u=>u.owner===p.id).length:p.played.filter((c) => c === "guardian").length) +
-      " Guardians" +
-      (s.encounters?" · "+s.encounters.counts[p.id]+" Sentinels cleared":"")+(s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+(s.supplyPods?" · "+s.supplyPods.secured[p.id]+" secured Supply Pods":"") +
+        countLabel(p.resources,"resource")+" · "+countLabel(p.development,"card")+" · ")+
+      countLabel(5 - i.habitat - Number(!!s.fleet?.lanes[p.id].lairs),"Habitat") + " · " +
+      countLabel((v4Spec(s.config)?.capabilities.outposts??4) - i.base,"Outpost") + " · " +
+      countLabel(15 - i.road,"Road") + " · " + (frontier(s)?countLabel(15-i.rover,"Rover")+" · ":"") +
+      countLabel(usesProgress(s)?Object.values(s.units).filter(u=>u.owner===p.id).length:p.played.filter((c) => c === "guardian").length,"Guardian") +
+      (s.encounters?" · "+countLabel(s.encounters.counts[p.id],"Sentinel")+" cleared":"")+(s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+(s.supplyPods?" · "+countLabel(s.supplyPods.secured[p.id],"secured Supply Pod"):"") +
+      prosperityAssets(p.id)+
       (s.route === p.id ? " · "+award.route : "") +
       (s.army === p.id ? " · Largest Army" : "") +
       close(dismissDetails)
@@ -1167,6 +1195,7 @@ function instructions() {
       handoff() +
       btn("Reveal hand", reveal, false, "primary")
     );
+  if(prosperity(s)){const panel=prosperityInfo();if(panel!==undefined)return panel;}
   if(s.phase==="effect")return effectPanel();
   if(s.phase==="victim")return takeChoices(s.actions);
   if(mode==="clearSentinel")return "Guardian · Select an occupied hex"+close();
@@ -1174,7 +1203,7 @@ function instructions() {
     const info=advancedInfo();
     if(info!==undefined)return info;
   }
-  if(frontier(s)){
+  if(customGraph(s)){
     if(mode==="route"||mode==="relocate") return routePanel();
     if(s.phase==="hub") return s.fleet?"Choose resource · "+s.choicesDue:"Resource hub · Choose "+s.choicesDue;
     if(s.phase==="recover"){
@@ -1183,17 +1212,15 @@ function instructions() {
       return "Place recovered station · "+s.expedition.pending[seat].map(k=>k==="any"?"3:1":label(k)+" 2:1").join(" · ");
     }
     if(s.phase==="station") return "Place Trading Station · "+(s.station==="any"?"3:1":label(s.station)+" 2:1");
-    if(s.fleet&&s.phase==="pirate") return takeChoices(s.actions);
-    if(s.phase==="pirate"&&!selection) return piratePanel();
     if(s.phase==="initialRoad"||s.phase==="freeRoad")
       return (s.phase==="freeRoad"?"Free route · "+s.remaining+" left · ":"")+
         (has("rover")&&has("road")?"Place a Road or Rover":has("rover")?"Place a Rover":"Place a Road");
   }
   if (s.phase === "initialHabitat")
     return (
-      "Place your " +
+      (prosperity(s)&&has("base")?"Place your Outpost":"Place your " +
       (mine().inventory.habitat === (s.fleet?3:5) ? "first" : s.research&&mine().inventory.habitat===3?"third":"second") +
-      " Habitat"
+      " Habitat")
     );
   if (s.phase === "initialRoad")
     return "Place your Road next to the new Habitat";
@@ -1202,15 +1229,8 @@ function instructions() {
   if (s.phase === "start")
     return "Roll for first player · Highest total starts";
   if (s.phase === "discard")
-    return "Discard " + s.owed[seat] + " cards · Tap your hand";
-  if (s.phase === "pirate") {
-    if (!selection)
-      return (
-        (s.config.fair ? "Fair " : "") +
-        "Space Pirate · Choose a highlighted tile"
-      );
-    return takeChoices(s.actions.filter(a=>a.tile===selection));
-  }
+    return "Discard " + countLabel(s.owed[seat],"card") + " · Tap your hand";
+  if (s.phase === "pirate") return s.fleet?takeChoices(s.actions):piratePanel();
   if (s.phase === "trade") return responses();
   if (mode === "inspect") return inspection();
   if (mode === "trade")
@@ -1230,7 +1250,7 @@ function instructions() {
 }
 let controllerPlan = [];
 const unknownBadge = '<svg class="take-badge" aria-hidden="true" viewBox="0 0 24 24"><g stroke="#272432"><rect x="1" y="1" width="14" height="18" rx="2" fill="#b69572"/><rect x="5" y="3" width="14" height="18" rx="2" fill="#dec39c"/><rect x="9" y="5" width="14" height="18" rx="2" fill="#fff2d2"/></g><path fill="none" stroke="#841e22" stroke-width="2.4" stroke-linecap="round" d="M13.5 11a2.6 2.6 0 1 1 4 2.3L16 15m0 3h.01"/></svg>';
-function takeChoices(actions) {
+function takeChoices(actions,showBack=!s.fleet&&s.phase!=="victim",onBack=()=>choose()) {
   const groups = new Map();
   for(const a of actions) {
     if(a.victim===null) continue;
@@ -1242,7 +1262,7 @@ function takeChoices(actions) {
     groups.set(id,(groups.get(id)??"")+action);
   }
   const skip=actions.find(a=>a.victim===null);
-  return (s.fleet||s.phase==="victim"?"":btn("Back",()=>choose()))+
+  return (showBack?btn("Back",onBack):"")+
     '<span class="choice-label">'+(s.research?"Take from:":"Take resource from:")+'</span>'+
     [...groups].map(([id,buttons])=>`<span class="player-choice">${buttons}${crew[id].name}</span>`).join("")+
     (skip?s.fleet?btn(symbol("cancel"),()=>send(skip),false,"","Skip taking a resource"):
@@ -1291,7 +1311,7 @@ function removable(bundle) {
   return Object.entries(bundle)
     .map(([k, n]) =>
       btn(
-        stack(k, n),
+        k==="credits"?creditHolding(n):resourceHolding(k,n),
         () => {
           if (!--bundle[k]) delete bundle[k];
           render();
@@ -1304,10 +1324,10 @@ function removable(bundle) {
     .join("");
 }
 function selector(filter) {
-  return resourcesFor()
+  return [...resourcesFor(),...(s.creditStatus&&["trade","counter"].includes(mode)?["credits"]:[])]
     .map((k) =>
       btn(
-        stack(k, 1),
+        k==="credits"?creditHolding(1):resourceHolding(k,1),
         () => add(want, k),
         !filter(k),
         "unit",
@@ -1336,7 +1356,7 @@ function outgoing() {
   const valid =
     count(give) > 0 &&
     count(want) > 0 &&
-    !resourcesFor().some((k) => give[k] && want[k]);
+    ![...resourcesFor(),"credits"].some((k) => give[k] && want[k]);
   const plan = valid ? controller.quote(seat, give, want) : null;
   controllerPlan = plan || [];
   const station = plan?.some((u) => u.rate < 4);
@@ -1397,7 +1417,7 @@ function incoming() {
       btn(
         "OK",
         () => send({ type: "counter", request: want }),
-        !count(want) || resourcesFor().every((k) => want[k] === offer.give[k]),
+        !count(want) || [...resourcesFor(),"credits"].every((k) => want[k] === offer.give[k]),
         "primary",
       ) +
       btn("Cancel", () => choose())
@@ -1414,6 +1434,7 @@ function cardInfo() {
   const k = selection;
   const help = {
     guardian: s.outbreak?"Remove a Sentinel from an occupied hex":s.fleet?"Convert the nearest ordinary Rover on your route":"Move the Pirate and take from an eligible player",
+    doubleShift:"Take a second Hauler movement action at turn end",
     roads: frontier(s)?"Build two free Roads or Rovers":"Build up to two free Roads",
     plenty: "Take two supply cards",
     monopoly: "Collect one type from all opponents",
@@ -1482,7 +1503,8 @@ function bottom() {
   const p = mine(),
     discard = !waiting() && s.phase === "discard",
     incomingOffer = !waiting() && s.phase === "trade";
-  const picking = discard || mode === "trade" || has("progressBundle");
+  const bidding=s.prosperityPhase?.kind==="carrier-bid"&&!waiting();
+  const picking = discard || mode === "trade" || has("progressBundle") || bidding;
   const limit = discard ? s.owed[seat] : s.progressChoice?.quantity??Infinity;
   const panel = discard
     ? count(give) +
@@ -1515,57 +1537,48 @@ function bottom() {
       if(controller.remote)return send({type:"hub",resource:choices[0]},choices.slice(1));
       for(const resource of choices) send({type:"hub",resource});
     },count(want)!==due,"primary"));
+  } else if(!waiting()&&(mode==="samplePay"||s.prosperityPhase?.kind==="survey-replace")){
+    sampleSelectionPanel();
   } else put("#panel", panel);
   const resources = resourcesFor()
     .map((k) => {
       const n = p.hand[k] - (give[k] || 0);
-      return btn(
-        stack(k, n),
-        () => add(give, k),
-        !picking || !!want[k] || !n || count(give) >= limit,
-        !n ? "resource empty" : picking ? "resource" : "resource idle",
-        label(k) + " " + n,
-      );
-    })
-    .join("");
-  let dev = Object.keys(cards)
-    .filter((k) => p.cards.some((c) => c.kind === k))
-    .map(
-      (k) =>
-        '<span class="holding">' +
-        btn(
-          image(k),
-          () => {
-            clear();
-            mode = "card";
-            selection = k;
-            render();
-          },
-          !["roll", "action"].includes(s.phase),
-          "dev",
-          label(k),
-        ) +
-        "<small>" +
-        p.cards.filter((c) => c.kind === k).length +
-        "</small></span>",
-    )
-    .join("");
-  let trackControls="";
+      if(n<=0)return holdingButton("",()=>{},true,"resource empty",label(k)+" 0");
+      return holdingButton(resourceHolding(k,n),()=>add(give,k),
+        !picking || bidding&& !["O","F"].includes(k) || !!want[k] || count(give)>=limit,
+        picking?"resource":"resource idle",label(k)+" "+n);
+    }).join("");
+  let dev = Object.keys(cards).map(k=>{
+    const n=p.cards.filter(c=>c.kind===k).length;
+    return n?holdingButton(holdingStack(k,Array.from({length:n},()=>holdingFace("dev",image(k)))),()=>{
+      clear();mode="card";selection=k;render();
+    },!["roll","action"].includes(s.phase),"dev",label(k)): "";
+  }).join("");
+  let trackControls="",supplyControl="";
   if(usesProgress(s)){
-    dev+=(s.progress?.[seat]?.hand??[]).map(c=>btn(icon(c.key),()=>{
-      clear();mode="progressCard";selection=c.id;render();
-    },!["action","roll"].includes(s.phase),"dev",pretty(c.key))).join("");
+    const hand=s.progress?.[seat]?.hand??[];
+    // Same-key physical cards are interchangeable; select a legal ID first.
+    dev+=catalogue.filter(c=>hand.some(h=>h.key===c.key)).map(({key,pile})=>{
+      const matching=hand.filter(h=>h.key===key);
+      const card=matching.find(c=>s.actions.some(a=>a.cardId===c.id&&["playProgress","progressDiscard"].includes(a.type)))??matching[0];
+      return holdingButton(holdingStack(key,matching.map(()=>holdingFace(pile,icon(key)))),()=>{
+        clear();mode="progressCard";selection=card.id;render();
+      },!["action","roll"].includes(s.phase),"dev",pretty(key));
+    }).join("");
     trackControls=trackKeys.map(k=>btn(icon(k)+"<small>"+p.tracks[k]+"</small>",()=>{
       clear();mode="level";selection=k;render();
     },!["action","roll"].includes(s.phase),"level",pretty(k)+" level "+p.tracks[k])).join("");
-    if(has("supplyExchange"))dev+=btn("Supply",()=>send(legal("supplyExchange")));
+    if(has("supplyExchange"))supplyControl=btn("Supply",()=>send(legal("supplyExchange")));
   }
   const retained=s.supplyPods?.secured[seat]??0;
-  const secured=retained?'<span class="secured-pods" role="img" aria-label="Secured Supply Pods '+retained+'">'+stack("supply-pod",retained,retained,"assets/supply-pod.svg")+'</span>':"";
+  const secured=retained?'<span class="holding-slot secured-pods" role="img" aria-label="Secured Supply Pods '+retained+'">'+resourceHolding("supply-pod",retained)+'</span>':"";
   const own=s.projects?.[seat];
   const showProjects=()=>choose(mode==="projects"?"":"projects");
-  if(own)dev+=btn(projectArt(own.id).repeat(Math.max(1,own.level)),showProjects,false,
+  if(own)dev+=holdingButton(projectHolding(own),showProjects,false,
     "project-stack"+(own.level?"":" reserved"),projects[own.id].name+" level "+own.level);
+  // A zero balance is not a holding; permit earning Credits separately.
+  const creditExchangeControl=s.creditStatus?.balances[seat]===0&&has("creditExchange")?
+    btn("Exchange for Credits",()=>choose(mode==="credits"?"":"credits"),false,"credit-exchange-command"):"";
   put(
     "footer",
     '<div id="market">' +
@@ -1581,12 +1594,13 @@ function bottom() {
         !has("buy"),
         "buy",
       )) +
-      trackControls+
+      trackControls+supplyControl+creditExchangeControl+
+      (s.invasion&&has("invasionDeploy")?btn(icon("deploy"),()=>choose("invasionDeploy"),false,"","Deploy Guardian"):"")+
       (usesProgress(s)&&has("deploy")?btn(icon("deploy"),()=>{clear();mode="deploy";render();},false,"","Deploy Guardian"):"")+
       ((has("reserve")||has("construct"))?btn(projectArt(own?.id??0),()=>choose("projects"),
         false,has("construct")?"primary":"",has("construct")?"Construct level":"Projects"):"")+
       "</div><div id='hand'>" +
-      resources + secured +
+      resources + secured + prosperityHand() +
       (dev ? '<div id="dev">' + dev + "</div>" : "") +
       "</div><div id='actions'>" +
       btn(
@@ -1625,7 +1639,7 @@ function results() {
     "<div><small>COLONY COMPLETE</small><h2>" +
       (s.winners?.length>1?"Joint winners · "+s.winners.map(id=>crew[id].name).join(", "):crew[s.winner].name+" wins") +
       "</h2>"+(s.projects?.[s.winner]?'<div class="project-complete">'+projects[s.projects[s.winner].id].name+
-        '<span class="project-stack">'+projectArt(s.projects[s.winner].id).repeat(Math.max(1,s.projects[s.winner].level))+'</span></div>':"")+
+        '<span class="project-result">'+projectHolding(s.projects[s.winner])+'</span></div>':"")+
       "<table><tr><th>Player</th><th>VP</th>"+(s.research?"<th>Data</th>":"")+"<th>Habitats</th><th>Outposts</th><th>Roads</th>" + (frontier(s)?"<th>Rovers</th>":"") + "</tr>" +
       s.players
         .slice()
@@ -1717,21 +1731,21 @@ function spectatorInfo(){
   if(mode==="player"&&Number.isInteger(viewedPlayer)){
     const p=s.players[viewedPlayer],i=p.inventory;
     const detail=avatar(p.id)+crew[p.id].name+" · "+p.points+" VP · "+
-      (Number.isInteger(p.vpCards)?p.vpCards+" VP cards · ":"")+
-      (5-i.habitat-Number(!!s.fleet?.lanes[p.id].lairs))+" Habitats · "+((v4Spec(s.config)?.capabilities.outposts??4)-i.base)+" Outposts · "+(15-i.road)+" Roads"+
-      (frontier(s)?" · "+(15-i.rover)+" Rovers":"")+
-      (usesProgress(s)?" · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · "+Object.values(s.units).filter(u=>u.owner===p.id).length+" Guardians"+(s.progress[p.id]?.awards.length?" · "+s.progress[p.id].awards.map(pretty).join(" "):""):" · "+p.played.length+" Guardians")+
+      (Number.isInteger(p.vpCards)?countLabel(p.vpCards,"VP card")+" · ":"")+
+      countLabel(5-i.habitat-Number(!!s.fleet?.lanes[p.id].lairs),"Habitat")+" · "+countLabel((v4Spec(s.config)?.capabilities.outposts??4)-i.base,"Outpost")+" · "+countLabel(15-i.road,"Road")+
+      (frontier(s)?" · "+countLabel(15-i.rover,"Rover"):"")+
+      (usesProgress(s)?" · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · "+countLabel(Object.values(s.units).filter(u=>u.owner===p.id).length,"Guardian")+(s.progress[p.id]?.awards.length?" · "+s.progress[p.id].awards.map(pretty).join(" "):""):" · "+countLabel(p.played.length,"Guardian"))+
       (s.projects?.[p.id]?" · "+projects[s.projects[p.id].id].name+" level "+s.projects[p.id].level:"")+
-      (s.fleet?" · "+s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences":"")+
+      (s.fleet?" · "+s.fleet.lanes[p.id].armour.length+" Armoured · "+countLabel(s.fleet.lanes[p.id].lairs,"defence"):"")+
       (s.expedition?" · "+s.expedition.points[p.id]+" reward VP":"")+
       (s.research?" · "+s.research.data[p.id]+" Research data":"")+
-      (s.supplyPods?" · "+s.supplyPods.secured[p.id]+" secured Supply Pods":"")+
-      (s.encounters?" · "+s.encounters.counts[p.id]+" Sentinels cleared":"")+
+      (s.supplyPods?" · "+countLabel(s.supplyPods.secured[p.id],"secured Supply Pod"):"")+
+      (s.encounters?" · "+countLabel(s.encounters.counts[p.id],"Sentinel")+" cleared":"")+
       (s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+
-      (s.route===p.id?" · "+award.route:"")+(s.army===p.id?" · Largest Army":"");
+      prosperityAssets(p.id)+(s.route===p.id?" · "+award.route:"")+(s.army===p.id?" · Largest Army":"");
     return '<span class="public-turn">'+detail+close(dismissDetails)+'</span>';
   }
-  const phases={roll:"Waiting to roll",action:"Build, play cards or trade",initialHabitat:"Placing starting Habitat",initialRoad:"Placing starting route",start:"Opening dice",discard:"Resolving discard choices",trade:"Trading",pirate:"Moving the Space Pirate",finished:"Game complete"};
+  const phases={prosperity:s.prosperityPhase?prosperityPhaseName(s.prosperityPhase.kind):"Resolving scenario action",roll:"Waiting to roll",action:"Build, play cards or trade",initialHabitat:"Placing starting Habitat",initialRoad:"Placing starting route",start:"Opening dice",discard:"Resolving discard choices",trade:"Trading",pirate:"Moving the Space Pirate",finished:"Game complete"};
   return '<span class="public-turn">'+avatar(s.active)+crew[s.active].name+"’s turn · "+(phases[s.phase]??"Game in progress")+'</span>';
 }
 function nextSpectatorEvent(){
@@ -1740,7 +1754,7 @@ function nextSpectatorEvent(){
   if(e.type==="dice"){
     spectatorRoll=e.roll;
     text=crew[e.roll.actor]?.name+" rolled "+e.roll.dice.join(" + ")+(e.roll.event?" · "+pretty(e.roll.event):"");
-    if(e.roll.raid){const r=e.roll.raid,h=Math.max(...r.force);const leaders=r.force.flatMap((n,i)=>h>0&&n===h?[i]:[]);text="Marauders "+r.attack+" · Defence "+r.defense+" · "+(r.defended?"Repelled":"Breached")+(r.defended&&leaders.length===1?" · "+crew[leaders[0]].name+" +1 VP":"");}
+    if(e.roll.raid){const r=e.roll.raid,h=Math.max(...r.force);const leaders=r.force.flatMap((n,i)=>h>0&&n===h?[i]:[]);text=countLabel(r.attack,"Marauder")+" · Defence "+r.defense+" · "+(r.defended?"Repelled":"Breached")+(r.defended&&leaders.length===1?" · "+crew[leaders[0]].name+" +1 VP":"");}
   }else if(e.type==="award")text=award[e.award.award]+(e.award.holder===null?" unclaimed":" · "+crew[e.award.holder]?.name);
   else if(e.type==="outpostLost")text=crew[e.actor]?.name+" lost an Outpost";
   else if(e.type==="structure"&&e.actor!==null)text=crew[e.actor]?.name+" built "+(structureNames[e.kind]??pretty(e.kind));
@@ -1754,12 +1768,20 @@ function nextSpectatorEvent(){
   else if(e.type==="encounterCleared")text=crew[e.actor]?.name+" cleared a Sentinel";
   else if(e.type==="outbreak")text="Sentinels · "+e.deployed+" deployed · "+e.cleared+" cleared";
   else if(e.type==="convoy")text="Pirate convoy · Power "+e.power+(e.safe?" · Safe stop":"");
-  else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?"Rovers lost: "+e.lost:"Defence removed");
+  else if(e.type==="contamination")text=crew[e.actor]?.name+" received the Contaminated Sample";
+  else if(e.type==="credits")text=crew[e.actor]?.name+" · "+(e.change>0?"+":"")+countLabel(e.change,"Credit");
+  else if(e.type==="carrier")text="A Carrier was placed";
+  else if(e.type==="invasion")text="Marauders · "+countLabel(e.occupied,"occupied hex","occupied hexes");
+  else if(e.type==="capture")text=crew[e.actor]?.name+" captured "+marauderCount(e.change);
+  else if(e.type==="haulerUpgrade")text=crew[e.actor]?.name+" upgraded their Hauler to level "+e.level;
+  else if(e.type==="cargoDelivery")text=crew[e.actor]?.name+" delivered cargo · +1 VP";
+  else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?countLabel(e.lost,"Rover")+" lost":"Defence removed");
   currentNotice=text||"";
   spectatorNoticeTimer=setTimeout(()=>{spectatorNoticeTimer=null;currentNotice="";if(controller?.spectator)render();},e.type==="dice"?1600:1000);
 }
 function renderSpectator(){
   document.body.toggleAttribute("data-frontier",frontier(s));
+  document.body.toggleAttribute("data-prosperity",prosperity(s));
   document.body.toggleAttribute("data-spectator",true);
   handlers=[];
   const strip=$("#crew"),scroll=strip.scrollLeft;
@@ -1772,6 +1794,7 @@ function renderSpectator(){
       if(copy.dataset.frame!==content){copy.innerHTML=content;copy.dataset.frame=content;}
     }
   }
+  updateHaulerGuide(guideSeat??s.active);
   put("#info",spectatorInfo());
   put("#selector");put("#panel");put("footer");
   spectatorQueue.push(...controller.takeEvents());
@@ -1791,6 +1814,7 @@ function render() {
   if(controller?.spectator)return renderSpectator();
   clearChitNote();
   document.body.toggleAttribute("data-frontier",frontier(s));
+  document.body.toggleAttribute("data-prosperity",prosperity(s));
   if(usesProgress(s)){
     const guide=$("#guides .guide:nth-child(3) .guide-copy");
     if(guide&&!locked){
@@ -1799,6 +1823,7 @@ function render() {
     }
     if(guide&&locked){guide.innerHTML="";delete guide.dataset.frame;}
   }
+  updateHaulerGuide(seat);
   handlers = [];
   const active = document.activeElement;
   const inviteFocused=active?.classList?.contains("spectator-invite-input"),caret=inviteFocused?active.selectionStart:null;
@@ -1837,15 +1862,23 @@ function render() {
   bottom();
   // The cost panel identifies a site even before rolling or when short of cards.
   const marked =
-    s.phase === "pirate" || s.phase==="effect" || s.phase==="progress" || mode==="march" || mode==="claimBase" || mode==="route" || mode==="relocate" || mode==="recover" ||
+    prosperity(s)&&selection || s.phase === "pirate" || s.phase==="effect" || s.phase==="progress" || mode==="march" || mode==="claimBase" || mode==="route" || mode==="relocate" || mode==="recover" ||
     (mode === "inspect" && (info.querySelector(".cost-caption") ||
       (usesProgress(s) && info.querySelector(".dismiss"))))
       ? selection
       : "";
-  const key = [s.revision, marked, locked, landing, seat, s.version>=2?mode:"",usesProgress(s)&&raidArrivalShown].join("|");
+  const key = [s.revision, marked, locked, landing, seat, s.phase==="pirate"?piratePiece:"", s.version>=2?mode:"",usesProgress(s)&&raidArrivalShown,...(prosperity(s)?[p5From,p5Obstacle,p5Reward,[...p5Selected].sort().join(",")]:[])].join("|");
   let bounds;
   if (previousMap !== key) {
-    bounds = renderMap(map, s, crew, marked, landing, seat, mode, raidArrivalShown);
+    let mapView=s;
+    if(prosperity(s)){const kind=s.prosperityPhase?.kind;let actions=s.actions;
+      if(kind==="invasion-move"&&p5From)actions=actions.filter(a=>a.type!=="invasionMove"||a.from===p5From).map(a=>a.type==="invasionMove"?{...a,vertex:a.to}:a);
+      if(kind==="invasion-relocate"&&p5From)actions=actions.filter(a=>a.from===p5From);
+      if(kind==="freight-place-obstacle"&&p5Obstacle!==null)actions=actions.filter(a=>a.obstacle===p5Obstacle);
+      if(mode==="samplePay")actions=actions.filter(a=>a.type==="sampleRedeem"&&a.reward===p5Reward&&a.pay===[...p5Selected].sort().join(","));
+      mapView={...s,actions};
+    }
+    bounds = renderMap(map, mapView, crew, marked, landing, seat, s.phase==="pirate"&&piratePiece?"piece-"+piratePiece:mode, raidArrivalShown);
     const ship = map.querySelector(".rocket");
     if (ship) {
       const finish = () => {
@@ -1892,3 +1925,208 @@ const testTable =
 // already reserves the header height and shows the matching home composition.
 void retainSprites();
 homeScreen(testTable);
+
+// Prosperity action controls share the same command callbacks, selection
+// panels, card rail and map rendering as the prior game types.
+
+function prosperityImage(name){return '<img alt="" draggable="false" src="'+sprite("assets/prosperity/"+name+".png")+'">';}
+function creditArt(n){return '<span class="credits-art"><b>'+n+'</b>'+prosperityImage("credits")+'</span>';}
+function prosperityAssets(id){
+ let x="";
+ if(s.creditStatus)x+=" · "+countLabel(s.creditStatus.balances[id],"Credit")+(s.creditStatus.wealth[id]?" · "+s.creditStatus.wealth[id]:"");
+ if(s.survey?.contaminatedHolder===id)x+=" · Contaminated Sample · "+s.survey.winTargets[id]+" VP to win";
+ if(s.bridges)x+=" · "+countLabel(Object.values(s.bridges).filter(owner=>owner===id).length,"Bridge");
+ if(s.invasion)x+=" · "+countLabel(s.invasion.captured[id],"Captured Marauder")+" · "+countLabel(Object.values(s.invasion.guardians).filter(g=>g.owner===id).length,"deployed Guardian");
+ if(s.freight)x+=" · Hauler level "+s.freight.haulers[id].level+" · "+countLabel(s.freight.haulers[id].delivered,"cargo delivery","cargo deliveries");
+ return x;
+}
+function haulerGuide(id){
+ const h=s.freight?.haulers[id];if(!h)return "";
+ const next=h.nextUpgrade?Object.entries(h.nextUpgrade).map(([k,n])=>bin({[k]:n})).join(""):"Maximum";
+ return '<div class="hauler-guide">'+prosperityImage("hauler")+'<h3>Level '+h.level+' / 5</h3><p>Movement allowance '+RULES5.freight.movement[h.level-1]+' · Remaining '+h.movement+'</p><p>Delivery reward '+countLabel(h.deliveryReward,'Credit')+' + 1 VP</p><h3>Next upgrade</h3>'+next+'<h3>Current cargo</h3>'+(h.cargo?prosperityImage(h.cargo)+'<p>'+pretty(h.cargo)+' → '+pretty(h.destination)+'</p>':"<p>Empty</p>")+'<p>Delivered: '+h.delivered+'</p></div>';
+}
+function updateHaulerGuide(id){
+ if(!s.freight)return;const guide=$("#guides .guide[aria-label='Hauler']");if(!guide)return;
+ const content=haulerGuide(id),copy=guide.querySelector(".guide-copy");
+ guide.querySelector("h2").textContent="Hauler · "+crew[id].name;
+ if(copy.dataset.frame!==content){copy.innerHTML=content;copy.dataset.frame=content;}
+}
+const sampleNames={removePirate:"Remove Space Pirate",takeResource:"Take a resource",supply:"Choose supply resource",road:"Build free Road",development:"Acquire development card"};
+// The action label belongs between selected payment cards and the legal
+// controls they unlock, not alongside the dismiss button.
+const sampleNext={removePirate:"Remove Space Pirate",takeResource:"Select Player",supply:"Selected Resources",road:"Build Road",development:"Acquire Development Card"};
+const samplePanelLabel=text=>'<span class="sample-choice-label">'+text+'</span>';
+const sampleGlyph={removePirate:"M4 4L20 20M20 4L4 20M5 12h14",takeResource:"M3 8h8v12H3zM14 3h7v12h-7zM10 4l4 4",supply:"M2 7l10-5 10 5v10l-10 5-10-5ZM2 7l10 5 10-5M12 12v10",road:"M3 18L19 5l3 4L6 22Z",development:"M5 4h11v16H5zM9 2h11v16"};
+const sampleIcon=key=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="'+sampleGlyph[key]+'"/></svg>';
+// One coin per Credit: isolate the top coin of the approved illustration.
+let coinClipSerial=0;
+function creditCoin(){
+ const id="credit-coin-"+(++coinClipSerial);
+ return '<svg aria-hidden="true" viewBox="0 0 196 104"><defs><clipPath id="'+id+'"><path d="M1 47 C0 18 39 0 95 0 C151 0 191 17 193 47 L193 71 C193 89 150 104 97 104 C45 104 1 90 1 72 Z"/></clipPath></defs><image width="200" height="174" href="'+sprite("assets/prosperity/credits.png")+'" clip-path="url(#'+id+')"/></svg>';
+}
+function creditHolding(n){
+ return holdingStack("credits",Array.from({length:Math.max(0,n)},()=>holdingFace("credit",creditCoin())));
+}
+function projectHolding(p){
+ return holdingStack("project-"+p.id,Array.from({length:Math.max(1,p.level)},()=>holdingFace("project",projectArt(p.id),!p.level)));
+}
+function holdingButton(art,fn,disabled,kind,aria){
+ return btn(art,fn,disabled,"holding-slot "+kind,aria);
+}
+const sampleHolding=tokens=>holdingStack("samples",tokens.map(t=>holdingFace("sample"+t.value,'<img alt="" draggable="false" src="'+sprite("assets/prosperity/sample"+t.value+".svg")+'">')));
+const sortedSamples=()=> (s.survey?.mySamples??[]).toSorted((a,b)=>b.value-a.value||a.id.localeCompare(b.id));
+const replacingSample=()=>s.prosperityPhase?.kind==="survey-replace";
+function chooseSample(t){
+ if(!t||waiting())return;
+ if(replacingSample())p5Selected.clear();
+ p5Selected.add(t.id);
+ // A changed payment invalidates any previously selected target edge.
+ selection="";render();
+}
+function removeSample(t){
+ p5Selected.delete(t.id);selection="";render();
+}
+function sampleSelectionPanel(){
+ const selected=sortedSamples().filter(t=>p5Selected.has(t.id));
+ const available=sortedSamples().filter(t=>!p5Selected.has(t.id));
+ // One lower mixed stack, with accessible denomination targets in the
+ // familiar trade selector rail. Selected cards leave the hand immediately.
+ const grouped=(tokens,act,prefix)=>{
+  return [3,2,1].map(value=>{
+    const group=tokens.filter(t=>t.value===value);
+    return group.length?holdingButton(sampleHolding(group),()=>act(group.at(-1)),false,"sample-choice",
+      prefix+" "+value+"-value Sample"+(group.length>1?" · "+countLabel(group.length,"card"):"")):"";
+  }).join("");
+ };
+ put("#selector",available.length?'<span class="sample-choice-label">Choose from your Samples</span>'+grouped(available,chooseSample,"Select"):"");
+ const chosen=grouped(selected,removeSample,"Return");
+ if(replacingSample()){
+  const a=selected.length===1?legal("sampleReplace",a=>a.token===selected[0].id):null;
+  put("#panel",samplePanelLabel("Selected Samples "+selected.length+"/1")+chosen+
+    (a?samplePanelLabel("Replace Sample")+btn(symbol("confirm"),()=>send(a),false,"primary","Replace selected Sample"):""));
+  return;
+ }
+ const pay=[...p5Selected].sort().join(","),sum=selected.reduce((n,t)=>n+t.value,0);
+ const options=allType("sampleRedeem").filter(a=>a.reward===p5Reward&&a.pay===pay&&(!a.edge||a.edge===selection));
+ put("#panel",samplePanelLabel("Selected Samples "+sum+"/"+RULES5.survey.rewards[p5Reward])+chosen+
+   (options.length?samplePanelLabel(sampleNext[p5Reward]):"")+
+   options.map(a=>a.resource?
+     holdingButton(resourceHolding(a.resource,1),()=>send(a),false,"sample-choice",label(a.resource)):
+     btn(a.victim!==undefined?avatar(a.victim):sampleIcon(a.reward),()=>send(a),false,"primary",a.victim!==undefined?crew[a.victim].name:sampleNames[a.reward])).join("")+close());
+}
+function prosperityHand(){
+ if(!prosperity(s)||!Number.isInteger(seat))return "";
+ let x="";
+ if(s.survey){
+  const selecting=mode==="samplePay"||replacingSample();
+  const sorted=sortedSamples().filter(t=>!selecting||!p5Selected.has(t.id));
+  if(sorted.length)x+=holdingButton(sampleHolding(sorted),
+    ()=>selecting?chooseSample(sorted.at(-1)):choose("sampleReward"),
+    waiting()||!selecting&&s.phase!=="action","sample-holder",countLabel(sorted.length,"Sample card"));
+  if(s.survey.contaminatedHolder===seat)x+=holdingButton(holdingStack("contaminated",[holdingFace("contaminated",prosperityImage("contaminated"))]),
+    ()=>choose("contamination"),waiting()||s.phase!=="action","sample-holder","Contaminated Sample");
+ }
+ if(s.creditStatus){
+  const n=s.creditStatus.balances[seat]-(mode==="trade"?(give.credits??0):0);
+  if(n>0)x+=holdingButton(creditHolding(n),()=>{
+   if(mode==="trade"){if(n>0&&!want.credits)add(give,"credits");return;}
+   choose("credits");
+  },waiting()||s.phase!=="action"&&mode!=="trade"||mode==="trade"&&!!want.credits,"credit-holder","Credits "+n);
+ }
+ if(s.freight)x+=holdingButton(holdingStack("hauler",[holdingFace("hauler",prosperityImage("hauler"))]),
+   ()=>choose("hauler"),waiting()||s.phase!=="action","hauler-holder","Hauler upgrade");
+ return x;
+}
+function prosperityPhaseName(kind){
+ return ({"survey-replace":"Replace a Sample or pass","carrier-bid":"Bid Food and Oxygen or pass","carrier-vote":"Choose a Carrier location","carrier-place":"Place a Carrier","invasion-deploy":"Deploy a Guardian","invasion-capture":"Capture a Marauder","invasion-relocate":"Move Marauders","invasion-move":"Move Guardians","invasion-retreat":"Retreat Guardian","direct-theft":"Choose a player to take a resource from","freight-move":"Move Hauler","freight-place-obstacle":"Move a Marauder"})[kind]??pretty(kind);
+}
+function p5Buttons(actions,title,art){
+ return actions.map(a=>btn(art?art(a):symbol("confirm"),()=>send(a),false,"primary",title(a))).join("");
+}
+function prosperityInfo(){
+ const kind=s.prosperityPhase?.kind;
+ if(s.phase==="decision"&&s.choice?.kind==="vertex"&&s.actions.some(a=>a.target?.startsWith?.("protect|"))){
+  const choices=s.actions.filter(a=>a.target===selection||a.target==="protect|"+selection);
+  return "Select threatened Outpost"+(selection?p5Buttons(choices,a=>a.target.startsWith("protect|")?"Pay 5 Credits to protect":"Downgrade Outpost",a=>a.target.startsWith("protect|")?creditArt(5):costArt("base")):"");
+ }
+ if(s.phase==="prosperity"){
+  const prompt=prosperityPhaseName(kind);
+  if(kind==="survey-replace")return prompt+btn(symbol("cancel"),()=>send(legal("sampleReplace",a=>a.token==="pass")),false,"","Pass");
+  if(kind==="carrier-bid"){
+    const a=legal("carrierBid",a=>a.oxygen===(give.O??0)&&a.food===(give.F??0));
+    return prompt+" · "+countLabel(count(give),"vote")+removable(give)+btn(symbol("confirm"),()=>send(a),!a,"primary",count(give)?"Submit bid":"Pass");
+  }
+  if(kind==="direct-theft")return prompt+takeChoices(s.actions);
+  if(kind==="carrier-vote"||kind==="carrier-place")return prompt+(selection?p5Buttons(s.actions.filter(a=>a.edge===selection),()=>kind==="carrier-vote"?"Vote for location":"Place Carrier",()=>prosperityImage("carrier")):"");
+  if(kind==="invasion-deploy"||kind==="invasion-capture"||kind==="invasion-retreat")return prompt+(selection?p5Buttons(s.actions.filter(a=>a.edge===selection||a.tile===selection),()=>prompt):"")+(has("invasionRetreat")&&legal("invasionRetreat",a=>a.edge==="supply")?btn(symbol("confirm"),()=>send(legal("invasionRetreat",a=>a.edge==="supply")),false,"primary","Return Guardian to supply"):"");
+  if(kind==="invasion-relocate"){
+    return (p5From?"Choose destination hex":"Choose Marauder to move")+(s.actions.some(a=>a.from==="reserve")&&!p5From?btn(prosperityImage("guardian-post"),()=>{p5From="reserve";render();},false,"","Take Marauder from reserve"):"")+
+      p5Buttons(s.actions.filter(a=>a.from===p5From&&a.tile===selection),()=> "Move Marauder");
+  }
+  if(kind==="invasion-move"){
+    const moves=s.actions.filter(a=>a.from===p5From&&a.to===selection);
+    return (p5From?"Choose Guardian destination":prompt+" · Select a Guardian")+
+      p5Buttons(moves,a=>a.boost?"Move Guardian · Spend Food":a.displace?"Displace Guardian":"Move Guardian",a=>a.boost?bin({F:1})+symbol("Move Rover"):symbol("Move Rover"))+
+      (has("invasionFinish")?btn(symbol("End Turn"),()=>send(legal("invasionFinish")),false,"primary","Finish Guardian movement"):"");
+  }
+  if(kind==="freight-place-obstacle"){
+    return (p5Obstacle===null?"Choose Marauder to relocate":"Choose destination edge")+s.freight.obstacles.map(o=>btn('<span>'+o.id+':</span>'+spriteImg("assets/marauder.webp"),()=>{p5Obstacle=o.id;selection="";render();},false,p5Obstacle===o.id?"primary":"","Select Marauder "+(o.id+1))).join("")+
+      p5Buttons(s.actions.filter(a=>a.obstacle===p5Obstacle&&a.edge===selection),()=> "Move Marauder");
+  }
+  if(kind==="freight-move"){
+    const h=s.freight.haulers[seat];
+    return "Hauler · "+countLabel(h.movement,"movement point")+
+      p5Buttons(s.actions.filter(a=>a.type==="freightMove"&&a.to===selection),a=>"Move · "+a.mp+" MP"+(a.toll?" · "+countLabel(a.toll,"Credit")+" toll":""),a=>'<span>'+a.mp+' MP'+(a.toll?" · "+a.toll+" C":"")+'</span>'+symbol("Move Rover"))+
+      (has("freightFood")?btn(bin({F:1})+symbol("confirm"),()=>send(legal("freightFood")),false,"","Spend Food for extra movement"):"")+
+      p5Buttons(allType("freightChase"),()=> "Drive off Marauder",()=>spriteImg("assets/marauder.webp"))+
+      p5Buttons(s.actions.filter(a=>a.type==="freightRelocateObstacle"&&a.edge===selection),()=> "Relocate Marauder")+
+      (has("freightFinish")?btn(symbol("End Turn"),()=>send(legal("freightFinish")),false,"primary","Finish Hauler movement"):"");
+  }
+  return prompt;
+ }
+ if(mode==="sampleReward"){
+  const rewards=[...new Set(allType("sampleRedeem").map(a=>a.reward))];
+  return "Spend Samples"+Object.keys(sampleNames).map(k=>btn(sampleIcon(k)+'<small>'+RULES5.survey.rewards[k]+'</small>',()=>{mode="samplePay";p5Reward=k;p5Selected.clear();render();},!rewards.includes(k),"sample-reward",sampleNames[k]+" · "+countLabel(RULES5.survey.rewards[k],"Sample"))).join("")+close();
+ }
+ if(mode==="samplePay")return sampleNames[p5Reward]+" · Choose payment"+(p5Reward==="road"?" and a highlighted edge":"");
+ if(mode==="contamination")return "Transfer Contaminated Sample"+p5Buttons(allType("transferContamination"),a=>"Transfer to "+crew[a.victim].name,a=>avatar(a.victim))+close();
+ if(mode==="credits"){
+   const buy=allType("creditBuy"),exchange=allType("creditExchange");
+   return (buy.length?'<span class="credit-action-label">Buy resources · 2 Credits</span>'+buy.map(a=>btn(stack(a.resource,1),()=>send(a),false,"effect-card","Buy "+label(a.resource)+" for 2 Credits")).join(""):"")+
+     (exchange.length?'<span class="credit-action-label">Exchange resources for Credits</span>'+exchange.map(a=>btn(bin({[a.resource]:a.rate})+creditHolding(1),()=>send(a),false,"credit-exchange","Exchange "+a.rate+" "+label(a.resource)+" for a Credit")).join(""):"")+
+     (!buy.length&&!exchange.length?"No Credit transactions available":"")+close();
+ }
+ if(mode==="hauler")return "Hauler · Level "+s.freight.haulers[seat].level+" / 5"+(has("freightUpgrade")?bin(s.freight.haulers[seat].nextUpgrade)+btn(prosperityImage("hauler"),()=>send(legal("freightUpgrade")),false,"primary","Upgrade Hauler"):"")+close();
+ if(mode==="invasionDeploy")return "Deploy Guardian · Choose Guardian Post edge"+p5Buttons(s.actions.filter(a=>a.type==="invasionDeploy"&&a.edge===selection),()=> "Deploy Guardian",()=>icon("deploy"))+close();
+ if(mode==="invasionEdge")return "Guardian"+p5Buttons(s.actions.filter(a=>a.edge===selection&&["invasionReady","invasionPromote"].includes(a.type)),a=>a.type==="invasionReady"?"Ready Guardian":"Promote Guardian",a=>icon(a.type==="invasionReady"?"ready":"promote"))+close();
+ if(mode==="route"&&s.prosperityGeometry.bridgeSites.includes(selection)&&s.bridges?.[selection]===undefined)return cost("bridge",legal("bridge",a=>a.edge===selection));
+ return undefined;
+}
+function spriteImg(path){return '<img alt="" src="'+sprite(path)+'">';}
+function allType(type){return s.actions.filter(a=>a.type===type);}
+function prosperityInspect(id){
+ if(!id)return false;
+ const kind=s.prosperityPhase?.kind;
+ if(s.phase==="decision"&&s.choice?.kind==="vertex"&&s.actions.some(a=>a.target==="protect|"+id)){selection=id;render();return true;}
+ if(s.phase==="prosperity"){
+  if(kind==="invasion-move"){
+   if(p5From&&s.actions.some(a=>a.from===p5From&&a.to===id)){selection=id;render();return true;}
+   if(s.actions.some(a=>a.from===id)){p5From=id;selection=id;mode="prosperityMove";render();return true;}
+  }else if(kind==="invasion-relocate"){
+   if(!p5From&&s.actions.some(a=>a.from===id)){p5From=id;selection="";render();return true;}
+   if(s.actions.some(a=>a.from===p5From&&a.tile===id)){selection=id;render();return true;}
+   if(s.actions.some(a=>a.from===id)){p5From=id;selection="";render();return true;}
+  }else if(kind==="freight-place-obstacle"){
+   const o=s.freight.obstacles.find(o=>o.edge===id);
+   if(o){p5Obstacle=o.id;selection="";render();return true;}
+   if(s.actions.some(a=>a.obstacle===p5Obstacle&&a.edge===id)){selection=id;render();return true;}
+  }else if(s.actions.some(a=>a.edge===id||a.to===id||a.tile===id)){selection=id;render();return true;}
+  return true;
+ }
+ if(mode==="samplePay"&&s.actions.some(a=>a.type==="sampleRedeem"&&a.reward===p5Reward&&a.edge===id)){selection=id;render();return true;}
+ if(mode==="invasionDeploy"&&s.actions.some(a=>a.type==="invasionDeploy"&&a.edge===id)){selection=id;render();return true;}
+ if(s.invasion?.guardians[id]?.owner===seat){mode="invasionEdge";selection=id;render();return true;}
+ if(s.phase==="action"&&s.prosperityGeometry.bridgeSites.includes(id)&&s.bridges?.[id]===undefined){mode="route";selection=id;render();return true;}
+ if(s.freight&&s.freight.haulers[seat]?.position===id&&s.phase==="action"&&!s.buildings[id]){mode="hauler";selection=id;render();return true;}
+ return false;
+}

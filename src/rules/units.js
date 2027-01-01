@@ -1,3 +1,4 @@
+import {caps5} from "../prosperity-profiles.js";
 import { boardFor, requireRule } from "./world.js";
 import {geometry} from "./frontier.js";
 import {topologyView} from "./topology.js";
@@ -8,7 +9,7 @@ import {encounterDestinations,recordCrossing,confrontAllowed,confront} from "./v
 // Existing v3 profile is unchanged. V4 reads the same topology through
 // a neutral adapter; only its mixed route traversal changes.
 function network(s){
-  if(s.version!==4)return boardFor(s.config.seats);
+  if(![4,5].includes(s.version))return boardFor(s.config.seats);
   const t=topologyView(geometry(s));
   return {vertices:t.vertices.map(v=>v.id),edges:t.edges,
     incident:Object.fromEntries(t.vertices.map(v=>[v.id,t.incident(v.id)])),
@@ -22,7 +23,7 @@ const prices = {
 export function reserves(s,id) {
   const left=[2,2,2];
   const take=g=>{ if(g?.owner===id) left[g.rank-1]--; };
-  Object.values(s.units).forEach(take);
+  Object.values(caps5(s)?.invasion?s.scenario.invasion.guardians:s.units??{}).forEach(take);
   take(s.retreat?.unit);
   const walls=Object.values(s.buildings).filter(b=>b.owner===id&&b.perimeter).length;
   return {ranks:left,perimeter:3-walls};

@@ -1,3 +1,4 @@
+import {chooseProsperityBot} from "./prosperity-bot.js";
 import {trail} from "./rules/territory.js";
 import {projects} from "./rules/projects.js";
 import { geometry } from "./rules/frontier.js";
@@ -229,6 +230,7 @@ export function chooseBot(
 ) {
   if (!levels.includes(level) || !s.players[id]?.hand || !s.actions.length)
     throw Error("Missing bot decision");
+  if(s.version===5)return chooseProsperityBot(s,id,level,steps,random);
   if (s.version === 2 || s.version===4) return frontierChoice(s, id, level, steps);
   const p = s.players[id],
     hand = p.hand,

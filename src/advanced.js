@@ -1,3 +1,4 @@
+import {countLabel} from "./count-label.js";
 import {actionArt,progressArt} from "./advanced-art.js";
 // Presentation receives only the current seat's projection.
 import {stack,sprite,label} from "./art.js";
@@ -9,6 +10,7 @@ const names={
   security:["Security Office","Command Post","Guardian Corps","Operations Center","Planetary Command"]
 };
 export const trackKeys=Object.keys(names);
+export const marauderCount=n=>countLabel(n,"Marauder");
 const benefits={research:"Basic supply on a missed productive roll",commerce:"Commodity trades at 2:1",security:"Rank 3 promotion"};
 export const pretty=k=>String(k).replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[-_]/g," ").replace(/^./,c=>c.toUpperCase())
   .replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -100,10 +102,10 @@ export function raidSummary(raid,previous,current,players,crew,first){
   if(!first)return lost.map(id=>crew[id].name+" lost an Outpost").join(" · ");
   if(raid.defended){
     const high=Math.max(...raid.force),leaders=players.filter(p=>high&&raid.force[p.id]===high);
-    return "Marauders "+raid.attack+" · Defence "+raid.defense+" · Repelled"+leaders.map(p=>" · "+crew[p.id].name+(leaders.length===1?" +1 VP":" · progress card choice")).join("");
+    return marauderCount(raid.attack)+" · Defence "+raid.defense+" · Repelled"+leaders.map(p=>" · "+crew[p.id].name+(leaders.length===1?" +1 VP":" · progress card choice")).join("");
   }
   const exposed=players.filter(p=>Object.values(previous).some(b=>b.owner===p.id&&!b.baseTrack&&b.kind==="base"));
   const low=Math.min(...exposed.map(p=>raid.force[p.id]));
   const affected=exposed.filter(p=>raid.force[p.id]===low);
-  return "Marauders "+raid.attack+" · Defence "+raid.defense+" · Breached"+affected.map(p=>" · "+crew[p.id].name+(lost.includes(p.id)?" lost an Outpost":" · Choose Outpost to downgrade")).join("");
+  return marauderCount(raid.attack)+" · Defence "+raid.defense+" · Breached"+affected.map(p=>" · "+crew[p.id].name+(lost.includes(p.id)?" lost an Outpost":" · Choose Outpost to downgrade")).join("");
 }

@@ -1,3 +1,51 @@
+# 1.6.0 — Prosperity
+
+- Add the fifth game type, Prosperity, with ten scenarios supporting 3–6 players: Field Survey, Canyons, Trade Routes, Occupation, Freight, Marauder Siege, Economic Supremacy, Badlands Cargo, Territorial Trade and Canyon Defense.
+- Introduce Samples, Credits, canyon Bridges, neutral Carriers, localized Marauder occupation and Hauler freight; combine these with existing Frontier and Ascendancy concepts where appropriate.
+- Preserve Base, Frontier, Ascendancy and Dominion; ship the same public spectator geometry and event contract to the corresponding Android release. Player hands and undisclosed scenario choices remain private.
+- Standardize holding-card dimensions, stacks and spacing, remove zero holdings, use trade-style Sample payment, and simplify the Pirate selection flow.
+
+Owner accepted RC7 on January 1, 2027. Stable 1.6.0 preserves the accepted rules, assets and application behavior. The candidate history below records the refinement sequence.
+
+## 1.6.0 RC7
+
+- Select a pirate type only in scenarios with both Space Pirate and Travel Pirate. The two distinct helmet controls precede tile highlighting; a Back control returns to the type picker, and victim-selection Back retains the selected pirate. Single-pirate scenarios show eligible tiles directly, while preserving legal parking, victim selection, fair targeting, and convoy actions.
+
+## 1.6.0 RC6
+
+- In every Sample action panel, show the actual selected payment as "Selected Samples X/Y", followed by the selected Sample cards and a contextual next-action label before the unlocked legal controls. This applies to all five rewards and replacement; the approved "Selected Resources" label remains for supply redemption.
+- Mark each Logistics Hub’s three fixed Carrier starting edges with the approved subtle, shaftless 120-degree outward chevrons, based on the public board geometry. Do not alter legal routes or interaction targets.
+
+## 1.6.0 RC5
+
+- Use correct singular and plural labels for all displayed count nouns, including player and spectator assets, discard instructions, Credits changes, map inspection, votes, cargo, and movement points.
+- Keep identical visible edge-to-edge spacing between bottom hand stacks regardless of card count or type; preserve responsive hand scrolling.
+- Replace the shared Trade and trade-confirmation icon with a simple horizontal double-headed arrow.
+- Keep Carrier map chits upright on every road angle, like other non-directional circular chits.
+- Remove extra hover button backgrounds, borders and brightness changes on clickable cards. Keep pointer and keyboard-focus indications and ordinary action-button hover.
+- In the Sample payment panel, show "Selected Resources" between selected Sample cards and the available resource cards once the chosen payment is legal. Display the actual payment total without altering redemption rules.
+
+## 1.6.0 RC4
+
+- Unify all player holdings at a common 32×44 native face size and fixed, equidistant stack positions.
+- Stack same-type cards and preserve approved artwork, palette, Sample denominations and reserved-project distinction. Keep artwork inside the frame; represent each Credit as one single-coin card and hide all empty holdings, including available Credits during trade.
+- Move Sample selections into the upper trade-style selection panel; undo or cancel restores the lower inventory. Preserve legal access to earning Credits at zero balance.
+
+## 1.6.0 RC3
+
+- Use the fixed orange Road color for Bridge artwork in Building Costs. Board Bridges still use owner colors.
+- Render singular Marauder counts correctly in map inspection, capture notices and public player assets.
+
+## 1.6.0 RC2
+
+- Owner acceptance: correct Home version; resource-style Survey Site hexes; Occupation renamed; restored approved medium-fidelity sprites and inspectable unlabelled special facilities; Freight guides and facility chits; bridge cost and menu icons; Credits and shared action-panel layout; targeted balance and rendering regression coverage.
+
+## 1.6.0 RC1 — Prosperity foundation
+
+- Add Prosperity and its ten standalone and combined scenarios for 3–6 players.
+- Introduce Samples, Credits, Canyons and Bridges, Carriers, localized Marauder occupation, and Hauler cargo.
+- Add public spectator parity and a version-5 authoritative rules contract.
+
 # 1.5.2 — Public victory-point cards
 
 - Display each player’s entire VP total, including acquired victory-point development cards, throughout every game. The player information panel shows the VP-card count (including public progress-card awards) to players and spectators. Other unplayed card identities remain private.

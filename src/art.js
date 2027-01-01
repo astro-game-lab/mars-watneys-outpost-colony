@@ -30,6 +30,7 @@ export const cards = {
     "Monopoly",
     "M-13 -6 L0 -14 L13 -6 V7 L0 14 L-13 7 Z M-13 -6 L0 2 L13 -6 M0 2 V14",
   ],
+  doubleShift: ["Double Shift","M-13 -8H-4V-12L6 -4-4 4V0H-13ZM-2 4H7V0L17 8 7 16V12H-2Z"],
   point: [
     "Victory Point",
     "M0 -14 L4 -5 L14 -4 L7 3 L9 13 L0 8 L-9 13 L-7 3 L-14 -4 L-4 -5 Z",
@@ -42,9 +43,9 @@ export const commodityArt=Object.freeze({
   fuel:Object.freeze({label:"Credentials",file:"assets/ac-credentials.svg"}),
 });
 export const label = (k) =>
-  commodityArt[k]?.label || terrains[k]?.[1] || cards[k]?.[0] || "Barren ground";
+  (k==="credits"?"Credits":null) || commodityArt[k]?.label || terrains[k]?.[1] || cards[k]?.[0] || "Barren ground";
 export const advancedSprites = [...Object.values(commodityArt).map(a=>a.file),...["ac-base-research","ac-base-commerce","ac-base-security","marauder",...Array.from({length:3},(_,i)=>["guardian-"+(i+1)+"-ready","guardian-"+(i+1)+"-standby"]).flat()].map(k=>"assets/"+k+".webp")];
-export const resourceFile = k => commodityArt[k]?.file ?? "assets/"+label(k).toLowerCase().replaceAll(" ","")+".svg";
+export const resourceFile = k => k==="credits"?"assets/prosperity/credits.png":commodityArt[k]?.file ?? "assets/"+label(k).toLowerCase().replaceAll(" ","")+".svg";
 // A redraw replaces the SVG and card nodes. WebKit may evict their HTTP
 // cache entries offline. Keep a single object URL per sprite until unload.
 const sprites = new Map();
@@ -53,6 +54,8 @@ export async function retainSprites() {
   const files = [
     ...(preview?["assets/sentinel.svg","assets/supply-pod.svg","assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
     ...advancedSprites,
+    ...["assembly","carrier","components","contaminated","credits","foundry","guardian-post","hauler","logistics","mine","ore","panels","regolith","survey-basin","survey-site"].map(k=>"assets/prosperity/"+k+".png"),
+    "assets/prosperity/bridge.svg",...Array.from({length:3},(_,i)=>"assets/prosperity/sample"+(i+1)+".svg"),
     ...Object.keys(terrains)
       .filter((k) => terrains[k][1])
       .map(resourceFile),
@@ -88,4 +91,19 @@ export function stack(k, n, held = n, file = resourceFile(k)) {
   return n
     ? `<span class="stack" data-resource="${k}" aria-hidden="true" style="--spread:${(n - 1) * step}px">${faces.join("")}</span>`
     : "";
+}
+
+// Player holdings and selected cards share a 32×44 face and compact fan.
+export const holdingFace=(palette,art,reserved=false,missing=false)=>({palette,art,reserved,missing});
+export function holdingStack(key,faces){
+  if(!faces.length)return "";
+  const spread=Math.min((faces.length-1)*5,14);
+  const offset=i=>faces.length>1?i*spread/(faces.length-1):0;
+  return '<span class="stack holdings-stack" data-resource="'+key+'" aria-hidden="true" style="--spread:'+spread+'px">'+
+    faces.map((f,i)=>'<span class="face holding-face'+(f.reserved?' reserved-face':'')+(f.missing?' missing':'')+'" data-palette="'+f.palette+'" style="--offset:'+offset(i)+'px;left:'+offset(i)+'px"><span class="holding-art">'+f.art+'</span></span>').join("")+'</span>';
+}
+export function resourceHolding(k,n,held=n){
+  const palette=commodityArt[k]?"commodity":k==="supply-pod"?"pod":k;
+  const file=k==="supply-pod"?"assets/supply-pod.svg":resourceFile(k);
+  return holdingStack(k,Array.from({length:Math.max(0,n)},(_,i)=>holdingFace(palette,'<img alt="" draggable="false" src="'+sprite(file)+'">',false,i<n-held)));
 }

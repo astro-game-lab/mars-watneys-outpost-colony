@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import {chromium,webkit} from "playwright";
+import {runtime} from "../scripts/runtime.js";
+import {prosperityScenarios} from "../src/prosperity-profiles.js";
+const engine=process.argv.includes("webkit")?webkit:chromium;
+const browser=await engine.launch({executablePath:engine===webkit?process.env.WEBKIT_PATH:process.env.BROWSER_PATH,headless:true});
+const mf=await runtime(false),origin=(await mf.ready).origin;
+const configs=prosperityScenarios.map(spec=>({gameType:spec.gameType,scenarioId:spec.id,mapRevision:spec.mapRevision,rulesetVersion:1,mode:"variable",spec}));
+let cookie="",page=crypto.randomUUID(),proof=crypto.randomUUID();
+async function post(op,data={}){
+ const r=await fetch(origin+"/api/v1/"+op,{method:"POST",headers:{Origin:origin,Cookie:cookie,"Content-Type":"application/json","X-Colony":"1","X-Colony-Page":page,"X-Colony-Seat":proof},body:JSON.stringify(data)});
+ if(r.headers.has("set-cookie"))cookie=r.headers.get("set-cookie").split(";")[0];
+ const j=await r.json();assert.equal(r.status,200,JSON.stringify(j));return j;
+}
+const errors=[];
+try{
+ const viewer=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+ viewer.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
+ for(const [i,{spec,...config}] of configs.entries()){
+   // Each fixture represents a fresh host document and credential; leaving
+   // a match retires its page proof, and the per-guest create limit is six.
+   cookie="";page=crypto.randomUUID();proof=crypto.randomUUID();await post("home");
+   const {room:{id}}=await post("create",{...config,seats:3,bots:["Easy","Easy"],private:false,fair:true});
+   await post("start",{id});const initial=await post("poll",{id});
+   await viewer.setViewportSize({width:i%2?1920:390,height:i%2?1080:844});
+   await viewer.goto(origin);await viewer.getByRole("button",{name:"Watch multiplayer game"}).click();
+   await viewer.locator(`input[value="${id}"]`).check();
+   await viewer.getByRole("button",{name:"Watch game",exact:true}).click();
+   await viewer.waitForSelector("body[data-spectator] #map .terrain");
+   assert.equal(await viewer.locator("#map .terrain").count(),initial.view.tiles.length);
+   assert.equal(await viewer.locator("footer").isVisible(),false);
+   assert.equal(await viewer.locator("#map .legal").count(),0);
+   await viewer.locator("#crew .badge button").first().click();
+   const info=await viewer.locator("#info").innerText();assert.match(info,/\d+ VP cards?/);assert.doesNotMatch(info.replace(/\d+ VP cards?/,""),/resources|commodities|cards/);
+   await viewer.locator("#crew .badge button").first().click();
+   assert.ok(initial.view.prosperityGeometry);
+   assert.equal(initial.view.version,5);
+   if(spec.capabilities.raid)assert.equal(await viewer.locator(".raid-route .raid-stop").count(),8);
+   if(spec.capabilities.canyons){
+      assert.ok(await viewer.locator("#map [stroke='#4c4c4c'], #map [fill='#4c4c4c']").count()>0);
+      for(const player of [0,1,2]){
+        await viewer.locator("#crew .badge button").nth(player).click();
+        assert.equal(await viewer.locator(".bridge-cost-icon g").getAttribute("stroke"),"#f58732");
+        await viewer.locator("#crew .badge button").nth(player).click();
+      }
+   }
+   if(spec.capabilities.freight)assert.ok(await viewer.locator("#guides .guide").filter({hasText:"Hauler"}).count()>0);
+   await viewer.locator("#map").focus();const before=await viewer.locator("#map").getAttribute("viewBox");await viewer.keyboard.press("ArrowRight");const after=await viewer.locator("#map").getAttribute("viewBox");assert.notEqual(before,after);
+   await viewer.locator("#menu").click();await viewer.getByRole("button",{name:"Leave game",exact:true}).click();await viewer.getByRole("button",{name:"Leave game",exact:true}).click();
+   await viewer.getByRole("button",{name:"Watch multiplayer game"}).waitFor();
+   await post("leave",{id});console.log(engine.name(),config.gameType,config.scenarioId??"", "observer passed");
+ }
+ assert.deepEqual(errors,[]);
+}finally{await browser.close();await mf.dispose();}

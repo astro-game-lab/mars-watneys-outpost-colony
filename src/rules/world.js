@@ -1,3 +1,8 @@
+import {freightPoints} from "./prosperity/freight.js";
+import {invasionPoints,conqueredBuilding} from "./prosperity/invasion.js";
+import {carrierWeight,carrierBuildingPoints} from "./prosperity/carriers.js";
+import {wealthPoints} from "./prosperity/credits.js";
+import {prosperity,caps5,targetFor5} from "../prosperity-profiles.js";
 import { topology, smallRows, largeRows } from "../board.js";
 import {usesProgress,v4Spec} from "../v4-profiles.js";
 import {podPoints} from "./v4-pods.js";
@@ -356,7 +361,7 @@ export function longest(s, id, graph) {
   if (graph) {
     const used = new Set();
     function visit(v, previous) {
-      let best=used.size;
+      let best=prosperity(s)?[...used].reduce((sum,edge)=>sum+carrierWeight(s,edge),0):used.size;
       const building=s.buildings[v];
       const occupant=building??(s.version===4?s.units?.[v]:null);
       if(best && occupant && occupant.owner!==id) return best;
@@ -402,20 +407,21 @@ export function boardPoints(s,p,graph) {
   let points = 2 * Number(s.route === p.id) + 2 * Number(s.army === p.id);
   if(usesProgress(s))points+=p.defender+(s.progressStock?.players[p.id].awards.length??0)+Number(s.envoy?.owner===p.id);
   if(s.research)points+=Math.floor(s.research.data[p.id]/2);
+  if(prosperity(s))points+=wealthPoints(s,p.id)+carrierBuildingPoints(s,p.id,graph)+invasionPoints(s,p.id)+freightPoints(s,p.id);
   if(s.version===4)points+=podPoints(s,p.id)+pipelinePoints(s,p.id)+encounterPoints(s,p.id);
   if(graph&&s.expedition)points+=s.expedition.points[p.id];
   if(graph) points+=s.territories[p.id].bonus.length*s.bonusValue;
   for (const [vertex,b] of Object.entries(s.buildings))
-    if (b.owner === p.id && (s.version!==4||!blockedBuilding(s,vertex,graph))) points += buildingPoints[b.kind]+(usesProgress(s) && b.baseTrack ? 2 : 0);
+    if (b.owner === p.id && (s.version!==4||!blockedBuilding(s,vertex,graph))&&(!prosperity(s)||!s.scenario.invasion||!conqueredBuilding(s,vertex,graph))) points += buildingPoints[b.kind]+(usesProgress(s) && b.baseTrack ? 2 : 0);
   return points;
 }
 export function score(s, graph) {
-  s.route = s.research||s.fleet ? null : award(
+  s.route = s.research||s.fleet||caps5(s)?.longest===false ? null : award(
     s.players.map((p) => longest(s, p.id, graph)),
     5,
     s.route,
   );
-  s.army = s.fleet || usesProgress(s) || s.version===4&&!v4Spec(s.config).capabilities.largestArmy ? null : award(
+  s.army = s.fleet || usesProgress(s) || caps5(s)?.largestArmy===false || s.version===4&&!v4Spec(s.config).capabilities.largestArmy ? null : award(
     s.players.map((p) => p.played.filter((k) => k === "guardian").length),
     3,
     s.army,
@@ -425,8 +431,8 @@ export function score(s, graph) {
   const hidden = p.cards.filter((c) => c.kind === "point").length;
   const level=s.projects?.[p.id]?.level??0;
   const lead=!s.projects||s.projects.every((a,i)=>i===p.id||level>(a?.level??0));
-  if (usesProgress(s) && s.phase!=="action") return;
-  if (level===4||s.version===4&&encounterWon(s,p.id)||(lead&&!s.fleet?.lanes[p.id].lairs&&p.points + hidden >= (s.goal??10))) {
+  if (usesProgress(s) && s.phase!=="action" || prosperity(s)&&s.phase==="prosperity") return;
+  if (level===4||s.version===4&&encounterWon(s,p.id)||(lead&&!s.fleet?.lanes[p.id].lairs&&p.points + hidden >= (prosperity(s)?targetFor5(s,p.id):s.goal??10))) {
     p.points += hidden;
     s.phase = "finished";
     s.winner = p.id;

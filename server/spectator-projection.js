@@ -1,6 +1,7 @@
 // Explicit public wire schema. Never serialize a raw player projection or layout seed.
 import {project} from "../src/rules/engine.js";
-import {frontier,geometry} from "../src/rules/frontier.js";
+import {prosperity} from "../src/prosperity-profiles.js";
+import {customGraph,geometry} from "../src/rules/frontier.js";
 import {boardFor} from "../src/rules/world.js";
 import {usesProgress} from "../src/v4-profiles.js";
 const scalar=v=>v===null||typeof v==="boolean"||typeof v==="string"||Number.isFinite(v)?v:undefined;
@@ -21,13 +22,13 @@ const arrayOrEntries=x=>typeof x?.[Symbol.iterator]==="function"?Object.fromEntr
 const geometryCache=new Map();
 // World lattice only. Exclude graph kind/region, resource assignment, seed and concealed marker data.
 export function publicGeometry(s){
-  const key=frontier(s)?s.config.profileId+":"+s.layout:"base:"+s.config.seats;
+  const key=customGraph(s)?s.config.profileId+":"+s.layout:"base:"+s.config.seats;
   if(geometryCache.has(key))return geometryCache.get(key);
-  const g=frontier(s)?geometry(s):boardFor(s.config.seats).graph;
+  const g=customGraph(s)?geometry(s):boardFor(s.config.seats).graph;
   const out={
     tiles:g.tiles.map(t=>({...pick(t,["id","x","y"]),corners:list(t.corners),sides:list(t.sides)})),
-    vertices:dictionary(arrayOrEntries(g.vertices),v=>({...pick(v,["id","x","y"]),tiles:list(v.tiles)})),
-    edges:dictionary(arrayOrEntries(g.edges),e=>({...pick(e,["id"]),ends:list(e.ends),tiles:list(e.tiles)})),
+    vertices:dictionary(arrayOrEntries(g.vertices),v=>({...pick(v,["id","x","y",...(prosperity(s)?["facilityCenter"]:[])]),tiles:list(v.tiles)})),
+    edges:dictionary(arrayOrEntries(g.edges),e=>({...pick(e,["id",...(prosperity(s)?["spoke"]:[])]),ends:list(e.ends),tiles:list(e.tiles)})),
     ...(g.bounds?{bounds:{x:list(g.bounds.x),y:list(g.bounds.y)}}:{}),
     markers:(g.markers??[]).filter(m=>["convoy","wall","bridge","beacon","excluded"].includes(m.type)).map(m=>pick(m,["type","at","target","skip"])),
     frame:dictionary(g.frame,v=>list(v)),
@@ -57,7 +58,7 @@ export function projectSpectator(s){
     stations:p.stations.map(t=>pick(t,["edge","resource"])),roads:dictionary(p.roads,scalar),
     buildings:dictionary(p.buildings,build),dice:list(p.dice),lastRoll:roll(p.lastRoll),lastAward:award(p.lastAward),
     players:p.players.map(x=>({...pick(x,["id","points","vpCards","defender"]),inventory:{
-      ...pick(x.inventory,["road","habitat","base","rover","perimeter"]),
+      ...pick(x.inventory,["road","habitat","base","rover","perimeter",...(prosperity(s)?["bridge"]:[])]),
       ...(x.inventory.ranks?{ranks:list(x.inventory.ranks)}:{})},
       // Public VP-card count is intentional; all other unplayed cards remain private.
       played:list(x.played).filter(k=>k==="guardian"),
@@ -82,6 +83,26 @@ export function projectSpectator(s){
   if(p.pipeline)out.pipeline={sites:dictionary(p.pipeline.sites,scalar),complete:p.pipeline.complete,credits:list(p.pipeline.credits),dry:list(p.pipeline.dry),basin:scalar(p.pipeline.basin)};
   if(p.encounters)out.encounters={locations:p.encounters.locations.map(x=>pick(x,["vertex"])),counts:list(p.encounters.counts),crossed:list(p.encounters.crossed)};
   if(p.outbreak)out.outbreak={...pick(p.outbreak,["remaining","cleared","deployed"]),occupied:dictionary(p.outbreak.occupied,scalar),blockedRoads:list(p.outbreak.blockedRoads),blockedBuildings:list(p.outbreak.blockedBuildings)};
+  if(prosperity(s)){
+    const g=p.prosperityGeometry;
+    out.prosperityGeometry={
+      surveySites:g.surveySites.map(v=>({...pick(v,["id","number"]),center:list(v.center),edges:list(v.edges),vertices:list(v.vertices)})),
+      surveyBasins:g.surveyBasins.map(v=>({...pick(v,["id"]),numbers:list(v.numbers)})),
+      canyonPaths:g.canyonPaths.map(list),bridgeSites:list(g.bridgeSites),extraRolls:dictionary(g.extraRolls,list),
+      logisticsHubs:list(g.logisticsHubs),carrierOrigins:g.carrierOrigins.map(v=>pick(v,["edge","from","to","hub"])),
+      guardianPosts:list(g.guardianPosts),occupationSites:list(g.occupationSites),blockedVertices:list(g.blockedVertices),
+      facilitySites:dictionary(g.facilitySites,v=>({...pick(v,["type","center"]),spokes:list(v.spokes)}))
+    };
+    if(p.prosperityPhase)out.prosperityPhase=pick(p.prosperityPhase,["id","kind","actor","turn"]);
+    if(p.survey)out.survey={contaminatedHolder:scalar(p.survey.contaminatedHolder),winTargets:list(p.survey.winTargets)};
+    if(p.creditStatus)out.creditStatus={balances:list(p.creditStatus.balances),wealth:list(p.creditStatus.wealth)};
+    if(p.bridges)out.bridges=dictionary(p.bridges,scalar);
+    if(p.carriers)out.carriers={supply:p.carriers.supply,pieces:p.carriers.pieces.map(v=>pick(v,["edge","from","to"])),
+      round:p.carriers.round?{actor:p.carriers.round.actor,bids:dictionary(p.carriers.round.bids,v=>pick(v,["oxygen","food"])),votes:dictionary(p.carriers.round.votes,v=>pick(v,["edge","from"]))}:null};
+    if(p.invasion)out.invasion={occupation:dictionary(p.invasion.occupation,scalar),guardians:dictionary(p.invasion.guardians,v=>pick(v,["owner","rank","ready"])),captured:list(p.invasion.captured)};
+    if(p.freight)out.freight={haulers:p.freight.haulers.map(v=>({...pick(v,["owner","position","level","movement","cargo","destination","delivered","deliveryReward"]),nextUpgrade:v.nextUpgrade?pick(v.nextUpgrade,["P","O","W"]):null})),obstacles:p.freight.obstacles.map(v=>pick(v,["id","edge"]))};
+  }
+
   return out;
 }
 // Only rule-public events, derived from committed before/after states, not raw commands.
@@ -97,7 +118,7 @@ export function publicEvents(before,next){
     if(!before.buildings[v]||before.buildings[v].kind!==b.kind&&b.kind==="base")events.push({type:"structure",actor:b.owner,kind:b.kind,vertex:v});
   }
   for(const field of ["roads","rovers"])for(const [edge,owner] of Object.entries(next[field]??{})){
-    if(before[field]?.[edge]!==owner)events.push({type:"route",actor:owner,kind:field==="roads"?"road":"rover",edge});
+    if(before[field]?.[edge]!==owner)events.push({type:"route",actor:owner,kind:field==="roads"?(next.scenario?.canyons?.bridges[edge]!==undefined?"bridge":"road"):"rover",edge});
   }
   if(next.lastTrade?.revision===next.revision)events.push({type:"trade",...pick(next.lastTrade,["actor","partner"])});
   if(next.projects)for(const [id,p] of next.projects.entries())if(p&&(before.projects[id]?.id!==p.id||before.projects[id]?.level!==p.level))
@@ -125,6 +146,20 @@ export function publicEvents(before,next){
     const a=before.scenario.outbreak,b=next.scenario.outbreak;
     if(b.deployed!==a.deployed||b.cleared.length!==a.cleared.length||JSON.stringify(a.occupied)!==JSON.stringify(b.occupied))
       events.push({type:"outbreak",deployed:b.deployed,cleared:b.cleared.length});
+  }
+  if(prosperity(next)){
+    const a=before.scenario,b=next.scenario;
+    if(b.survey&&b.survey.contaminatedHolder!==a.survey.contaminatedHolder)events.push({type:"contamination",actor:b.survey.contaminatedHolder});
+    if(b.credits)for(const [actor,n] of b.credits.balances.entries())if(n!==a.credits.balances[actor])events.push({type:"credits",actor,change:n-a.credits.balances[actor]});
+    if(b.carriers&&b.carriers.pieces.length!==a.carriers.pieces.length)events.push({type:"carrier",actor:before.active,edge:b.carriers.pieces.at(-1).edge});
+    if(b.invasion){
+      if(JSON.stringify(b.invasion.occupation)!==JSON.stringify(a.invasion.occupation))events.push({type:"invasion",occupied:Object.keys(b.invasion.occupation).length});
+      for(const [actor,n] of b.invasion.captured.entries())if(n!==a.invasion.captured[actor])events.push({type:"capture",actor,change:n-a.invasion.captured[actor]});
+    }
+    if(b.freight)for(const [actor,h] of b.freight.haulers.entries()){
+      if(h.level!==a.freight.haulers[actor].level)events.push({type:"haulerUpgrade",actor,level:h.level});
+      if(h.delivered.length!==a.freight.haulers[actor].delivered.length)events.push({type:"cargoDelivery",actor,count:h.delivered.length});
+    }
   }
   if(next.phase==="finished")events.push({type:"finished",winner:next.winner,winners:list(next.winners)});
   return events;

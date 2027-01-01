@@ -28,7 +28,7 @@ jobs:
   public-vp-browser:
     if: github.event.repository.visibility == 'public' && github.event.repository.private == false && github.repository_id == '1515925111' && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -45,4 +45,12 @@ jobs:
             node test/public-vp-browser.js "$engine"
             node test/spectator-browser.js "$engine"
             node test/spectator-profile-browser.js "$engine"
+          done
+      - name: Qualify Prosperity in Chromium and WebKit
+        run: |
+          node test/prosperity-browser.js
+          node test/prosperity-interactions.js
+          node test/prosperity-rendered-games.js
+          for engine in chromium webkit; do
+            node test/prosperity-spectator-browser.js "$engine"
           done

@@ -56,7 +56,9 @@ function play() {
           case "discard":units(a.pay,"#hand");click("#panel .danger");break;
           case "pirate":
             if(!v.fleet){
-              if(a.tile==="frame"){button("Move travel Pirate");button("Move to frame");}
+              const pirate=$('#info button.pirate-choice[aria-label="Move '+a.piece+' Pirate"]');
+              if(pirate)pirate.click();
+              if(a.tile==="frame")button("Move to frame");
               else pick(a.tile);
             }
             button(a.victim===null?(v.fleet?"Skip taking a resource":"Take nothing"):

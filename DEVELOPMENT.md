@@ -8,13 +8,13 @@ Use Node.js 24. Run commands from the repository root. The supported client and 
 - `npm test` runs the dependency-free test suite. `npm run demo` runs example game sequences.
 - `npm ci --ignore-scripts` installs the locked development dependencies. `npm run integration` builds the client and runs local multiplayer service tests. `node test/live-qualification.js` checks rate limits, private choices, restarts and handoff.
 - For UI checks, install the matching browsers using `npx --no-install playwright install chromium webkit`. Then run `npm run smoke` for solo openings and `npm run multiplayer` for independent live clients. The optional BROWSER_PATH and WEBKIT_PATH environment variables select compatible local executables.
-- Automated push and pull request checks use only Node, unit tests and the client build. Run the browser and multiplayer checks locally before submitting gameplay changes. Do not attach game state, credentials or personal data to reports.
+- Automated push checks use Node, unit tests and the client build. Pull requests additionally run browser and spectator/Prosperity checks. Run the browser and multiplayer checks locally before submitting gameplay changes. Do not attach game state, credentials or personal data to reports.
 
 ## Architecture
 
 The browser and the authoritative Worker share the rules engine in src/rules. Validate commands against the current actor and revision. Render only the projection intended for that seat. Keep undisclosed cards, rewards and queued choices out of diagnostics.
 
-The scenario registry in src/profiles.js and src/v4-profiles.js selects legal setup options and immutable capabilities. V4 profiles compose Frontier and Ascendancy within the existing engine; new scenario state and mandatory continuation modules preserve deterministic replay and project only viewer-authorized data. src/spatial.js builds boards from src/atlas.js. The renderer in src/map.js uses graph coordinates. src/camera.js handles pan and zoom. src/solo.js runs the in-memory adapter. src/online.js connects to the Worker through the local emulator.
+The scenario registry in src/profiles.js, src/v4-profiles.js and src/prosperity-profiles.js selects legal setup options and immutable capabilities. V4 profiles compose Frontier and Ascendancy within the existing engine; new scenario state and mandatory continuation modules preserve deterministic replay and project only viewer-authorized data. src/spatial.js builds boards from src/atlas.js. The renderer in src/map.js uses graph coordinates. src/camera.js handles pan and zoom. src/solo.js runs the in-memory adapter. src/online.js connects to the Worker through the local emulator.
 
 Miniflare keeps local service data under .live when launched with npm run live. Stop the server before cleaning that directory. It may contain session and game data. Do not commit or share it. The development server is intended for one trusted machine. Do not expose it to a public interface.
 
@@ -40,3 +40,7 @@ Candidate builds use `bash scripts/local-package.sh --qualification` in a clean 
 ## Dominion and Sentinel Outbreak qualification
 
 The extended manual suite verifies all 40 new setup configurations, complete projected games and the solo adapter, actual packaged browser openings/choices/geometry, independent multiplayer clients and private forced-choice restart/receipt tests. For the broader stress matrix, run `BOT_LEVEL=Easy node test/dominion-games.js`, `BOT_LEVEL=Hard node test/dominion-games.js`, and the full SQLite replay suite `node test/dominion-live.js` (optional `SHARDS=4 SHARD=0` through shard 3 in four separate processes). The latter uses a local-only accelerated rate limiter; the validation suite tests normal rate policy. No test hooks are shipped. Legacy schema 1–3 snapshots remain readable; schema 4 is never migrated destructively.
+
+## Prosperity qualification
+
+The full qualification additionally exercises the 40 Prosperity scenario/player-count configurations, bot levels, paired turns, private continuation and spectator projection behavior. It runs packaged-browser openings, scenario actions and complete rendered games, including native-compatible public geometry and live sessions. The targeted regression suite `node test/prosperity-interactions.js` covers holding geometry, Samples, Credits, Bridges, Carriers, occupation, freight, and single/dual Pirate selection. `docs/prosperity-rule-manifest.md` records rules and map revisions; the spectator schema is documented in `docs/spectator-api-v1.md`.

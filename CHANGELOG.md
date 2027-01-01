@@ -1,3 +1,12 @@
+# 1.6.0 — Prosperity
+
+- Add the fifth game type, Prosperity, with ten scenarios supporting 3–6 players: Field Survey, Canyons, Trade Routes, Occupation, Freight, Marauder Siege, Economic Supremacy, Badlands Cargo, Territorial Trade and Canyon Defense.
+- Introduce Samples, Credits, canyon Bridges, neutral Carriers, localized Marauder occupation and Hauler freight; combine these with existing Frontier and Ascendancy concepts where appropriate.
+- Preserve Base, Frontier, Ascendancy and Dominion; ship the same public spectator geometry and event contract to the corresponding Android release. Player hands and undisclosed scenario choices remain private.
+- Standardize holding-card dimensions, stacks and spacing, remove zero holdings, use trade-style Sample payment, and simplify the Pirate selection flow.
+
+Owner accepted RC7 on January 1, 2027. Stable 1.6.0 preserves the accepted rules, assets and application behavior. The candidate history below records the refinement sequence.
+
 ## 1.6.0 RC7
 
 - Select a pirate type only in scenarios with both Space Pirate and Travel Pirate. The two distinct helmet controls precede tile highlighting; a Back control returns to the type picker, and victim-selection Back retains the selected pirate. Single-pirate scenarios show eligible tiles directly, while preserving legal parking, victim selection, fair targeting, and convoy actions.
@@ -31,12 +40,11 @@
 
 - Owner acceptance: correct Home version; resource-style Survey Site hexes; Occupation renamed; restored approved medium-fidelity sprites and inspectable unlabelled special facilities; Freight guides and facility chits; bridge cost and menu icons; Credits and shared action-panel layout; targeted balance and rendering regression coverage.
 
-# 1.6.0-rc.1 — Prosperity
+## 1.6.0 RC1 — Prosperity foundation
 
 - Add Prosperity and its ten standalone and combined scenarios for 3–6 players.
 - Introduce Samples, Credits, Canyons and Bridges, Carriers, localized Marauder occupation, and Hauler cargo.
 - Add public spectator parity and a version-5 authoritative rules contract.
-- Candidate for restricted testing; not a stable release.
 
 # 1.5.2 — Public victory-point cards
 

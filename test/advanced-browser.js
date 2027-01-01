@@ -10,7 +10,7 @@ window.synthetic=(phase)=>{
   clear();
   seat=0; s.phase=phase; s.active=0; s.revision++;
   previousMap="";
-  s.progress=[{hand:[{id:"private1",key:"testCard"}],held:1,awards:[]}];
+  s.progress=[{hand:[{id:"private1",key:"control"}],held:1,awards:[]}];
   s.players[0].tracks={research:3,commerce:2,security:4};
   const vs=[...boardFor(s.config.seats).graph.vertices.keys()];
   s.buildings={[vs[0]]:{owner:0,kind:"base",perimeter:true,baseTrack:"research"}};
@@ -18,7 +18,7 @@ window.synthetic=(phase)=>{
   s.players[0].hand.electronics=4;
   s.actions=[{type:"develop",track:"research"},{type:"playProgress",cardId:"private1"},{type:"end"}];
   if(phase==="progress"){
-    s.progressChoice={actor:0,kind:"dice",card:"testCard",id:"a"};
+    s.progressChoice={actor:0,kind:"dice",card:"control",id:"a"};
     s.actions=Array.from({length:36},(_,i)=>({type:"progressChoose",choiceId:"a",target:(1+Math.floor(i/6))+":"+(1+i%6)}));
   }
   if(phase==="decision"){
@@ -58,8 +58,8 @@ try{
     assert.deepEqual(await p.locator(".track header b:last-child").allTextContents(),["Level 3/5","Level 2/5","Level 4/5"]);
     await p.getByRole("button",{name:"Research level 3"}).click();
     assert.equal(await p.getByRole("button",{name:"Upgrade Research"}).count(),1);
-    await p.getByRole("button",{name:"Test Card",exact:true}).click();
-    assert.equal(await p.getByRole("button",{name:"Play Test Card"}).count(),1);
+    await p.getByRole("button",{name:"Control",exact:true}).click();
+    assert.equal(await p.getByRole("button",{name:"Play Control"}).count(),1);
     await p.evaluate(()=>window.synthetic("decision"));
     assert.equal(await p.locator("circle.legal").count(),1);
     await p.evaluate(()=>window.synthetic("progress"));

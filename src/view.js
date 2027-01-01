@@ -2,6 +2,7 @@ import {prosperity,caps5,RULES5} from "./prosperity-profiles.js";
 import {usesProgress,v4Spec} from "./v4-profiles.js";
 import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary,marauderCount} from "./advanced.js";
 import {tracks} from "./rules/development.js";
+import {catalogue} from "./rules/progress.js";
 import {ledgerFor} from "./profiles.js";
 import { mission } from "./mission.js";
 import {projects} from "./rules/projects.js";
@@ -19,6 +20,9 @@ import {
   colorNames,
   cards,
   stack,
+  holdingFace,
+  holdingStack,
+  resourceHolding,
   retainSprites,
 } from "./art.js";
 import {
@@ -91,13 +95,14 @@ const bin = (bundle, hand) =>
   Object.entries(bundle)
     .map(
       ([k, n]) =>
-        `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${k==="credits"?creditArt(n):stack(k, n, hand?.[k])}</span>`,
+        `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${k==="credits"?creditHolding(n):stack(k, n, hand?.[k])}</span>`,
     )
     .join("");
 const eye='<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
 let guideSeat=null,inviteDraft="",inviteNotice="",spectatorQueue=[],spectatorNoticeTimer,spectatorRoll=null;
 const glyphs = {
   Hauler:"M2 7h12v11H2zM14 10h4l4 4v4h-8M17 10v4h5M6 18a2 2 0 1 0 4 0M16 18a2 2 0 1 0 4 0",
+  "Exchange for Credits":"M3 5h10m-3-3 3 3-3 3M21 19H11m3-3-3 3 3 3M17 8a4 4 0 1 0 0 6",
   Open:"M3 7l9-5 9 5-9 5ZM3 7v10l9 5 9-5V7M12 12v10M5 10l-3-5m17 5 3-5",
   Secure:"M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v3",
   "Move Rover": "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
@@ -1312,7 +1317,7 @@ function removable(bundle) {
   return Object.entries(bundle)
     .map(([k, n]) =>
       btn(
-        k==="credits"?creditArt(n):stack(k, n),
+        k==="credits"?creditHolding(n):resourceHolding(k,n),
         () => {
           if (!--bundle[k]) delete bundle[k];
           render();
@@ -1328,7 +1333,7 @@ function selector(filter) {
   return [...resourcesFor(),...(s.creditStatus&&["trade","counter"].includes(mode)?["credits"]:[])]
     .map((k) =>
       btn(
-        k==="credits"?creditArt(1):stack(k, 1),
+        k==="credits"?creditHolding(1):resourceHolding(k,1),
         () => add(want, k),
         !filter(k),
         "unit",
@@ -1538,57 +1543,48 @@ function bottom() {
       if(controller.remote)return send({type:"hub",resource:choices[0]},choices.slice(1));
       for(const resource of choices) send({type:"hub",resource});
     },count(want)!==due,"primary"));
+  } else if(!waiting()&&(mode==="samplePay"||s.prosperityPhase?.kind==="survey-replace")){
+    sampleSelectionPanel();
   } else put("#panel", panel);
   const resources = resourcesFor()
     .map((k) => {
       const n = p.hand[k] - (give[k] || 0);
-      return btn(
-        stack(k, n),
-        () => add(give, k),
-        !picking || bidding&&!["O","F"].includes(k) || !!want[k] || !n || count(give) >= limit,
-        !n ? "resource empty" : picking ? "resource" : "resource idle",
-        label(k) + " " + n,
-      );
-    })
-    .join("");
-  let dev = Object.keys(cards)
-    .filter((k) => p.cards.some((c) => c.kind === k))
-    .map(
-      (k) =>
-        '<span class="holding">' +
-        btn(
-          image(k),
-          () => {
-            clear();
-            mode = "card";
-            selection = k;
-            render();
-          },
-          !["roll", "action"].includes(s.phase),
-          "dev",
-          label(k),
-        ) +
-        "<small>" +
-        p.cards.filter((c) => c.kind === k).length +
-        "</small></span>",
-    )
-    .join("");
-  let trackControls="";
+      if(n<=0)return holdingButton("",()=>{},true,"resource empty",label(k)+" 0");
+      return holdingButton(resourceHolding(k,n),()=>add(give,k),
+        !picking || bidding&& !["O","F"].includes(k) || !!want[k] || count(give)>=limit,
+        picking?"resource":"resource idle",label(k)+" "+n);
+    }).join("");
+  let dev = Object.keys(cards).map(k=>{
+    const n=p.cards.filter(c=>c.kind===k).length;
+    return n?holdingButton(holdingStack(k,Array.from({length:n},()=>holdingFace("dev",image(k)))),()=>{
+      clear();mode="card";selection=k;render();
+    },!["roll","action"].includes(s.phase),"dev",label(k)): "";
+  }).join("");
+  let trackControls="",supplyControl="";
   if(usesProgress(s)){
-    dev+=(s.progress?.[seat]?.hand??[]).map(c=>btn(icon(c.key),()=>{
-      clear();mode="progressCard";selection=c.id;render();
-    },!["action","roll"].includes(s.phase),"dev",pretty(c.key))).join("");
+    const hand=s.progress?.[seat]?.hand??[];
+    // Same-key physical cards are interchangeable; select a legal ID first.
+    dev+=catalogue.filter(c=>hand.some(h=>h.key===c.key)).map(({key,pile})=>{
+      const matching=hand.filter(h=>h.key===key);
+      const card=matching.find(c=>s.actions.some(a=>a.cardId===c.id&&["playProgress","progressDiscard"].includes(a.type)))??matching[0];
+      return holdingButton(holdingStack(key,matching.map(()=>holdingFace(pile,icon(key)))),()=>{
+        clear();mode="progressCard";selection=card.id;render();
+      },!["action","roll"].includes(s.phase),"dev",pretty(key));
+    }).join("");
     trackControls=trackKeys.map(k=>btn(icon(k)+"<small>"+p.tracks[k]+"</small>",()=>{
       clear();mode="level";selection=k;render();
     },!["action","roll"].includes(s.phase),"level",pretty(k)+" level "+p.tracks[k])).join("");
-    if(has("supplyExchange"))dev+=btn("Supply",()=>send(legal("supplyExchange")));
+    if(has("supplyExchange"))supplyControl=btn("Supply",()=>send(legal("supplyExchange")));
   }
   const retained=s.supplyPods?.secured[seat]??0;
-  const secured=retained?'<span class="secured-pods" role="img" aria-label="Secured Supply Pods '+retained+'">'+stack("supply-pod",retained,retained,"assets/supply-pod.svg")+'</span>':"";
+  const secured=retained?'<span class="holding-slot secured-pods" role="img" aria-label="Secured Supply Pods '+retained+'">'+resourceHolding("supply-pod",retained)+'</span>':"";
   const own=s.projects?.[seat];
   const showProjects=()=>choose(mode==="projects"?"":"projects");
-  if(own)dev+=btn(projectArt(own.id).repeat(Math.max(1,own.level)),showProjects,false,
+  if(own)dev+=holdingButton(projectHolding(own),showProjects,false,
     "project-stack"+(own.level?"":" reserved"),projects[own.id].name+" level "+own.level);
+  // A zero balance is not a holding; permit earning Credits separately.
+  const creditExchangeControl=s.creditStatus?.balances[seat]===0&&has("creditExchange")?
+    btn("Exchange for Credits",()=>choose(mode==="credits"?"":"credits"),false,"credit-exchange-command"):"";
   put(
     "footer",
     '<div id="market">' +
@@ -1604,7 +1600,7 @@ function bottom() {
         !has("buy"),
         "buy",
       )) +
-      trackControls+
+      trackControls+supplyControl+creditExchangeControl+
       (s.invasion&&has("invasionDeploy")?btn(icon("deploy"),()=>choose("invasionDeploy"),false,"","Deploy Guardian"):"")+
       (usesProgress(s)&&has("deploy")?btn(icon("deploy"),()=>{clear();mode="deploy";render();},false,"","Deploy Guardian"):"")+
       ((has("reserve")||has("construct"))?btn(projectArt(own?.id??0),()=>choose("projects"),
@@ -1649,7 +1645,7 @@ function results() {
     "<div><small>COLONY COMPLETE</small><h2>" +
       (s.winners?.length>1?"Joint winners · "+s.winners.map(id=>crew[id].name).join(", "):crew[s.winner].name+" wins") +
       "</h2>"+(s.projects?.[s.winner]?'<div class="project-complete">'+projects[s.projects[s.winner].id].name+
-        '<span class="project-stack">'+projectArt(s.projects[s.winner].id).repeat(Math.max(1,s.projects[s.winner].level))+'</span></div>':"")+
+        '<span class="project-result">'+projectHolding(s.projects[s.winner])+'</span></div>':"")+
       "<table><tr><th>Player</th><th>VP</th>"+(s.research?"<th>Data</th>":"")+"<th>Habitats</th><th>Outposts</th><th>Roads</th>" + (frontier(s)?"<th>Rovers</th>":"") + "</tr>" +
       s.players
         .slice()
@@ -1964,33 +1960,82 @@ function updateHaulerGuide(id){
 const sampleNames={removePirate:"Remove Space Pirate",takeResource:"Take a resource",supply:"Choose supply resource",road:"Build free Road",development:"Acquire development card"};
 const sampleGlyph={removePirate:"M4 4L20 20M20 4L4 20M5 12h14",takeResource:"M3 8h8v12H3zM14 3h7v12h-7zM10 4l4 4",supply:"M2 7l10-5 10 5v10l-10 5-10-5ZM2 7l10 5 10-5M12 12v10",road:"M3 18L19 5l3 4L6 22Z",development:"M5 4h11v16H5zM9 2h11v16"};
 const sampleIcon=key=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="'+sampleGlyph[key]+'"/></svg>';
-function sampleCard(t){
- const colors={1:"#b27846",2:"#bfc9d3",3:"#dcb74a"};
- return '<span class="sample-face" style="--sample-frame:'+colors[t.value]+'"><img alt="" src="'+sprite("assets/prosperity/sample"+t.value+".svg")+'"></span>';
+// One coin per Credit: isolate the top coin of the approved illustration.
+let coinClipSerial=0;
+function creditCoin(){
+ const id="credit-coin-"+(++coinClipSerial);
+ return '<svg aria-hidden="true" viewBox="0 0 196 104"><defs><clipPath id="'+id+'"><path d="M1 47 C0 18 39 0 95 0 C151 0 191 17 193 47 L193 71 C193 89 150 104 97 104 C45 104 1 90 1 72 Z"/></clipPath></defs><image width="200" height="174" href="'+sprite("assets/prosperity/credits.png")+'" clip-path="url(#'+id+')"/></svg>';
+}
+function creditHolding(n){
+ return holdingStack("credits",Array.from({length:Math.max(0,n)},()=>holdingFace("credit",creditCoin())));
+}
+function projectHolding(p){
+ return holdingStack("project-"+p.id,Array.from({length:Math.max(1,p.level)},()=>holdingFace("project",projectArt(p.id),!p.level)));
+}
+function holdingButton(art,fn,disabled,kind,aria){
+ return btn(art,fn,disabled,"holding-slot "+kind,aria);
+}
+const sampleHolding=tokens=>holdingStack("samples",tokens.map(t=>holdingFace("sample"+t.value,'<img alt="" draggable="false" src="'+sprite("assets/prosperity/sample"+t.value+".svg")+'">')));
+const sortedSamples=()=> (s.survey?.mySamples??[]).toSorted((a,b)=>b.value-a.value||a.id.localeCompare(b.id));
+const replacingSample=()=>s.prosperityPhase?.kind==="survey-replace";
+function chooseSample(t){
+ if(!t||waiting())return;
+ if(replacingSample())p5Selected.clear();
+ p5Selected.add(t.id);
+ // A changed payment invalidates any previously selected target edge.
+ selection="";render();
+}
+function removeSample(t){
+ p5Selected.delete(t.id);selection="";render();
+}
+function sampleSelectionPanel(){
+ const selected=sortedSamples().filter(t=>p5Selected.has(t.id));
+ const available=sortedSamples().filter(t=>!p5Selected.has(t.id));
+ // One lower mixed stack, with accessible denomination targets in the
+ // familiar trade selector rail. Selected cards leave the hand immediately.
+ const grouped=(tokens,act,prefix)=>{
+  return [3,2,1].map(value=>{
+    const group=tokens.filter(t=>t.value===value);
+    return group.length?holdingButton(sampleHolding(group),()=>act(group.at(-1)),false,"sample-choice",
+      prefix+" "+value+"-value Sample"+(group.length>1?" · "+group.length+" cards":"")):"";
+  }).join("");
+ };
+ put("#selector",available.length?'<span class="sample-choice-label">Choose from your Samples</span>'+grouped(available,chooseSample,"Select"):"");
+ const chosen=grouped(selected,removeSample,"Return");
+ if(replacingSample()){
+  const a=selected.length===1?legal("sampleReplace",a=>a.token===selected[0].id):null;
+  put("#panel",'<span class="sample-choice-label">Selected for replacement</span>'+chosen+
+    (a?btn(symbol("confirm"),()=>send(a),false,"primary","Replace selected Sample"):""));
+  return;
+ }
+ const pay=[...p5Selected].sort().join(","),sum=selected.reduce((n,t)=>n+t.value,0);
+ const options=allType("sampleRedeem").filter(a=>a.reward===p5Reward&&a.pay===pay);
+ put("#panel",'<span class="sample-choice-label">Selected Samples '+sum+" / "+RULES5.survey.rewards[p5Reward]+'</span>'+chosen+
+   options.filter(a=>!a.edge||a.edge===selection).map(a=>a.resource?
+     holdingButton(resourceHolding(a.resource,1),()=>send(a),false,"sample-choice",label(a.resource)):
+     btn(a.victim!==undefined?avatar(a.victim):sampleIcon(a.reward),()=>send(a),false,"primary",a.victim!==undefined?crew[a.victim].name:sampleNames[a.reward])).join("")+close());
 }
 function prosperityHand(){
  if(!prosperity(s)||!Number.isInteger(seat))return "";
  let x="";
  if(s.survey){
-  const h=s.survey.mySamples??[],sorted=h.toSorted((a,b)=>b.value-a.value||a.id.localeCompare(b.id));
-  if(sorted.length){
-   if(mode==="samplePay"||s.prosperityPhase?.kind==="survey-replace"){
-    x+='<span class="sample-stack individual">'+sorted.map(t=>btn(sampleCard(t),()=>{
-      if(s.prosperityPhase?.kind==="survey-replace"){send(legal("sampleReplace",a=>a.token===t.id));return;}
-      if(p5Selected.has(t.id))p5Selected.delete(t.id);else p5Selected.add(t.id);render();
-    },false,"sample-token"+(p5Selected.has(t.id)?" chosen":""),t.value+" Samples")).join("")+'</span>';
-   }else x+=btn('<span class="sample-stack">'+sorted.map(sampleCard).join("")+'</span>',()=>choose("sampleReward"),waiting()||s.phase!=="action","sample-holder",sorted.length+" Sample cards");
-  }
-  if(s.survey.contaminatedHolder===seat)x+=btn('<span class="sample-face contaminated">'+prosperityImage("contaminated")+'</span>',()=>choose("contamination"),waiting()||s.phase!=="action","sample-holder","Contaminated Sample");
+  const selecting=mode==="samplePay"||replacingSample();
+  const sorted=sortedSamples().filter(t=>!selecting||!p5Selected.has(t.id));
+  if(sorted.length)x+=holdingButton(sampleHolding(sorted),
+    ()=>selecting?chooseSample(sorted.at(-1)):choose("sampleReward"),
+    waiting()||!selecting&&s.phase!=="action","sample-holder",sorted.length+" Sample cards");
+  if(s.survey.contaminatedHolder===seat)x+=holdingButton(holdingStack("contaminated",[holdingFace("contaminated",prosperityImage("contaminated"))]),
+    ()=>choose("contamination"),waiting()||s.phase!=="action","sample-holder","Contaminated Sample");
  }
  if(s.creditStatus){
   const n=s.creditStatus.balances[seat]-(mode==="trade"?(give.credits??0):0);
-  x+=btn(creditArt(n),()=>{
+  if(n>0)x+=holdingButton(creditHolding(n),()=>{
    if(mode==="trade"){if(n>0&&!want.credits)add(give,"credits");return;}
    choose("credits");
-  },waiting()||s.phase!=="action"&&mode!=="trade","credit-holder","Credits "+n);
+  },waiting()||s.phase!=="action"&&mode!=="trade"||mode==="trade"&&!!want.credits,"credit-holder","Credits "+n);
  }
- if(s.freight)x+=btn(prosperityImage("hauler"),()=>choose("hauler"),waiting()||s.phase!=="action","credit-holder","Hauler upgrade");
+ if(s.freight)x+=holdingButton(holdingStack("hauler",[holdingFace("hauler",prosperityImage("hauler"))]),
+   ()=>choose("hauler"),waiting()||s.phase!=="action","hauler-holder","Hauler upgrade");
  return x;
 }
 function prosperityPhaseName(kind){
@@ -2044,17 +2089,12 @@ function prosperityInfo(){
   const rewards=[...new Set(allType("sampleRedeem").map(a=>a.reward))];
   return "Spend Samples"+Object.keys(sampleNames).map(k=>btn(sampleIcon(k)+'<small>'+RULES5.survey.rewards[k]+'</small>',()=>{mode="samplePay";p5Reward=k;p5Selected.clear();render();},!rewards.includes(k),"sample-reward",sampleNames[k]+" · "+RULES5.survey.rewards[k]+" Samples")).join("")+close();
  }
- if(mode==="samplePay"){
-  const pay=[...p5Selected].sort().join(","),sum=(s.survey.mySamples??[]).filter(t=>p5Selected.has(t.id)).reduce((n,t)=>n+t.value,0);
-  const options=allType("sampleRedeem").filter(a=>a.reward===p5Reward&&a.pay===pay);
-  return sampleNames[p5Reward]+" · Select Samples "+sum+" / "+RULES5.survey.rewards[p5Reward]+
-    p5Buttons(options.filter(a=>!a.edge||a.edge===selection),a=>a.resource?label(a.resource):a.victim!==undefined?crew[a.victim].name:sampleNames[a.reward],a=>a.resource?stack(a.resource,1):a.victim!==undefined?avatar(a.victim):sampleIcon(a.reward))+close();
- }
+ if(mode==="samplePay")return sampleNames[p5Reward]+" · Choose payment"+(p5Reward==="road"?" and a highlighted edge":"");
  if(mode==="contamination")return "Transfer Contaminated Sample"+p5Buttons(allType("transferContamination"),a=>"Transfer to "+crew[a.victim].name,a=>avatar(a.victim))+close();
  if(mode==="credits"){
    const buy=allType("creditBuy"),exchange=allType("creditExchange");
    return (buy.length?'<span class="credit-action-label">Buy resources · 2 Credits</span>'+buy.map(a=>btn(stack(a.resource,1),()=>send(a),false,"effect-card","Buy "+label(a.resource)+" for 2 Credits")).join(""):"")+
-     (exchange.length?'<span class="credit-action-label">Exchange resources for Credits</span>'+exchange.map(a=>btn(bin({[a.resource]:a.rate})+creditArt(1),()=>send(a),false,"credit-exchange","Exchange "+a.rate+" "+label(a.resource)+" for a Credit")).join(""):"")+
+     (exchange.length?'<span class="credit-action-label">Exchange resources for Credits</span>'+exchange.map(a=>btn(bin({[a.resource]:a.rate})+creditHolding(1),()=>send(a),false,"credit-exchange","Exchange "+a.rate+" "+label(a.resource)+" for a Credit")).join(""):"")+
      (!buy.length&&!exchange.length?"No Credit transactions available":"")+close();
  }
  if(mode==="hauler")return "Hauler · Level "+s.freight.haulers[seat].level+" / 5"+(has("freightUpgrade")?bin(s.freight.haulers[seat].nextUpgrade)+btn(prosperityImage("hauler"),()=>send(legal("freightUpgrade")),false,"primary","Upgrade Hauler"):"")+close();

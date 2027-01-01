@@ -1,3 +1,9 @@
+## 1.6.0 RC4
+
+- Unify all player holdings at a common 32×44 native face size and fixed, equidistant stack positions.
+- Stack same-type cards and preserve approved artwork, palette, Sample denominations and reserved-project distinction. Keep artwork inside the frame; represent each Credit as one single-coin card and hide all empty holdings, including available Credits during trade.
+- Move Sample selections into the upper trade-style selection panel; undo or cancel restores the lower inventory. Preserve legal access to earning Credits at zero balance.
+
 ## 1.6.0 RC3
 
 - Use the fixed orange Road color for Bridge artwork in Building Costs. Board Bridges still use owner colors.

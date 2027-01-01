@@ -92,3 +92,18 @@ export function stack(k, n, held = n, file = resourceFile(k)) {
     ? `<span class="stack" data-resource="${k}" aria-hidden="true" style="--spread:${(n - 1) * step}px">${faces.join("")}</span>`
     : "";
 }
+
+// Player holdings and selected cards share a 32×44 face and compact fan.
+export const holdingFace=(palette,art,reserved=false,missing=false)=>({palette,art,reserved,missing});
+export function holdingStack(key,faces){
+  if(!faces.length)return "";
+  const spread=Math.min((faces.length-1)*5,14);
+  const offset=i=>faces.length>1?i*spread/(faces.length-1):0;
+  return '<span class="stack holdings-stack" data-resource="'+key+'" aria-hidden="true" style="--spread:'+spread+'px">'+
+    faces.map((f,i)=>'<span class="face holding-face'+(f.reserved?' reserved-face':'')+(f.missing?' missing':'')+'" data-palette="'+f.palette+'" style="--offset:'+offset(i)+'px;left:'+offset(i)+'px"><span class="holding-art">'+f.art+'</span></span>').join("")+'</span>';
+}
+export function resourceHolding(k,n,held=n){
+  const palette=commodityArt[k]?"commodity":k==="supply-pod"?"pod":k;
+  const file=k==="supply-pod"?"assets/supply-pod.svg":resourceFile(k);
+  return holdingStack(k,Array.from({length:Math.max(0,n)},(_,i)=>holdingFace(palette,'<img alt="" draggable="false" src="'+sprite(file)+'">',false,i<n-held)));
+}

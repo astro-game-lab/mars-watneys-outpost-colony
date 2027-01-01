@@ -1385,15 +1385,8 @@ body[data-spectator] #info{min-height:34px}
 }
 /* Prosperity additions stay within the existing resource-card scale. */
 #guides .guide:nth-child(4){left:var(--hauler-x)}
-.sample-holder,.sample-token,.credit-holder{border:0!important;background:none!important;box-shadow:none!important;padding:0!important;min-width:0!important}
-.sample-stack{display:inline-flex;align-items:center;isolation:isolate;white-space:nowrap}
-.sample-face{position:relative;width:var(--card-width,38px);height:var(--card-height,47px);display:inline-grid;place-items:center;background:#172936;border:2px solid var(--sample-frame,#851e27);border-radius:4px;box-sizing:border-box}
-.sample-face img{width:100%;height:100%;object-fit:contain;pointer-events:none}
-.sample-stack>.sample-face:not(:first-child){margin-left:-28px}
-.sample-stack.individual>.sample-token:not(:first-child){margin-left:-20px}
-.sample-token.chosen .sample-face{outline:2px solid white;transform:translateY(-5px)}
 .credits-art{display:inline-flex;align-items:center;gap:3px;color:#ffe0a0}
-.credits-art img,.credit-holder>img{width:30px;height:30px;object-fit:contain}
+.credits-art img{width:30px;height:30px;object-fit:contain}
 .sample-reward small{font-size:12px;color:#ffd5a0}
 .hauler-guide>img{max-width:90px;max-height:65px;object-fit:contain}
 .hauler-guide .unit{display:inline-block}
@@ -1403,7 +1396,84 @@ body[data-prosperity] .info-dock {display:block;position:relative;flex:none}
 body[data-prosperity] #info {flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}
 body[data-prosperity] #info > * {flex-shrink:0}
 .credits-art {display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1}
-.credit-holder {margin-inline-start:12px}
 body[data-phase] .credits-art img {width:40px;height:32px;object-fit:contain}
 #info .credit-exchange {display:inline-flex;align-items:center;gap:5px;width:auto;min-width:0;flex:none;background:transparent;border:0;box-shadow:none}
 #info .credit-action-label {white-space:nowrap}
+
+/* RC4: all held assets occupy the same card slot. The deliberate 24×30
+   art box fits within the 32×44 frame (at least 1px inside its inner edge).
+   The button is an invisible touch target; no badge or second frame. */
+#hand #dev { display:contents }
+#hand { gap:2px }
+body[data-phase] :is(#hand,#panel,#selector) .holding-slot {
+  display:flex;align-items:center;justify-content:center;
+  flex:0 0 46px;width:46px;min-width:46px;height:48px;min-height:48px;
+  border:0;padding:0;margin:0;background:none;box-shadow:none;
+}
+body[data-phase] #hand button.holding-slot:disabled {
+  display:flex;opacity:1;cursor:default;
+}
+body[data-phase] :is(#hand,#panel,#selector) button.holding-slot:enabled:hover {background:#445868}
+body[data-phase] :is(#hand,#panel,#selector) button.holding-slot:focus-visible {outline-offset:0}
+.holdings-stack { width:calc(32px + var(--spread));height:44px;max-width:46px }
+.holdings-stack .holding-face {
+  box-sizing:border-box;position:absolute;display:grid;place-items:center;
+  width:32px;height:44px;border:1px solid #142331;border-radius:5px;
+  left:var(--offset);background:linear-gradient(150deg,var(--holding-light),var(--holding-dark));
+  box-shadow:inset 0 0 0 2px var(--holding-edge),0 2px 2px #09111b80;
+}
+.holding-face[data-palette="P"] {--holding-light:#fff8e8;--holding-dark:#e9bd68;--holding-edge:#fff2c6}
+.holding-face[data-palette="M"] {--holding-light:#fff8e8;--holding-dark:#d68f78;--holding-edge:#ffe1d7}
+.holding-face[data-palette="O"] {--holding-light:#fff8e8;--holding-dark:#8eb6e7;--holding-edge:#edf6ff}
+.holding-face[data-palette="F"] {--holding-light:#fff8e8;--holding-dark:#9aca88;--holding-edge:#edf8d5}
+.holding-face[data-palette="W"] {--holding-light:#fff8e8;--holding-dark:#72d7d8;--holding-edge:#e3ffff}
+.holding-face[data-palette="commodity"] {--holding-light:#646e77;--holding-dark:#343c44;--holding-edge:#e7e9eb}
+.holding-face[data-palette="dev"] {--holding-light:#6d4d36;--holding-dark:#30282d;--holding-edge:#edb878}
+.holding-face[data-palette="research"] {--holding-light:#315468;--holding-dark:#172c3d;--holding-edge:#86c7df}
+.holding-face[data-palette="commerce"] {--holding-light:#6c5431;--holding-dark:#342e24;--holding-edge:#e5c57c}
+.holding-face[data-palette="security"] {--holding-light:#663e47;--holding-dark:#322431;--holding-edge:#e4a0a6}
+.holding-face[data-palette="project"] {--holding-light:#284354;--holding-dark:#172b3a;--holding-edge:#ffd697}
+.holding-face[data-palette="pod"] {--holding-light:#677583;--holding-dark:#37434e;--holding-edge:#e7e9eb}
+.holding-face[data-palette^="sample"] {--holding-light:#223947;--holding-dark:#172936}
+.holding-face[data-palette="sample1"] {--holding-edge:#b27846}
+.holding-face[data-palette="sample2"] {--holding-edge:#bfc9d3}
+.holding-face[data-palette="sample3"] {--holding-edge:#dcb74a}
+.holding-face[data-palette="contaminated"] {--holding-light:#332b3b;--holding-dark:#242333;--holding-edge:#c85358}
+.holding-face[data-palette="credit"] {--holding-light:#685631;--holding-dark:#3b3021;--holding-edge:#e6bd58}
+.holding-face[data-palette="hauler"] {--holding-light:#4a4f56;--holding-dark:#28363d;--holding-edge:#a7bac8}
+.holdings-stack .holding-face.reserved-face {
+  border:2px dashed var(--holding-edge);box-shadow:none;opacity:.7;
+}
+.holdings-stack .holding-face.missing {
+  background:linear-gradient(150deg,#909ca5,#657482);
+  box-shadow:inset 0 0 0 1px #bac2c8;
+}
+.holding-art {
+  width:24px;height:30px;display:grid;place-items:center;overflow:hidden;pointer-events:none;
+}
+.holding-face .holding-art > :is(img,svg) {
+  width:24px!important;height:30px!important;max-width:24px;max-height:30px;
+  margin:0;padding:0;border:0;object-fit:contain;background:none;display:block;
+}
+/* Sample selection reuses the actual trade rails, including a full-width
+   denomination target, rather than the old raised/overlapped hit targets. */
+.sample-choice-label {white-space:nowrap}
+#panel:has(.sample-choice-label),#selector:has(.sample-choice-label) {
+  flex-wrap:nowrap;justify-content:safe center;overflow-x:auto;
+}
+#panel:has(.sample-choice-label) > *,#selector:has(.sample-choice-label) > * {flex-shrink:0}
+@media(max-width:720px){ #hand {gap:2px} }
+@media(max-width:350px){
+  body[data-phase] #hand .holding-slot {
+    flex-basis:42px;width:42px;min-width:42px;height:42px;min-height:42px;
+  }
+}
+
+body[data-phase] #hand button.holding-slot.empty {display:none!important}
+/* Public notices may remain compact without losing the shared coin face. */
+#notice .holdings-stack {height:44px;width:calc(32px + var(--spread));zoom:.73}
+#notice .holdings-stack .holding-face {width:32px;height:44px}
+@media(max-width:720px){
+  body[data-phase] footer:not(:empty) {grid-template-columns:minmax(42px,1fr) minmax(0,auto) auto}
+  #market {min-width:0!important;max-width:54vw;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
+}

@@ -13,6 +13,17 @@ const group = ([x, y], html) =>
   '<g transform="translate(' + x + " " + y + ')">' + html + "</g>";
 const stamp = (file, size, offsetY = 0) =>
   `<image data-art="${file}" href="${sprite(file)}" x="${-size / 2}" y="${offsetY - size / 2}" width="${size}" height="${size}"/>`;
+// Fixed outward starting routes for a Logistics Hub. These arrows sit
+// beyond the facility artwork, entirely inside the hex. Their orientation
+// is taken from the public origin corner rather than a hard-coded angle.
+export function carrierOriginPath([cx,cy],[vx,vy]){
+  const dx=vx-cx,dy=vy-cy,r=Math.hypot(dx,dy);
+  const nx=-dy/r,ny=dx/r;
+  const depth=3.5*r/90,halfspan=Math.sqrt(3)*depth,base=.8-depth/r;
+  const tip=[.8*dx,.8*dy];
+  const left=[base*dx+nx*halfspan,base*dy+ny*halfspan],right=[base*dx-nx*halfspan,base*dy-ny*halfspan];
+  return `M${left.join(" ")}L${tip.join(" ")}L${right.join(" ")}`;
+}
 const frontierTerrain = {
   barren:terrains.B, open:["Open terrain",null,"none"],
   unknown:["Unknown terrain",null,"white"], hub:["Resource hub",null,"#cd963e"],
@@ -369,6 +380,12 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
         const body=small?'<circle r="24" fill="#182632" stroke="#d4b9a5" stroke-width="2"/>'+stamp("assets/prosperity/"+facility+".png",42):stamp("assets/prosperity/"+facility+".png",108);
         const piece=group(coords(t),'<g class="prosperity-facility" data-facility="'+facility+'">'+body+'</g>');
         if(small)facilityChits+=piece;else art+=piece;
+        if(facility==="logistics"){
+          const center=coords(t);
+          for(const o of p5.carrierOrigins.filter(origin=>origin.hub===id)){
+            art+=group(center,`<path class="carrier-origin-arrow" data-hub="${o.hub}" data-edge="${o.edge}" data-from="${o.from}" data-to="${o.to}" d="${carrierOriginPath(center,point(o.from))}" fill="none" stroke="#fff1d0" stroke-width="1.8" opacity=".55" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" aria-hidden="true"/>`);
+          }
+        }
         if(facility==="survey-basin"){
           const numbers=p5.surveyBasins.find(x=>x.id===id).numbers;
           art+=group(coords(t),numbers.map((n,i)=>group([(i-(numbers.length-1)/2)*27,-40],'<circle r="12" fill="#fff1d0" stroke="#362423" stroke-width="1.5"/><text y="5" font-size="15" fill="#221e1b">'+n+'</text>')).join(""));

@@ -1951,6 +1951,10 @@ function updateHaulerGuide(id){
  if(copy.dataset.frame!==content){copy.innerHTML=content;copy.dataset.frame=content;}
 }
 const sampleNames={removePirate:"Remove Space Pirate",takeResource:"Take a resource",supply:"Choose supply resource",road:"Build free Road",development:"Acquire development card"};
+// The action label belongs between selected payment cards and the legal
+// controls they unlock, not alongside the dismiss button.
+const sampleNext={removePirate:"Remove Space Pirate",takeResource:"Select Player",supply:"Selected Resources",road:"Build Road",development:"Acquire Development Card"};
+const samplePanelLabel=text=>'<span class="sample-choice-label">'+text+'</span>';
 const sampleGlyph={removePirate:"M4 4L20 20M20 4L4 20M5 12h14",takeResource:"M3 8h8v12H3zM14 3h7v12h-7zM10 4l4 4",supply:"M2 7l10-5 10 5v10l-10 5-10-5ZM2 7l10 5 10-5M12 12v10",road:"M3 18L19 5l3 4L6 22Z",development:"M5 4h11v16H5zM9 2h11v16"};
 const sampleIcon=key=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="'+sampleGlyph[key]+'"/></svg>';
 // One coin per Credit: isolate the top coin of the approved illustration.
@@ -1997,15 +2001,14 @@ function sampleSelectionPanel(){
  const chosen=grouped(selected,removeSample,"Return");
  if(replacingSample()){
   const a=selected.length===1?legal("sampleReplace",a=>a.token===selected[0].id):null;
-  put("#panel",'<span class="sample-choice-label">Selected for replacement</span>'+chosen+
-    (a?btn(symbol("confirm"),()=>send(a),false,"primary","Replace selected Sample"):""));
+  put("#panel",samplePanelLabel("Selected Samples "+selected.length+"/1")+chosen+
+    (a?samplePanelLabel("Replace Sample")+btn(symbol("confirm"),()=>send(a),false,"primary","Replace selected Sample"):""));
   return;
  }
  const pay=[...p5Selected].sort().join(","),sum=selected.reduce((n,t)=>n+t.value,0);
  const options=allType("sampleRedeem").filter(a=>a.reward===p5Reward&&a.pay===pay&&(!a.edge||a.edge===selection));
- const resourceChoices=options.some(a=>a.resource);
- put("#panel",'<span class="sample-choice-label">Selected Samples '+sum+"/"+RULES5.survey.rewards[p5Reward]+'</span>'+chosen+
-   (resourceChoices?'<span class="sample-choice-label">Selected Resources</span>':"")+
+ put("#panel",samplePanelLabel("Selected Samples "+sum+"/"+RULES5.survey.rewards[p5Reward])+chosen+
+   (options.length?samplePanelLabel(sampleNext[p5Reward]):"")+
    options.map(a=>a.resource?
      holdingButton(resourceHolding(a.resource,1),()=>send(a),false,"sample-choice",label(a.resource)):
      btn(a.victim!==undefined?avatar(a.victim):sampleIcon(a.reward),()=>send(a),false,"primary",a.victim!==undefined?crew[a.victim].name:sampleNames[a.reward])).join("")+close());

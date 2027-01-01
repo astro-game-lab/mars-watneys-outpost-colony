@@ -49,6 +49,25 @@ payment.phase='action';payment.active=0;payment.turn=4;
 payment.scenario.survey.hands[0]=[1,2,3].map(value=>({id:'pay-'+value,value}));
 fixtures.payment={view:project(payment,0),actor:0};
 for(const pay of ['pay-1,pay-3','pay-2,pay-3'])assert.ok(fixtures.payment.view.actions.some(a=>a.type==='sampleRedeem'&&a.reward==='supply'&&a.pay===pay));
+// A real projected action state with a pirate, two eligible victims, a
+// connected build edge and a development deck: all five redemption rewards.
+const rewardState=createIsolatedV5({gameType:'prosperity',scenarioId:'field-survey',seats:3,mode:'variable',rulesetVersion:1,mapRevision:2027},seeded(203));
+rewardState.phase='action';rewardState.active=0;rewardState.turn=4;
+const rewardGraph=prosperityMap(rewardState.config,rewardState.layout).graph;
+const rewardVertex=Object.values(rewardGraph.vertices).find(v=>v.tiles?.length>=2);
+rewardState.pirate=rewardState.tiles.find(t=>t.resource==='P').id;
+rewardState.buildings[rewardVertex.id]={owner:0,kind:'habitat'};
+for(const p of rewardState.players.slice(1)){p.hand.P=1;rewardState.bank.P--;}
+rewardState.scenario.survey.hands[0]=[1,2,3,3].map((value,i)=>({id:'reward-'+i,value}));
+fixtures.rewards={view:project(rewardState,0),actor:0};
+const allRewards=[
+ {reward:'removePirate',cost:2,pay:[2],title:'Remove Space Pirate',next:'Remove Space Pirate'},
+ {reward:'takeResource',cost:3,pay:[3],title:'Take a resource',next:'Select Player'},
+ {reward:'supply',cost:4,pay:[3,1],title:'Choose supply resource',next:'Selected Resources'},
+ {reward:'road',cost:5,pay:[3,2],title:'Build free Road',next:'Build Road'},
+ {reward:'development',cost:7,pay:[3,3,1],title:'Acquire development card',next:'Acquire Development Card'},
+];
+for(const {reward} of allRewards)assert.ok(fixtures.rewards.view.actions.some(a=>a.type==='sampleRedeem'&&a.reward===reward));
 const great=create({gameType:'frontier',scenarioId:'great-projects',seats:3,mode:'fixed',rulesetVersion:1,mapRevision:2025},seeded(206));
 fixtures.project={view:project(great,0),actor:0};
 const pod=createIsolatedV4({gameType:'dominion',scenarioId:'deep-frontier',seats:3,mode:'variable',rulesetVersion:1,mapRevision:2021},seeded(207));
@@ -110,6 +129,24 @@ try{
    assert.deepEqual(matrices.map(m=>m.edge).sort(),[...orientations.values()].map(e=>e.id).sort());
    if(process.env.COLONY_CHIT_SHOTS)await page.screenshot({path:process.env.COLONY_CHIT_SHOTS+'-'+engine.name()+'.png'});
    console.log(engine.name(),'Carrier upright at all three edge angles');
+   // Fixed origin arrows are decorative, not new click targets. Every
+   // initial origin remains highlighted/usable when the engine offers it.
+   await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),cases.carrierPlace);
+   assert.equal(await page.locator('#map .carrier-origin-arrow').count(),cases.carrierPlace.view.prosperityGeometry.carrierOrigins.length);
+   const legalCarrierEdges=[...new Set(cases.carrierPlace.view.actions.filter(a=>a.type==='carrierPlace').map(a=>a.edge))];
+   for(const edge of legalCarrierEdges)assert.ok(await page.locator('#map [data-id="'+edge+'"].legal').count());
+   for(const scenarioId of ['trade-routes','territorial-trade'])for(const seats of [3,6]){
+     const x=createIsolatedV5({gameType:'prosperity',scenarioId,seats,mode:'variable',rulesetVersion:1,mapRevision:2026},seeded(23));
+     const v=project(x,0);
+     await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view:v,actor:0});
+     const actual=await page.locator('#map .carrier-origin-arrow').evaluateAll(es=>es.map(e=>({hub:e.dataset.hub,edge:e.dataset.edge,from:e.dataset.from,to:e.dataset.to,pointer:getComputedStyle(e).pointerEvents,hidden:e.getAttribute('aria-hidden'),length:e.getTotalLength()})));
+     assert.equal(actual.length,v.prosperityGeometry.logisticsHubs.length*3);
+     for(const a of actual){
+       assert.ok(v.prosperityGeometry.carrierOrigins.some(o=>o.hub===a.hub&&o.edge===a.edge&&o.from===a.from&&o.to===a.to));
+       assert.equal(a.pointer,'none');assert.equal(a.hidden,'true');assert.ok(a.length>13&&a.length<15);
+     }
+   }
+   console.log(engine.name(),'Carrier origins remain visible, non-interactive and aligned with legal edge choices on both board sizes and scenarios');
    const labels={P:'Power',M:'Materials',W:'Water',O:'Oxygen',F:'Food'};
    for(const [type,{actor,view,action,id}] of Object.entries(cases)){
     let a=action;
@@ -307,6 +344,59 @@ try{
      await page.locator('#panel button[aria-label^="Return 1-value Sample"]').click();
      await selectValue(2);await verifyOrder(5,true);
    }
+   // Every reward has the same selected-payment prefix and contextual
+   // label only once its next action is legal. Check every actual control
+   // and selected edge, on desktop and both phone widths.
+   for(const width of [1440,390,320]){
+     await page.setViewportSize({width,height:900});
+     for(const {reward,cost,pay,title,next} of allRewards){
+       await install(fixtures.rewards);await button('4 Sample cards');await button(title+' · '+cost+' Samples');
+       const parts=()=>page.locator('#panel').evaluate(p=>[...p.children].map(c=>c.classList.contains('sample-choice-label')?{label:c.textContent}:{kind:c.querySelector('.holdings-stack')?.dataset.resource??null,aria:c.getAttribute('aria-label'),close:c.classList.contains('dismiss')}));
+       const check=async (sum,show,controls=0)=>{
+         const items=await parts();assert.equal(items[0].label,`Selected Samples ${sum}/${cost}`);
+         const split=items.findIndex(x=>x.label===next);
+         if(!show){assert.equal(split,-1);assert.ok(items.slice(1,-1).every(x=>x.kind==='samples'));}
+         else{
+           assert.ok(split>1);assert.ok(items.slice(1,split).every(x=>x.kind==='samples'));
+           assert.equal(items.slice(split+1,-1).length,controls);
+           assert.ok(items.slice(split+1,-1).every(x=>x.aria&&!x.close));
+         }
+         assert.ok(items.at(-1).close);assert.ok(await page.locator('#panel').evaluate(p=>p.clientWidth<=innerWidth&&getComputedStyle(p).overflowX==='auto'));
+       };
+       await check(0,false);
+       const selected=[],remaining=fixtures.rewards.view.survey.mySamples.slice();let sum=0;
+       for(const value of pay){
+         const token=remaining.filter(t=>t.value===value).sort((a,b)=>a.id.localeCompare(b.id)).at(-1);
+         selected.push(token.id);remaining.splice(remaining.indexOf(token),1);sum+=value;
+         await page.locator('#selector button[aria-label^="Select '+value+'-value Sample"]').click();
+         if(sum<cost)await check(sum,false);
+       }
+       const actions=fixtures.rewards.view.actions.filter(a=>a.type==='sampleRedeem'&&a.reward===reward&&a.pay===selected.sort().join(','));
+       assert.ok(actions.length);
+       const chosen=actions[0];
+       if(reward==='road'){
+         await check(sum,false);assert.ok(await page.locator('#map [data-id="'+chosen.edge+'"].legal').count());
+         await map(chosen.edge);await check(sum,true,1);
+         await button(title);
+       }else{
+         await check(sum,true,actions.length);
+         await button(chosen.resource?labels[chosen.resource]:chosen.victim!==undefined?'Player '+(chosen.victim+1):title);
+       }
+       assert.deepEqual(await page.evaluate(()=>window.receipt),chosen);
+     }
+     // Replacement selects one physical card, not a valued payment; the
+     // next action label follows the selected Sample, before confirmation.
+     await install(fixtures.replace);
+     assert.equal(await page.locator('#panel .sample-choice-label').first().innerText(),'Selected Samples 0/1');
+     assert.equal(await page.locator('#panel .sample-choice-label').count(),1);
+     await page.locator('#selector button[aria-label^="Select 3-value Sample"]').click();
+     const replaceOrder=await page.locator('#panel').evaluate(p=>[...p.children].map(c=>c.classList.contains('sample-choice-label')?c.textContent:c.querySelector('.holdings-stack')?.dataset.resource??c.getAttribute('aria-label')));
+     assert.deepEqual(replaceOrder,['Selected Samples 1/1','samples','Replace Sample','Replace selected Sample']);
+     await page.locator('#panel button[aria-label^="Return"]').click();
+     assert.equal(await page.locator('#panel .sample-choice-label').first().innerText(),'Selected Samples 0/1');
+     assert.equal(await page.locator('#panel .sample-choice-label').count(),1);
+   }
+   console.log(engine.name(),'All five Sample reward labels, road selection, and replacement passed at 1440/390/320');
    await page.setViewportSize({width:390,height:900});
    // Lower Sample stack -> upper selection, undo, cancel, and replacement.
    await install(cases.sampleRedeem);

@@ -1,3 +1,8 @@
+## 1.6.0 RC6
+
+- In every Sample action panel, show the actual selected payment as "Selected Samples X/Y", followed by the selected Sample cards and a contextual next-action label before the unlocked legal controls. This applies to all five rewards and replacement; the approved "Selected Resources" label remains for supply redemption.
+- Mark each Logistics Hub’s three fixed Carrier starting edges with the approved subtle, shaftless 120-degree outward chevrons, based on the public board geometry. Do not alter legal routes or interaction targets.
+
 ## 1.6.0 RC5
 
 - Use correct singular and plural labels for all displayed count nouns, including player and spectator assets, discard instructions, Credits changes, map inspection, votes, cargo, and movement points.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createIsolatedV5,step,legal,project} from '../src/rules/engine.js';
 import {prosperityMap} from '../src/prosperity-maps.js';
 import {carrierEdges,carrierBuildingPoints,carrierWeight} from '../src/rules/prosperity/carriers.js';
-import {renderMap} from '../src/map.js';
+import {renderMap,carrierOriginPath} from '../src/map.js';
 import {colors} from '../src/art.js';
 import {longest} from '../src/rules/world.js';
 const make=(seats=3)=>createIsolatedV5({gameType:'prosperity',scenarioId:'trade-routes',seats,mode:'variable',rulesetVersion:1,mapRevision:2026},n=>Math.min(1,n-1));
@@ -57,5 +57,45 @@ test('Carrier art is upright at every edge angle on both board sizes',()=>{
   const carriers=[...map.innerHTML.matchAll(/<g class="carrier" data-edge="([^"]+)">(.+?)<\/g>/g)];
   assert.equal(carriers.length,edges.length);
   for(const [,edge,art] of carriers){assert.ok(g.edges[edge]);assert.match(art,/data-art="assets\/prosperity\/carrier\.png"/);assert.doesNotMatch(art,/rotate\(/);}
+ }
+});
+
+// All standalone and combined Carrier boards use the actual public origin
+// edges. Arrows begin after the hub sprite, aim through the matching corner,
+// end within the hex, and do not become map targets.
+test('Logistics Hub arrows identify exactly three fixed outward origin edges per hub',()=>{
+ for(const id of ['trade-routes','territorial-trade'])for(const seats of [3,4,5,6]){
+  const s=createIsolatedV5({gameType:'prosperity',scenarioId:id,seats,mode:'variable',rulesetVersion:1,mapRevision:2026},n=>Math.min(1,n-1));
+  const v=project(s,0),m=prosperityMap(s.config,s.layout),g=m.graph;
+  const map={};renderMap(map,v,colors.slice(0,seats).map((color,id)=>({color,name:'Pilot'+id})), '', '', 0);
+  const origins=m.public.carrierOrigins;
+  assert.equal(origins.length,3*m.public.logisticsHubs.length);
+  const arrows=[...map.innerHTML.matchAll(/<path class="carrier-origin-arrow" data-hub="([^"]+)" data-edge="([^"]+)" data-from="([^"]+)" data-to="([^"]+)" d="([^"]+)"[^>]*>/g)];
+  assert.equal(arrows.length,origins.length);
+  for(const [markup,hub,edge,from,to,path] of arrows){
+   const origin=origins.find(x=>x.hub===hub&&x.edge===edge&&x.from===from&&x.to===to);
+   assert.ok(origin);
+   assert.match(markup,/pointer-events="none" aria-hidden="true"/);
+   assert.ok(!markup.includes('data-id='));
+   const h=g.tiles.find(tile=>tile.id===hub),f=g.vertices[from],t=g.vertices[to];
+   const world=p=>[p.x*45*Math.sqrt(3),p.y*45];
+   const c=world(h),a=world(f),b=world(t);
+   assert.equal(path,carrierOriginPath(c,a));
+   const n=path.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
+   const dx=a[0]-c[0],dy=a[1]-c[1],length=Math.hypot(dx,dy);
+   assert.equal(n.length,6,'No shaft, only a single three-point chevron');
+   const [lx,ly,tx,ty,rx,ry]=n;
+   assert.ok(Math.abs(Math.hypot(tx,ty)-.8*length)<1e-8);
+   assert.ok(Math.abs(tx*dy-ty*dx)<1e-8);
+   assert.ok(tx*(b[0]-a[0])+ty*(b[1]-a[1])>0);
+   assert.ok(Math.min(Math.hypot(lx,ly),Math.hypot(rx,ry))>54&&Math.hypot(tx,ty)<length-6);
+   const l=[lx-tx,ly-ty],r=[rx-tx,ry-ty];
+   const cosine=(l[0]*r[0]+l[1]*r[1])/Math.hypot(...l)/Math.hypot(...r);
+   assert.ok(Math.abs(cosine+.5)<1e-8,'120 degree apex');
+   assert.ok(Math.abs(Math.hypot(lx-rx,ly-ry)-2*Math.sqrt(3)*3.5*length/90)<1e-8);
+   assert.match(markup,/stroke-width="1.8" opacity=".55"/);
+   assert.ok(map.innerHTML.indexOf(markup)<map.innerHTML.indexOf('stroke="#f5c199" stroke-opacity=".75"'));
+  }
+  for(const hub of m.public.logisticsHubs)assert.equal(arrows.filter(a=>a[1]===hub).length,3);
  }
 });

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createIsolatedV5,step,legal,project} from '../src/rules/engine.js';
 import {prosperityMap} from '../src/prosperity-maps.js';
 import {carrierEdges,carrierBuildingPoints,carrierWeight} from '../src/rules/prosperity/carriers.js';
+import {renderMap} from '../src/map.js';
+import {colors} from '../src/art.js';
 import {longest} from '../src/rules/world.js';
 const make=(seats=3)=>createIsolatedV5({gameType:'prosperity',scenarioId:'trade-routes',seats,mode:'variable',rulesetVersion:1,mapRevision:2026},n=>Math.min(1,n-1));
 const cmd=(s,id,a)=>step(s,{version:5,id:'c'+s.revision,actor:id,revision:s.revision,action:a},n=>0);
@@ -36,4 +38,24 @@ test('non-majority bidders assign all votes and location winner resolves; Carrie
  const x=carrierEdges(s).find(c=>c.from===s.scenario.carriers.pieces[0].to);
  assert(x);s.scenario.carriers.pieces.push(x);s.buildings[x.from]={kind:'habitat',owner:0};
  assert.equal(carrierBuildingPoints(s,0,g),1);
+});
+
+// Every orientation is represented on both board sizes. Chits remain
+// centred and upright; road/path geometry is not changed.
+test('Carrier art is upright at every edge angle on both board sizes',()=>{
+ for(const seats of [3,6]){
+  const s=make(seats),v=project(s,0),g=prosperityMap(s.config,s.layout).graph;
+  const edges=Object.values(g.edges),angles=new Set(edges.map(e=>{
+   const [a,b]=e.ends.map(id=>g.vertices[id]);
+   return Math.round((Math.atan2(b.y-a.y,(b.x-a.x)*Math.sqrt(3))*180/Math.PI+180)%180);
+  }));
+  assert.equal(angles.size,3);
+  // Presentation fixture includes all edges, including those not yet legally
+  // reachable, to exercise every orientation independent of gameplay.
+  v.carriers.pieces=edges.map(e=>({edge:e.id}));
+  const map={};renderMap(map,v,colors.slice(0,seats).map((color,id)=>({color,name:'Pilot'+id})), '', '', 0);
+  const carriers=[...map.innerHTML.matchAll(/<g class="carrier" data-edge="([^"]+)">(.+?)<\/g>/g)];
+  assert.equal(carriers.length,edges.length);
+  for(const [,edge,art] of carriers){assert.ok(g.edges[edge]);assert.match(art,/data-art="assets\/prosperity\/carrier\.png"/);assert.doesNotMatch(art,/rotate\(/);}
+ }
 });

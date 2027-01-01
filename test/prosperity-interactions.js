@@ -93,6 +93,23 @@ try{
      assert.ok((await page.locator('.chit-note').innerText()).includes(expected));
    }
    console.log(engine.name(),'RC3 fixed-orange guide and singular/plural inspection passed');
+   // Draw one Carrier per edge orientation as an independent presentation
+   // fixture. SVG images must remain upright in the actual browser matrix.
+   const carrierDemo=structuredClone(cases.carrierPlace),g=prosperityMap(carrierDemo.view.config,carrierDemo.view.layout).graph;
+   const orientations=new Map();
+   for(const e of Object.values(g.edges)){
+     const [a,b]=e.ends.map(id=>g.vertices[id]);
+     const angle=Math.round((Math.atan2(b.y-a.y,(b.x-a.x)*Math.sqrt(3))*180/Math.PI+180)%180);
+     if(!orientations.has(angle))orientations.set(angle,e);
+   }
+   assert.equal(orientations.size,3);
+   carrierDemo.view.carriers.pieces=[...orientations.values()].map(e=>({edge:e.id}));
+   await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),carrierDemo);
+   const matrices=await page.locator('#map .carrier image').evaluateAll(nodes=>nodes.map(n=>{const m=n.getCTM();return {a:m.a,b:m.b,c:m.c,d:m.d,edge:n.parentElement.dataset.edge}}));
+   assert.equal(matrices.length,3);assert.ok(matrices.every(m=>m.a>0&&m.d>0&&Math.abs(m.b)<1e-6&&Math.abs(m.c)<1e-6));
+   assert.deepEqual(matrices.map(m=>m.edge).sort(),[...orientations.values()].map(e=>e.id).sort());
+   if(process.env.COLONY_CHIT_SHOTS)await page.screenshot({path:process.env.COLONY_CHIT_SHOTS+'-'+engine.name()+'.png'});
+   console.log(engine.name(),'Carrier upright at all three edge angles');
    const labels={P:'Power',M:'Materials',W:'Water',O:'Oxygen',F:'Food'};
    for(const [type,{actor,view,action,id}] of Object.entries(cases)){
     let a=action;

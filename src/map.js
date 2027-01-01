@@ -460,7 +460,9 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     else if(s.rovers?.[id]!==undefined)
       art+=group(mid(a,b),`<circle class="rover" r="14.25" fill="#152331" stroke="${crew[owner].color}" stroke-width="3"/>`+stamp("assets/rover.svg",27));
     if(s.bridges?.[id]!==undefined)art+=group(mid(a,b),'<g class="bridge"><circle r="14.25" fill="#152331" stroke="'+crew[s.bridges[id]].color+'" stroke-width="3"/>'+stamp("assets/prosperity/bridge.svg",27)+'</g>');
-    if(s.carriers?.pieces?.some(c=>c.edge===id))art+=group(mid(a,b),'<g class="carrier"><circle r="14.25" fill="#28343c" stroke="#e1cdb7" stroke-width="3"/><g transform="rotate('+Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI+')">'+stamp("assets/prosperity/carrier.png",27)+'</g></g>');
+    // Carrier is a circular neutral chit, not a directional route segment.
+    // Translate to the edge centre; keep its artwork upright on every edge.
+    if(s.carriers?.pieces?.some(c=>c.edge===id))art+=group(mid(a,b),'<g class="carrier" data-edge="'+id+'"><circle r="14.25" fill="#28343c" stroke="#e1cdb7" stroke-width="3"/>'+stamp("assets/prosperity/carrier.png",27)+'</g>');
     if(s.invasion?.guardians?.[id]){const u=s.invasion.guardians[id];art+=group(mid(a,b),'<g class="edge-guardian" transform="scale(.82)">'+helmet(u.rank,u.ready,crew[u.owner].color)+'</g>');}
     if(s.freight?.obstacles?.some(o=>o.edge===id))art+=group(mid(a,b),'<g class="freight-obstacle"><circle r="14.25" fill="#18232b" stroke="#b9b3ad" stroke-width="2"/>'+stamp("assets/marauder.webp",26)+'</g>');
     hits += group(

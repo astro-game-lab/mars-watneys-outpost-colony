@@ -36,7 +36,14 @@ try{
    assert.ok(initial.view.prosperityGeometry);
    assert.equal(initial.view.version,5);
    if(spec.capabilities.raid)assert.equal(await viewer.locator(".raid-route .raid-stop").count(),8);
-   if(spec.capabilities.canyons)assert.ok(await viewer.locator("#map [stroke='#4c4c4c'], #map [fill='#4c4c4c']").count()>0);
+   if(spec.capabilities.canyons){
+      assert.ok(await viewer.locator("#map [stroke='#4c4c4c'], #map [fill='#4c4c4c']").count()>0);
+      for(const player of [0,1,2]){
+        await viewer.locator("#crew .badge button").nth(player).click();
+        assert.equal(await viewer.locator(".bridge-cost-icon g").getAttribute("stroke"),"#f58732");
+        await viewer.locator("#crew .badge button").nth(player).click();
+      }
+   }
    if(spec.capabilities.freight)assert.ok(await viewer.locator("#guides .guide").filter({hasText:"Hauler"}).count()>0);
    await viewer.locator("#map").focus();const before=await viewer.locator("#map").getAttribute("viewBox");await viewer.keyboard.press("ArrowRight");const after=await viewer.locator("#map").getAttribute("viewBox");assert.notEqual(before,after);
    await viewer.locator("#menu").click();await viewer.getByRole("button",{name:"Leave game",exact:true}).click();await viewer.getByRole("button",{name:"Leave game",exact:true}).click();

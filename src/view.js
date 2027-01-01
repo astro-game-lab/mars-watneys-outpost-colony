@@ -1,6 +1,6 @@
 import {prosperity,caps5,RULES5} from "./prosperity-profiles.js";
 import {usesProgress,v4Spec} from "./v4-profiles.js";
-import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary} from "./advanced.js";
+import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary,marauderCount} from "./advanced.js";
 import {tracks} from "./rules/development.js";
 import {ledgerFor} from "./profiles.js";
 import { mission } from "./mission.js";
@@ -142,7 +142,7 @@ function symbol(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${glyphs[key] ?? glyphs.confirm}"/></svg>`;
 }
 function costArt(type) {
-  if(type==="bridge")return '<svg class="bridge-cost-icon" aria-hidden="true" viewBox="0 0 32 32"><g transform="rotate(-22 16 16)" fill="none" stroke="'+(crew[controller?.spectator?(guideSeat??s.active):seat]?.color??"#f58732")+'" stroke-width="2.4" stroke-linecap="round"><path d="M3 12H29M3 20H29M5 12v8M12 12v8M20 12v8M27 12v8"/></g></svg>';
+  if(type==="bridge")return '<svg class="bridge-cost-icon" aria-hidden="true" viewBox="0 0 32 32"><g transform="rotate(-22 16 16)" fill="none" stroke="#f58732" stroke-width="2.4" stroke-linecap="round"><path d="M3 12H29M3 20H29M5 12v8M12 12v8M20 12v8M27 12v8"/></g></svg>';
   if(type==="rover") return `<img alt="" src="${sprite("assets/rover.svg")}">`;
   if (type === "road")
     return '<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="2" y="13" width="28" height="6" rx="2" fill="#f58732" stroke="#ffd6a0" transform="rotate(-22 16 16)"/></svg>';
@@ -1782,7 +1782,7 @@ function nextSpectatorEvent(){
   else if(e.type==="credits")text=crew[e.actor]?.name+" · "+(e.change>0?"+":"")+e.change+" Credits";
   else if(e.type==="carrier")text="A Carrier was placed";
   else if(e.type==="invasion")text="Marauders · "+e.occupied+" occupied hexes";
-  else if(e.type==="capture")text=crew[e.actor]?.name+" captured "+e.change+" Marauders";
+  else if(e.type==="capture")text=crew[e.actor]?.name+" captured "+marauderCount(e.change);
   else if(e.type==="haulerUpgrade")text=crew[e.actor]?.name+" upgraded their Hauler to level "+e.level;
   else if(e.type==="cargoDelivery")text=crew[e.actor]?.name+" delivered cargo · +1 VP";
   else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?"Rovers lost: "+e.lost:"Defence removed");
@@ -1805,7 +1805,6 @@ function renderSpectator(){
     }
   }
   updateHaulerGuide(guideSeat??s.active);
-  $("#guides .bridge-cost-icon g")?.setAttribute("stroke",crew[guideSeat??s.active].color);
   put("#info",spectatorInfo());
   put("#selector");put("#panel");put("footer");
   spectatorQueue.push(...controller.takeEvents());
@@ -1947,7 +1946,7 @@ function prosperityAssets(id){
  if(s.creditStatus)x+=" · "+s.creditStatus.balances[id]+" Credits"+(s.creditStatus.wealth[id]?" · "+s.creditStatus.wealth[id]:"");
  if(s.survey?.contaminatedHolder===id)x+=" · Contaminated Sample · "+s.survey.winTargets[id]+" VP to win";
  if(s.bridges)x+=" · "+Object.values(s.bridges).filter(owner=>owner===id).length+" Bridges";
- if(s.invasion)x+=" · "+s.invasion.captured[id]+" Captured Marauders · "+Object.values(s.invasion.guardians).filter(g=>g.owner===id).length+" deployed Guardians";
+ if(s.invasion)x+=" · "+s.invasion.captured[id]+(s.invasion.captured[id]===1?" Captured Marauder":" Captured Marauders")+" · "+Object.values(s.invasion.guardians).filter(g=>g.owner===id).length+" deployed Guardians";
  if(s.freight)x+=" · Hauler level "+s.freight.haulers[id].level+" · "+s.freight.haulers[id].delivered+" cargo deliveries";
  return x;
 }

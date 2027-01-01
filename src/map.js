@@ -1,5 +1,5 @@
 import {usesProgress,v4Spec} from "./v4-profiles.js";
-import {helmet,wall,baseArt,pretty,marauderArt} from "./advanced.js";
+import {helmet,wall,baseArt,pretty,marauderArt,marauderCount} from "./advanced.js";
 import {projects} from "./rules/projects.js";
 import {prosperity,caps5} from "./prosperity-profiles.js";
 import { geometry, frontier, customGraph } from "./rules/frontier.js";
@@ -380,7 +380,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       if(invaded){
         const at=offset(coords(t),42,-31);
         art+=group(at,'<g class="invasion-marker"><circle r="17" fill="#142330" stroke="#c8bab0" stroke-width="2"/>'+stamp("assets/marauder.webp",27)+'<circle cx="13" cy="13" r="9" fill="#172632" stroke="#eac4a0"/><text x="13" y="17" font-size="12" fill="white">'+invaded+'</text></g>');
-        inspectTarget(at,"marauder",invaded+" Marauders"+(invaded>=3?" · Conquered; production is blocked":" · Produces normally"),17);
+        inspectTarget(at,"marauder",marauderCount(invaded)+(invaded>=3?" · Conquered; production is blocked":" · Produces normally"),17);
       }
     }
     if(infected){

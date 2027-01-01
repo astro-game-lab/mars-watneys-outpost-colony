@@ -46,6 +46,21 @@ try{
    const note=page.locator('.chit-note');assert.ok(await note.isVisible());assert.ok((await note.boundingBox()).y<900);
    assert.ok((await note.textContent()).includes('Survey Site'));
    assert.equal(await page.locator('.survey-hex').count(),6);
+   // RC3: fixed guide artwork is independent of the viewing player's color.
+   for(const actor of [0,1,2]){
+     await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view:cases.bridge.view,actor});
+     assert.equal(await page.locator('.bridge-cost-icon g').getAttribute('stroke'),'#f58732');
+     assert.equal(await page.locator('#guides .costRow svg rect[fill="#f58732"]').count(),1);
+   }
+   const invasion=structuredClone(cases.invasionDeploy.view);
+   const [one,two,three]=invasion.prosperityGeometry.occupationSites;
+   invasion.invasion.occupation={[one]:1,[two]:2,[three]:3};
+   await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view:invasion,actor:cases.invasionDeploy.actor});
+   for (const expected of ['1 Marauder · Produces normally','2 Marauders · Produces normally','3 Marauders · Conquered; production is blocked']){
+     await page.getByRole('button',{name:expected,exact:true}).press('Enter');
+     assert.ok((await page.locator('.chit-note').innerText()).includes(expected));
+   }
+   console.log(engine.name(),'RC3 fixed-orange guide and singular/plural inspection passed');
    const labels={P:'Power',M:'Materials',W:'Water',O:'Oxygen',F:'Food'};
    for(const [type,{actor,view,action:a,id}] of Object.entries(cases)){
     await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view,actor});

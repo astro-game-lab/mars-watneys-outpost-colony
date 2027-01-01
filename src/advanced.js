@@ -9,6 +9,7 @@ const names={
   security:["Security Office","Command Post","Guardian Corps","Operations Center","Planetary Command"]
 };
 export const trackKeys=Object.keys(names);
+export const marauderCount=n=>n+" "+(n===1?"Marauder":"Marauders");
 const benefits={research:"Basic supply on a missed productive roll",commerce:"Commodity trades at 2:1",security:"Rank 3 promotion"};
 export const pretty=k=>String(k).replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[-_]/g," ").replace(/^./,c=>c.toUpperCase())
   .replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");

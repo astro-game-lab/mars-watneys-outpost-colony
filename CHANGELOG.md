@@ -1,3 +1,8 @@
+## 1.6.0 RC3
+
+- Use the fixed orange Road color for Bridge artwork in Building Costs. Board Bridges still use owner colors.
+- Render singular Marauder counts correctly in map inspection, capture notices and public player assets.
+
 ## 1.6.0 RC2
 
 - Owner acceptance: correct Home version; resource-style Survey Site hexes; Occupation renamed; restored approved medium-fidelity sprites and inspectable unlabelled special facilities; Freight guides and facility chits; bridge cost and menu icons; Credits and shared action-panel layout; targeted balance and rendering regression coverage.

@@ -2,6 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createIsolatedV5,step,legal,project} from '../src/rules/engine.js';
 import {prosperityMap} from '../src/prosperity-maps.js';
+import {renderMap} from '../src/map.js';
+import {marauderCount} from '../src/advanced.js';
+import {colors} from '../src/art.js';
 import {invasionRoll,resolveBattles,invasionPoints,conqueredBuilding} from '../src/rules/prosperity/invasion.js';
 const make=(id='marauder-invasion',seats=3)=>createIsolatedV5({gameType:'prosperity',scenarioId:id,seats,mode:'variable',rulesetVersion:1,mapRevision:2026},n=>Math.min(1,n-1));
 const cmd=(s,actor,action,draw=n=>0)=>step(s,{version:5,id:'k'+s.revision,actor,revision:s.revision,action},draw);
@@ -61,4 +64,15 @@ test('Occupation credits update the actual recipient immediately on card, exchan
  assert.equal(s.scenario.invasion.captured[0],1);
  assert.equal(project(s,0).creditStatus.balances[0],4);
  assert.ok(project(s,1).creditStatus.balances[1]>=3);
+});
+
+test('Marauder counts in map inspection use singular only for one',()=>{
+  assert.deepEqual([0,1,2,3].map(marauderCount),['0 Marauders','1 Marauder','2 Marauders','3 Marauders']);
+  const s=make(), v=project(s,0), ids=v.prosperityGeometry.occupationSites;
+  v.invasion.occupation={[ids[0]]:1,[ids[1]]:2,[ids[2]]:3};
+  const map={};renderMap(map,v,colors.slice(0,3).map((color,id)=>({color,name:'Pilot'+id})), '', '', 0);
+  assert.match(map.innerHTML,/data-chit="marauder" aria-label="1 Marauder · Produces normally"/);
+  assert.match(map.innerHTML,/data-chit="marauder" aria-label="2 Marauders · Produces normally"/);
+  assert.match(map.innerHTML,/data-chit="marauder" aria-label="3 Marauders · Conquered; production is blocked"/);
+  assert.doesNotMatch(map.innerHTML,/1 Marauders/);
 });

@@ -23,9 +23,9 @@ for(const id of ['field-survey','canyons','trade-routes','marauder-invasion','fr
 }
 for(const type of desired)assert.ok(cases[type],type);
 const injection=`
-window.installSnapshot=(view,actor)=>{
+window.installSnapshot=(view,actor,colorOffset=0)=>{
  clearTimeout(timer);clear();difficulty="";seat=actor;s=view;locked=false;botFailure="";
- crew=s.players.map((p,i)=>({name:"Player "+(i+1),color:colors[i],bot:false}));
+ crew=s.players.map((p,i)=>({name:"Player "+(i+1),color:colors[(i+colorOffset)%colors.length],bot:false}));
  controller={remote:false,paused:false,view:()=>s,submit:cmd=>{window.receipt=cmd.action;throw Error("Receipt intercepted");}};
  previousMap="";reportedRaid=s.raid?.arrivals??0;previousSites=s.buildings;
  guides();render();crop(true);clearTimeout(timer);window.receipt=null;
@@ -47,8 +47,8 @@ try{
    assert.ok((await note.textContent()).includes('Survey Site'));
    assert.equal(await page.locator('.survey-hex').count(),6);
    // RC3: fixed guide artwork is independent of the viewing player's color.
-   for(const actor of [0,1,2]){
-     await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view:cases.bridge.view,actor});
+   for(const colorOffset of [0,1,2]){
+     await page.evaluate(({view,actor,colorOffset})=>window.installSnapshot(view,actor,colorOffset),{view:cases.bridge.view,actor:cases.bridge.actor,colorOffset});
      assert.equal(await page.locator('.bridge-cost-icon g').getAttribute('stroke'),'#f58732');
      assert.equal(await page.locator('#guides .costRow svg rect[fill="#f58732"]').count(),1);
    }

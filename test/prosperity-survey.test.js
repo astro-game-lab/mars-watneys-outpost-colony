@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createIsolatedV5,legal,step,project} from '../src/rules/engine.js';
 import {prosperityMap} from '../src/prosperity-maps.js';
 import {surveyProduction,surveyStarting,surveyActions} from '../src/rules/prosperity/survey.js';
-const cfg={gameType:'prosperity',scenarioId:'field-survey',seats:3,mode:'variable',rulesetVersion:1,mapRevision:2026};
+const cfg={gameType:'prosperity',scenarioId:'field-survey',seats:3,mode:'variable',rulesetVersion:1,mapRevision:2027};
 const rnd=n=>0;
 const make=()=>createIsolatedV5(cfg,n=>Math.min(1,n-1));
 const cmd=(s,actor,action,draw=rnd)=>step(s,{version:5,id:'test-'+s.revision,revision:s.revision,actor,action},draw);

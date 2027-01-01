@@ -8,7 +8,7 @@ import {seeded} from './scenario.js';
 let games=0,commands=0;
 for(const spec of prosperityScenarios)for(const seats of [3,4,5,6]){
  if(process.argv[2]&&!(spec.id+':'+seats).startsWith(process.argv[2]))continue;
- const cfg={gameType:'prosperity',scenarioId:spec.id,seats,mode:'variable',rulesetVersion:1,mapRevision:2026};
+ const cfg={gameType:'prosperity',scenarioId:spec.id,seats,mode:'variable',rulesetVersion:1,mapRevision:spec.mapRevision};
  const bank=ledgerFor(cfg).caps,random=seeded(22+seats),draw=seeded(200+seats);
  let s=createIsolatedV5(cfg,draw),memory=emptyTurn(),previousActive=s.active;
  try{

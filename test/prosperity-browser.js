@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const {version} = JSON.parse(readFileSync("package.json", "utf8"));
 import {chromium,webkit} from "playwright";
 import {runtime} from "../scripts/runtime.js";
 import {prosperityScenarios} from "../src/prosperity-profiles.js";
@@ -18,6 +20,8 @@ try{
      if(process.env.PROFILE&&spec.id!==process.env.PROFILE)continue;
      await page.setViewportSize({width:[1280,390,320][tested%3],height:800});
      await page.goto(origin);
+     await page.locator("#solo").waitFor();
+     assert.equal(await page.locator("#home .landing small").textContent(), `ASTRO GAME LAB · ${version}`);
      await page.click("#solo");
      await page.selectOption("#gameType",spec.gameType);
      await page.selectOption("#scenario",spec.id);
@@ -40,6 +44,15 @@ try{
        assert.ok(await page.locator('circle[fill="#4c4c4c"]').count()>0);
      }
      if(spec.capabilities.freight||spec.capabilities.invasion||spec.capabilities.carriers)assert.ok(await page.locator(".prosperity-facility").count()>0);
+     assert.equal(await page.locator(".prosperity-facility text").count(),0,"No permanent special-facility labels");
+     if(spec.capabilities.freight){
+       const gaps=await page.evaluate(()=>{
+         const map=document.querySelector("#map").firstElementChild.getBoundingClientRect(), guides=[...document.querySelectorAll("#guides .guide")].map(g=>g.getBoundingClientRect()).sort((a,b)=>a.left-b.left);
+         const left=guides.filter(g=>g.right<=map.left+2);
+         return [map.left-left.at(-1)?.right,...left.slice(1).map((g,i)=>g.left-left[i].right)];
+       });
+       assert.ok(gaps.every(g=>Math.abs(g-42)<3),JSON.stringify(gaps));
+     }
      if(process.env.SCREENSHOTS&&seats===3)await page.screenshot({path:process.env.SCREENSHOTS+"/"+spec.id+".png"});
      await page.getByRole("button",{name:"Roll dice",exact:true}).click();
      await page.waitForFunction(()=>!document.querySelector('button[aria-label="Roll dice"]:enabled')||document.querySelector("#turn-roll"));

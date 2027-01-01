@@ -5,7 +5,7 @@ import {prosperityScenarios,prosperitySpec,RULES5} from '../src/prosperity-profi
 import {prosperityMap} from '../src/prosperity-maps.js';
 import {createV5State} from '../src/rules/prosperity/state.js';
 import {beginPhases,completePhase,currentPhase,newPhaseFlow,phaseProjection} from '../src/rules/prosperity/phases.js';
-const config=(p,seats)=>({gameType:'prosperity',scenarioId:p.id,seats,mode:'variable',rulesetVersion:1,mapRevision:2026});
+const config=(p,seats)=>({gameType:'prosperity',scenarioId:p.id,seats,mode:'variable',rulesetVersion:1,mapRevision:p.mapRevision});
 test('Prosperity registry covers ten approved scenarios for all four counts, gated and pinned',()=>{
  assert.equal(prosperityScenarios.length,10);
  const keys=new Set();
@@ -33,7 +33,13 @@ test('all 40 profile maps are stable across 20 seeds with valid graph incidence 
    if(p.capabilities.samples){
      assert.equal(a.public.surveySites.length,seats>4?8:6);
      assert.equal(a.public.surveyBasins.length,seats>4?2:1);
-     for(const site of a.public.surveySites){assert.equal(site.vertices.length,3);assert(!site.edges.some(e=>a.stations.some(x=>x.edge===e)));}
+     for(const site of a.public.surveySites){
+       assert.equal(site.vertices.length,3);assert.equal(site.edges.length,2);assert(!site.edges.some(e=>a.stations.some(x=>x.edge===e)));
+       const [x,y]=site.center, corners=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]].map(([a,b])=>'v'+(x+a)+','+(y+b));
+       assert.deepEqual(corners.filter(v=>v in a.graph.vertices).sort(),site.vertices.toSorted());
+       assert(!a.graph.tiles.some(t=>t.x===x&&t.y===y));
+       assert.deepEqual(corners.map((v,i)=>'e'+[v,corners[(i+1)%6]].sort().join('/')).filter(e=>e in a.graph.edges).sort(),site.edges.toSorted());
+     }
    }
    if(p.capabilities.canyons){assert(a.public.bridgeSites.every(e=>g.edges[e]));assert.equal(a.public.canyonPaths.length,seats>4?3:2);}
    if(p.capabilities.carriers){assert.equal(a.public.carrierOrigins.length,(seats>4?2:1)*3);for(const o of a.public.carrierOrigins)assert.deepEqual(g.edges[o.edge].ends.toSorted(),[o.from,o.to].toSorted());}

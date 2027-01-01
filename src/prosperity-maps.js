@@ -120,9 +120,9 @@ function makeLand(spec,seats,draw){
  if(spec.family==='canyon'&&!large){const c=cells.find(c=>c.number===12);extraRolls[c.id]=[2];}
  return {cells,raw,paths,basins,hubs,posts,extraRolls};
 }
-function stationPlan(raw,cells,draw,large){
+function stationPlan(raw,cells,draw,large,excluded=new Set()){
  const byId=Object.fromEntries(cells.map(c=>[c.id,c])), edges=[...raw.edges.values()];
- const eligible=edges.filter(e=>e.tiles.filter(id=>byId[id].resource!=='open').length===1);
+ const eligible=edges.filter(e=>!excluded.has(e.id)&&e.tiles.filter(id=>byId[id].resource!=='open').length===1);
  const required=large?11:9;
  // Match a representative distinct coastal edge per equally spaced perimeter
  // region. A deterministic shuffled greedy pass avoids sharing station vertices.
@@ -137,28 +137,27 @@ function stationPlan(raw,cells,draw,large){
  if(!chosen)throw Error('Insufficient coastal station positions '+best?.length);
  return chosen.map((e,i)=>({edge:e.id,resource:ports[i]}));
 }
-function surveyPlan(raw,station,large,draw){
- const used=new Set(station.map(s=>s.edge)), perimeter=raw.perimeter.map(e=>raw.edges.get(e)), count=large?8:6;
- const candidates=perimeter.map((e,i)=>[e,perimeter[(i+1)%perimeter.length]]).filter(([a,b])=>!used.has(a.id)&&!used.has(b.id)&&a.ends.some(v=>b.ends.includes(v)));
- let choices=[];
- for(let trial=0;trial<128;trial++){
-   const occupied=new Set(used);choices=[];
-   for(const [a,b] of shuffle(candidates,draw)){if(occupied.has(a.id)||occupied.has(b.id))continue;occupied.add(a.id);occupied.add(b.id);choices.push([a,b]);if(choices.length===count)break;}
-   if(choices.length===count)break;
+// Reserve actual empty coastal hexes which share two sides and exactly
+// three board vertices. Exterior edges are decorative, never graph targets.
+function surveyPlan(raw,cells,large,draw){
+ const count=large?8:6, occupied=new Set(cells.map(c=>c.slot.join(','))), outside=new Set();
+ for(const [x,r] of cells.map(c=>c.slot))for(const [dx,dr] of [[2,0],[-2,0],[1,1],[-1,1],[1,-1],[-1,-1]]){
+   const key=[x+dx,r+dr].join(',');if(!occupied.has(key))outside.add(key);
  }
- // The randomized trading stations may leave shorter gaps; select distinct
- // accessible coastal wedges, even adjacent to a station, if required.
- if(choices.length<count){
-   const occupied=new Set(choices.flatMap(x=>x.map(e=>e.id)));
-   for(let i=0;i<perimeter.length&&choices.length<count;i++){
-     const a=perimeter[i],b=perimeter[(i+1)%perimeter.length];
-     if(occupied.has(a.id)||occupied.has(b.id)||!a.ends.some(v=>b.ends.includes(v)))continue;
-     choices.push([a,b]);occupied.add(a.id);occupied.add(b.id);
-   }
+ const candidates=[...outside].map(key=>{
+   const tile=compileSlots([key.split(',').map(Number)]).tiles[0];
+   return {center:[tile.x,tile.y],edges:tile.sides.filter(e=>raw.edges.has(e)),vertices:tile.corners.filter(v=>raw.vertices.has(v))};
+ }).filter(c=>c.edges.length===2&&c.vertices.length===3);
+ for(let attempt=0;attempt<128;attempt++){
+   const chosen=shuffle(candidates,draw).slice(0,count);
+   const blocked=new Set(chosen.flatMap(c=>c.edges));
+   if(chosen.length!==count||blocked.size!==2*count)continue;
+   let station;
+   try{station=stationPlan(raw,cells,draw,large,blocked);}catch{continue;}
+   const numbers=shuffle([...RULES5.survey.siteNumbers,...(large?RULES5.survey.extensionNumbers:[])],draw);
+   return {station,sites:chosen.map((c,i)=>({id:'survey-'+i,...c,number:numbers[i]}))};
  }
- if(choices.length!==count)throw Error('Insufficient Survey Sites');
- const numbers=shuffle([...RULES5.survey.siteNumbers,...(large?RULES5.survey.extensionNumbers:[])],draw);
- return choices.map(([a,b],i)=>({id:'survey-'+i,edges:[a.id,b.id],vertices:[...new Set([...a.ends,...b.ends])],number:numbers[i]}));
+ throw Error('Cannot place Survey Sites and trading stations without overlap');
 }
 function facilityDetails(cells,raw){
  const details={};
@@ -179,10 +178,10 @@ export function prosperityMap(config,seed){
  const spec=prosperitySpec(config);if(!spec||!Number.isInteger(seed)||seed<0||seed>=2**32||!spec.seats.includes(config.seats))throw Error('Invalid Prosperity map');
  const key=[spec.id,config.seats,seed].join('|');if(cache.has(key))return cache.get(key);
  const seats=config.seats,large=seats>4,draw=stream(seed),d=spec.capabilities.rovers?makeFrontier(spec,seats,draw):makeLand(spec,seats,draw);
- const {cells,raw}=d;const station=stationPlan(raw,cells,draw,large);
+ const {cells,raw}=d;const survey=spec.capabilities.samples?surveyPlan(raw,cells,large,draw):null;const station=survey?.station??stationPlan(raw,cells,draw,large);
  const markers=station.map((v,i)=>({id:'station-'+i,type:'station',target:'edge',at:v.edge,rate:v.resource==='any'?3:2,resource:v.resource}));
  const facilities=facilityDetails(cells,raw);
- const surveySites=spec.capabilities.samples?surveyPlan(raw,station,large,draw):[];
+ const surveySites=survey?.sites??[];
  const adjacentEdges=(path)=>path.slice(1).map((id,i)=>raw.tiles.find(t=>t.id===path[i]).sides.find(e=>raw.edges.get(e).tiles.includes(id)));
  const canyonPaths=d.paths??[],bridgeSites=canyonPaths.flatMap(adjacentEdges);
  // The large horizontal Canyon reaches the map boundary; its final edge is a crossing too.

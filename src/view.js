@@ -97,6 +97,7 @@ const bin = (bundle, hand) =>
 const eye='<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
 let guideSeat=null,inviteDraft="",inviteNotice="",spectatorQueue=[],spectatorNoticeTimer,spectatorRoll=null;
 const glyphs = {
+  Hauler:"M2 7h12v11H2zM14 10h4l4 4v4h-8M17 10v4h5M6 18a2 2 0 1 0 4 0M16 18a2 2 0 1 0 4 0",
   Open:"M3 7l9-5 9 5-9 5ZM3 7v10l9 5 9-5V7M12 12v10M5 10l-3-5m17 5 3-5",
   Secure:"M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v3",
   "Move Rover": "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
@@ -141,7 +142,7 @@ function symbol(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${glyphs[key] ?? glyphs.confirm}"/></svg>`;
 }
 function costArt(type) {
-  if(type==="bridge")return '<img alt="" src="'+sprite("assets/prosperity/bridge.svg")+'">';
+  if(type==="bridge")return '<svg class="bridge-cost-icon" aria-hidden="true" viewBox="0 0 32 32"><g transform="rotate(-22 16 16)" fill="none" stroke="'+(crew[controller?.spectator?(guideSeat??s.active):seat]?.color??"#f58732")+'" stroke-width="2.4" stroke-linecap="round"><path d="M3 12H29M3 20H29M5 12v8M12 12v8M20 12v8M27 12v8"/></g></svg>';
   if(type==="rover") return `<img alt="" src="${sprite("assets/rover.svg")}">`;
   if (type === "road")
     return '<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="2" y="13" width="28" height="6" rx="2" fill="#f58732" stroke="#ffd6a0" transform="rotate(-22 16 16)"/></svg>';
@@ -160,7 +161,7 @@ function guides() {
     rows.map(([heading,copy])=>`<h3>${heading}</h3><p>${copy}</p>`).join("");
   const cards=[["Building costs",build],["Mission",brief],...(usesProgress(s)?[["Development",reference(s,controller?.spectator?s.active:seat)]]:[]),...(s.freight?[["Hauler",haulerGuide(controller?.spectator?s.active:seat)]]:[])];
   put("#guides", cards.map(([name,content],i)=>{
-    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${name==="Development"?icon("research"):name==="Hauler"?prosperityImage("hauler"):symbol(name)}</button>
+    return `<aside class="guide" aria-label="${name}"><button hidden aria-label="Show ${name}" title="Show ${name}">${name==="Development"?icon("research"):name==="Hauler"?symbol("Hauler"):symbol(name)}</button>
       <article><div class="guide-title"><h2>${name}</h2><button aria-label="Close ${name}" title="Close ${name}">${symbol("cancel")}</button></div>
       <div class="guide-copy" tabindex="0">${content}</div></article></aside>`;
   }).join(""));
@@ -353,6 +354,7 @@ function homeScreen(setup = false) {
                   (holder === null ? " unclaimed" : " · " + crew[holder].name);
               }
             }
+            if(changed){const credits=creditNotice(s,next);if(credits)message=credits;}
             s = next;
             render();
           });
@@ -511,6 +513,7 @@ function leave() {
   $("#crew").classList.remove("large");
   delete document.body.dataset.phase;
   delete document.body.dataset.frontier;
+  delete document.body.dataset.prosperity;
   home.hidden = false;
   homeScreen();
 }
@@ -557,12 +560,20 @@ function schedule() {
           " for " +
           bin(t.receive);
       }
+      const credits=creditNotice(before,s);if(credits)message=credits;
       render();
     } catch {
       botFailure = "Opponent paused. Retry or leave via Menu.";
       render();
     }
   }, botDelay(s.phase));
+}
+function creditNotice(before,after){
+  if(!before?.creditStatus||!after?.creditStatus)return "";
+  return after.creditStatus.balances.map((n,id)=>{
+    const change=n-before.creditStatus.balances[id];
+    return change?crew[id].name+" · "+(change>0?"+":"")+change+" Credits · balance "+n:"";
+  }).filter(Boolean).join(" · ");
 }
 function send(action,remaining=[]) {
   if(controller?.spectator)return;
@@ -664,6 +675,7 @@ function send(action,remaining=[]) {
         )?.edge;
       message = unit ? "Station exchange complete" : "Supply exchange complete";
     }
+    const credits=creditNotice(old,result);if(credits)message=credits;
     locked = !difficulty && next !== seat && result.phase !== "finished";
     seat = difficulty ? 0 : next;
     s = locked ? controller.view(null) : result;
@@ -863,7 +875,7 @@ function header() {
   });
   content += btn("Building costs", () => visitGuide(0)) + btn("Mission", () => visitGuide(1));
   if(usesProgress(s))content+=btn(icon("research"),()=>visitGuide(2),false,"","Development");
-  if(s.freight)content+=btn(prosperityImage("hauler"),()=>visitGuide(usesProgress(s)?3:2),false,"","Hauler");
+  if(s.freight)content+=btn(symbol("Hauler"),()=>visitGuide(usesProgress(s)?3:2),false,"","Hauler");
   if(!controller.spectator&&controller.remote&&controller.canInviteSpectator)
     content+=btn("Invite spectator",()=>{menu="invite-spectator";inviteDraft=inviteNotice="";render();});
   if (menu === "leave")
@@ -1779,6 +1791,7 @@ function nextSpectatorEvent(){
 }
 function renderSpectator(){
   document.body.toggleAttribute("data-frontier",frontier(s));
+  document.body.toggleAttribute("data-prosperity",prosperity(s));
   document.body.toggleAttribute("data-spectator",true);
   handlers=[];
   const strip=$("#crew"),scroll=strip.scrollLeft;
@@ -1792,6 +1805,7 @@ function renderSpectator(){
     }
   }
   updateHaulerGuide(guideSeat??s.active);
+  $("#guides .bridge-cost-icon g")?.setAttribute("stroke",crew[guideSeat??s.active].color);
   put("#info",spectatorInfo());
   put("#selector");put("#panel");put("footer");
   spectatorQueue.push(...controller.takeEvents());
@@ -1811,6 +1825,7 @@ function render() {
   if(controller?.spectator)return renderSpectator();
   clearChitNote();
   document.body.toggleAttribute("data-frontier",frontier(s));
+  document.body.toggleAttribute("data-prosperity",prosperity(s));
   if(usesProgress(s)){
     const guide=$("#guides .guide:nth-child(3) .guide-copy");
     if(guide&&!locked){
@@ -1926,7 +1941,7 @@ homeScreen(testTable);
 // panels, card rail and map rendering as the prior game types.
 
 function prosperityImage(name){return '<img alt="" draggable="false" src="'+sprite("assets/prosperity/"+name+".png")+'">';}
-function creditArt(n){return '<span class="credits-art">'+prosperityImage("credits")+'<b>'+n+'</b></span>';}
+function creditArt(n){return '<span class="credits-art"><b>'+n+'</b>'+prosperityImage("credits")+'</span>';}
 function prosperityAssets(id){
  let x="";
  if(s.creditStatus)x+=" · "+s.creditStatus.balances[id]+" Credits"+(s.creditStatus.wealth[id]?" · "+s.creditStatus.wealth[id]:"");
@@ -2037,9 +2052,12 @@ function prosperityInfo(){
     p5Buttons(options.filter(a=>!a.edge||a.edge===selection),a=>a.resource?label(a.resource):a.victim!==undefined?crew[a.victim].name:sampleNames[a.reward],a=>a.resource?stack(a.resource,1):a.victim!==undefined?avatar(a.victim):sampleIcon(a.reward))+close();
  }
  if(mode==="contamination")return "Transfer Contaminated Sample"+p5Buttons(allType("transferContamination"),a=>"Transfer to "+crew[a.victim].name,a=>avatar(a.victim))+close();
- if(mode==="credits")return "Credits · "+s.creditStatus.balances[seat]+
-   p5Buttons(allType("creditBuy"),a=>"Buy "+label(a.resource)+" for 2 Credits",a=>stack(a.resource,1))+
-   p5Buttons(allType("creditExchange"),a=>"Exchange "+a.rate+" "+label(a.resource)+" for a Credit",a=>bin({[a.resource]:a.rate})+creditArt(1))+close();
+ if(mode==="credits"){
+   const buy=allType("creditBuy"),exchange=allType("creditExchange");
+   return (buy.length?'<span class="credit-action-label">Buy resources · 2 Credits</span>'+buy.map(a=>btn(stack(a.resource,1),()=>send(a),false,"effect-card","Buy "+label(a.resource)+" for 2 Credits")).join(""):"")+
+     (exchange.length?'<span class="credit-action-label">Exchange resources for Credits</span>'+exchange.map(a=>btn(bin({[a.resource]:a.rate})+creditArt(1),()=>send(a),false,"credit-exchange","Exchange "+a.rate+" "+label(a.resource)+" for a Credit")).join(""):"")+
+     (!buy.length&&!exchange.length?"No Credit transactions available":"")+close();
+ }
  if(mode==="hauler")return "Hauler · Level "+s.freight.haulers[seat].level+" / 5"+(has("freightUpgrade")?bin(s.freight.haulers[seat].nextUpgrade)+btn(prosperityImage("hauler"),()=>send(legal("freightUpgrade")),false,"primary","Upgrade Hauler"):"")+close();
  if(mode==="invasionDeploy")return "Deploy Guardian · Choose Guardian Post edge"+p5Buttons(s.actions.filter(a=>a.type==="invasionDeploy"&&a.edge===selection),()=> "Deploy Guardian",()=>icon("deploy"))+close();
  if(mode==="invasionEdge")return "Guardian"+p5Buttons(s.actions.filter(a=>a.edge===selection&&["invasionReady","invasionPromote"].includes(a.type)),a=>a.type==="invasionReady"?"Ready Guardian":"Promote Guardian",a=>icon(a.type==="invasionReady"?"ready":"promote"))+close();

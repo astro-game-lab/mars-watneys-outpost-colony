@@ -37,3 +37,28 @@ test('standalone card purchase deploys at Guardian Post, movement exits Post and
  s=cmd(s,0,a);assert(!post.has(a.to));
  s=cmd(s,0,legal(s,0).find(a=>a.type==='invasionFinish'));assert.equal(s.phase,'roll');assert.equal(s.active,1);
 });
+test('Occupation credits update the actual recipient immediately on card, exchange and battle loss',()=>{
+ let s=make(),m=prosperityMap(s.config,s.layout);
+ s.active=0;s.phase='action';s.turn=1;s.deck=['betrayal'];
+ for(const k of ['O','F','W']){s.players[0].hand[k]=1;s.bank[k]--;}
+ s=cmd(s,0,{type:'buy'});
+ assert.equal(project(s,0).creditStatus.balances[0],2);
+ assert.deepEqual(project(s,null).creditStatus.balances,[2,0,0]);
+ while(s.phase==='prosperity')s=cmd(s,0,legal(s,0)[0]);
+ assert.equal(s.scenario.credits.balances[0],2);
+ s.players[0].hand.F=4;s.bank.F-=4;
+ s=cmd(s,0,legal(s,0).find(a=>a.type==='creditExchange'&&a.resource==='F'&&a.rate===4));
+ assert.equal(project(s,0).creditStatus.balances[0],3);
+ s=cmd(s,0,legal(s,0).find(a=>a.type==='creditBuy'&&a.resource==='P'));
+ assert.equal(project(s,0).creditStatus.balances[0],1);
+ for(const t of Object.keys(s.scenario.invasion.occupation))delete s.scenario.invasion.occupation[t];
+ const t=m.graph.tiles.find(t=>m.public.occupationSites.includes(t.id));
+ s.scenario.invasion.occupation[t.id]=1;
+ const e=t.sides.find(k=>{const [a,b]=m.graph.edges[k].ends.map(v=>m.graph.vertices[v]);return a.x===b.x;});
+ const other=t.sides.find(k=>k!==e);
+ s.scenario.invasion.guardians={[e]:{owner:0,rank:1,ready:false},[other]:{owner:1,rank:1,ready:false}};
+ resolveBattles(s,n=>0);
+ assert.equal(s.scenario.invasion.captured[0],1);
+ assert.equal(project(s,0).creditStatus.balances[0],4);
+ assert.ok(project(s,1).creditStatus.balances[1]>=3);
+});

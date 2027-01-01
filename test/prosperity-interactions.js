@@ -8,14 +8,14 @@ import {chooseBot} from '../src/bot.js';
 import {decision,advance,emptyTurn} from '../src/schedule.js';
 import {seeded} from './scenario.js';
 const cases={};
-const desired=['sampleRedeem','bridge','creditBuy','carrierBid','carrierPlace','invasionDeploy','invasionMove','freightMove','freightUpgrade','freightObstacle'];
+const desired=['sampleRedeem','bridge','road','creditBuy','creditExchange','carrierBid','carrierPlace','invasionDeploy','invasionMove','freightMove','freightUpgrade','freightObstacle'];
 for(const id of ['field-survey','canyons','trade-routes','marauder-invasion','freight','marauder-siege','economic-supremacy']){
- const rng=seeded(83),draw=seeded(203);let s=createIsolatedV5({gameType:'prosperity',scenarioId:id,seats:3,mode:'variable',rulesetVersion:1,mapRevision:2026},draw),memory=emptyTurn(),active=s.active;
+ const rng=seeded(83),draw=seeded(203);let s=createIsolatedV5({gameType:'prosperity',scenarioId:id,seats:3,mode:'variable',rulesetVersion:1,mapRevision:id==='field-survey'?2027:2026},draw),memory=emptyTurn(),active=s.active;
  while(s.phase!=='finished'&&s.revision<5000){
   const actor=decision(s),view=project(s,actor);
   if(active!==s.active){memory=emptyTurn();active=s.active;}
   for(const type of desired)if(!cases[type]){
-   const action=view.actions.find(a=>a.type===type&&(type!=='sampleRedeem'||a.reward==='supply')&&(type!=='carrierBid'||a.oxygen===0&&a.food===0)&&(type!=='invasionMove'||!a.boost&&!a.displace));
+   const action=view.actions.find(a=>a.type===type&&(type!=='sampleRedeem'||a.reward==='supply')&&(type!=='carrierBid'||a.oxygen===0&&a.food===0)&&(type!=='invasionMove'||!a.boost&&!a.displace)&&(type!=='road'||id==='trade-routes'&&s.phase==='action')&&(type!=='creditExchange'||id==='marauder-invasion'));
    if(action)cases[type]={view,actor,action,id};
   }
   const a=chooseBot(view,actor,'Medium',memory,()=>rng(100000)/100000);s=step(s,{version:5,id:'interaction'+s.revision,actor,revision:s.revision,action:a},draw);memory=advance(memory,a);
@@ -41,6 +41,11 @@ try{
    await page.goto((await worker.ready).origin);await page.click('#solo');await page.click('#home .primary');await page.waitForSelector('#map .terrain');
    const button=async name=>page.getByRole('button',{name,exact:true}).first().click();
    const map=async id=>page.locator('[data-id="'+id+'"]').first().press('Enter');
+   await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),cases.sampleRedeem);
+   const site=page.locator('.chit[data-chit=survey-site]').first();await site.press('Enter');
+   const note=page.locator('.chit-note');assert.ok(await note.isVisible());assert.ok((await note.boundingBox()).y<900);
+   assert.ok((await note.textContent()).includes('Survey Site'));
+   assert.equal(await page.locator('.survey-hex').count(),6);
    const labels={P:'Power',M:'Materials',W:'Water',O:'Oxygen',F:'Food'};
    for(const [type,{actor,view,action:a,id}] of Object.entries(cases)){
     await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view,actor});
@@ -52,7 +57,19 @@ try{
      }
      await button(labels[a.resource]);
     }else if(type==='bridge'){await map(a.edge);await button('Build a Bridge');}
-    else if(type==='creditBuy'){await button('Credits '+view.creditStatus.balances[actor]);await button('Buy '+labels[a.resource]+' for 2 Credits');}
+    else if(type==='road'){
+      await map(a.edge);
+      const price=page.locator('#info .route-price');assert.equal(await price.count(),1);
+      assert.match(await price.evaluate(e=>getComputedStyle(e).display),/flex$/);
+      const height=await page.locator('#info').boundingBox();assert.ok(height.height<85,'Road panel single row');
+      await button('Build Road');
+    }else if(type==='creditBuy'||type==='creditExchange'){
+      await button('Credits '+view.creditStatus.balances[actor]);
+      const label=type==='creditBuy'?'Buy '+labels[a.resource]+' for 2 Credits':'Exchange '+a.rate+' '+labels[a.resource]+' for a Credit';
+      const ctrl=page.getByRole('button',{name:label,exact:true});assert.ok(await ctrl.isVisible());
+      assert.ok(await ctrl.evaluate(e=>e.scrollWidth<=e.clientWidth+4),'Credit action fits');
+      await ctrl.click();
+    }
     else if(type==='carrierBid')await button('Pass');
     else if(type==='carrierPlace'){await map(a.edge);await button('Place Carrier');}
     else if(type==='invasionDeploy'){await button('Deploy Guardian');await map(a.edge);await button('Deploy Guardian');}

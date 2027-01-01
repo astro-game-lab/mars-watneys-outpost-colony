@@ -1156,7 +1156,7 @@ body[data-phase] #crew.large.compact {
 @media (prefers-reduced-motion:reduce) { .fog-reveal { opacity:0; animation:none;opacity:0 } }
 body[data-frontier] #info { flex-wrap:nowrap; justify-content:safe center; overflow-x:auto }
 body[data-frontier] #info > * { flex-shrink:0 }
-body[data-frontier] #info .route-price { display:inline-flex;gap:4px;align-items:center }
+ #info .route-price { display:inline-flex;gap:4px;align-items:center }
 body[data-frontier] #info button img { width:32px;height:32px }
 #info .route-art { display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px }
 #info .route-art > :is(img,svg) { width:44px;height:44px;object-fit:contain }
@@ -1397,3 +1397,13 @@ body[data-spectator] #info{min-height:34px}
 .sample-reward small{font-size:12px;color:#ffd5a0}
 .hauler-guide>img{max-width:90px;max-height:65px;object-fit:contain}
 .hauler-guide .unit{display:inline-block}
+
+/* Shared Prosperity action panels preserve the existing single-row layout. */
+body[data-prosperity] .info-dock {display:block;position:relative;flex:none}
+body[data-prosperity] #info {flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}
+body[data-prosperity] #info > * {flex-shrink:0}
+.credits-art {display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1}
+.credit-holder {margin-inline-start:12px}
+body[data-phase] .credits-art img {width:40px;height:32px;object-fit:contain}
+#info .credit-exchange {display:inline-flex;align-items:center;gap:5px;width:auto;min-width:0;flex:none;background:transparent;border:0;box-shadow:none}
+#info .credit-action-label {white-space:nowrap}

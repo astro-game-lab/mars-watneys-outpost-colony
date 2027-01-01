@@ -710,6 +710,7 @@ export class Match extends DurableObject {
     });
   }
   #apply(room, actor, b, op) {
+    if(room.config.gameType==="prosperity"&&room.config.scenarioId==="field-survey"&&room.config.mapRevision!==2027)return fail(409,"Field Survey map updated; start a new game.");
     const now = Date.now(),
       humans = room.members.length;
     const row = this.sql.exec("SELECT data FROM snapshot").toArray()[0];

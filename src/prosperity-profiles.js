@@ -26,10 +26,10 @@ const make = (id,name,goal,family,features,options={}) => ({
   region:options.region??'all', source:options.source??family, ...options
 });
 export const prosperityScenarios=freeze([
-  make('field-survey','Field Survey',10,'survey',survey),
+  make('field-survey','Field Survey',10,'survey',survey,{mapRevision:2027}),
   make('canyons','Canyons',10,'canyon',canyon),
   make('trade-routes','Trade Routes',12,'carriers',carrier),
-  make('marauder-invasion','Marauder Invasion',12,'invasion',invasion),
+  make('marauder-invasion','Occupation',12,'invasion',invasion),
   make('freight','Freight',13,'freight',freight),
   make('marauder-siege','Marauder Siege',13,'invasion',{...invasion,...advanced,raid:false,landPirate:false}),
   make('economic-supremacy','Economic Supremacy',15,'freight',{...freight,...advanced,longest:false,landPirate:false}),

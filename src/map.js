@@ -234,7 +234,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     return [a.edge || a.vertex || a.tile];
   }));
   const sentinel=(r,count)=>'<circle r="'+r+'" fill="#101a22" stroke="#b7bec2" stroke-width="2"/>'+stamp("assets/sentinel.svg",r*1.9)+(count?'<g transform="translate('+r*.72+' '+r*.72+')"><circle r="11" fill="#0e1a24" stroke="#ffc78c" stroke-width="1.5"/><text y="5" font-size="15" fill="white">'+count+'</text></g>':"");
-  let inspections="";
+  let inspections="",facilityChits="";
   function inspectTarget([x,y],kind,description,r=20){
     inspections+=`<circle cx="${x}" cy="${y}" r="${r}" tabindex="0" role="button" class="chit" data-chit="${kind}" aria-label="${description}"/>`;
   }
@@ -364,14 +364,15 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       const facility=p5.facilitySites?.[id]?.type||(p5.logisticsHubs?.includes(id)?"logistics":p5.guardianPosts?.includes(id)?"guardian-post":p5.surveyBasins?.some(b=>b.id===id)?"survey-basin":null);
       const names={mine:"Mine",foundry:"Foundry",assembly:"Assembly Plant",logistics:"Logistics Hub","guardian-post":"Guardian Post","survey-basin":"Survey Basin"};
       if(facility){
-        const name=names[facility],labelW=Math.min(120,Math.max(66,name.length*7.1));
-        art+=group(coords(t),'<g class="prosperity-facility">'+stamp("assets/prosperity/"+facility+".png",104,-7)+
-          '<rect x="'+(-labelW/2)+'" y="37" width="'+labelW+'" height="19" rx="4" fill="#293039" stroke="#d4b9a5" stroke-width="1"/><text y="51" font-size="13" fill="#fff">'+name+'</text></g>');
+        const name=names[facility],small=!!p5.facilitySites?.[id];
+        const body=small?'<circle r="24" fill="#182632" stroke="#d4b9a5" stroke-width="2"/>'+stamp("assets/prosperity/"+facility+".png",42):stamp("assets/prosperity/"+facility+".png",108);
+        const piece=group(coords(t),'<g class="prosperity-facility" data-facility="'+facility+'">'+body+'</g>');
+        if(small)facilityChits+=piece;else art+=piece;
         if(facility==="survey-basin"){
           const numbers=p5.surveyBasins.find(x=>x.id===id).numbers;
           art+=group(coords(t),numbers.map((n,i)=>group([(i-(numbers.length-1)/2)*27,-40],'<circle r="12" fill="#fff1d0" stroke="#362423" stroke-width="1.5"/><text y="5" font-size="15" fill="#221e1b">'+n+'</text>')).join(""));
         }
-        if(!targets.has(p5.facilitySites?.[id]?.center))inspectTarget(coords(t),facility,name+" · "+(facility==="survey-basin"?"Samples on "+p5.surveyBasins.find(x=>x.id===id).numbers.join(", "):facility==="logistics"?"Carrier route origin":facility==="guardian-post"?"Guardian deployment facility":"Hauler cargo pickup or delivery"),28);
+        if(!targets.has(p5.facilitySites?.[id]?.center))inspectTarget(coords(t),facility,name+" · "+(facility==="survey-basin"?"Samples on "+p5.surveyBasins.find(x=>x.id===id).numbers.join(", "):facility==="logistics"?"Carrier route origin":facility==="guardian-post"?"Guardian deployment facility":"Hauler cargo pickup or delivery"),small?24:45);
       }
       if(p5.extraRolls?.[id]?.length){
         art+=group(offset(coords(t),31,-26),'<circle r="13" fill="#fff1d0" stroke="#362423" stroke-width="1.5"/><text y="5" font-size="16" fill="#221e1b">'+p5.extraRolls[id][0]+'</text>');
@@ -379,7 +380,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       if(invaded){
         const at=offset(coords(t),42,-31);
         art+=group(at,'<g class="invasion-marker"><circle r="17" fill="#142330" stroke="#c8bab0" stroke-width="2"/>'+stamp("assets/marauder.webp",27)+'<circle cx="13" cy="13" r="9" fill="#172632" stroke="#eac4a0"/><text x="13" y="17" font-size="12" fill="white">'+invaded+'</text></g>');
-        inspectTarget(at,"marauder",invaded+" Marauders"+(invaded>=3?" · Conquered; production is blocked":""),17);
+        inspectTarget(at,"marauder",invaded+" Marauders"+(invaded>=3?" · Conquered; production is blocked":" · Produces normally"),17);
       }
     }
     if(infected){
@@ -419,10 +420,12 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     fills+='<g class="canyon-track" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'" stroke="#684637" stroke-opacity=".58" stroke-width="11"/><path d="'+d+'" stroke="#b58b6e" stroke-opacity=".7" stroke-width="5"/></g>';
   }
   if(p5?.surveySites)for(const site of p5.surveySites){
-    const ends=site.vertices.map(point),center=[ends.reduce((n,p)=>n+p[0],0)/3,ends.reduce((n,p)=>n+p[1],0)/3];
-    const length=Math.hypot(...center)||1,at=[center[0]+center[0]/length*31,center[1]+center[1]/length*31];
-    include(at,31,31);fills+=group(at,stamp("assets/prosperity/survey-site.png",54)+'<circle r="13" fill="#f8e5bd" stroke="#40302a" stroke-width="1.5"/><text y="4.5" font-size="16" fill="#201a18">'+site.number+'</text>');
-    inspectTarget(at,"survey-site","Survey Site · Rolls "+site.number+" produce Samples",21);
+    const [x,y]=site.center;
+    const at=coords({x,y}),corners=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]].map(([a,b])=>coords({x:x+a,y:y+b}));
+    include(at,78,90);
+    fills+='<polygon class="survey-hex" points="'+corners.join(" ")+'" fill="#52605b" fill-opacity=".55" stroke="#4c4c4c" stroke-width="2"/>';
+    art+=group(at,stamp("assets/prosperity/survey-site.png",108)+'<circle r="24" fill="#fff1d0" stroke="#362423" stroke-width="2"/><text y="4" font-size="24" fill="'+([6,8].includes(site.number)?'#a82216':'#201a18')+'">'+site.number+'</text>'+Array.from({length:6-Math.abs(7-site.number)},(_,j)=>'<circle cx="'+((j-(5-Math.abs(7-site.number))/2)*7)+'" cy="11" r="2.4" fill="'+([6,8].includes(site.number)?'#a82216':'#201a18')+'"/>').join(""));
+    inspectTarget(at,"survey-site","Survey Site · Rolls "+site.number+" produce Samples",45);
   }
   oldFog.set(map,{profile:s.config.profileId,revision:s.revision,fog});
   // Draw each shared boundary once, behind roads and structures.
@@ -610,6 +613,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
           (any ? `<text y="5" font-size="${inset?11:15}" fill="white">3:1</text>` : stamp(resourceFile(k),inset?19:28)),
       );
   });
+  art+=facilityChits;
   if(s.freight)for(const h of s.freight.haulers)if(h.position&&graph.vertices.has(h.position)){
     const same=s.freight.haulers.filter(x=>x.position===h.position);
     const shift=same.length>1?[(same.indexOf(h)-(same.length-1)/2)*17,-17]:s.buildings[h.position]?[22,-19]:[0,0];
@@ -651,12 +655,12 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       tile.onblur = () => paint();
     }
   }
-  if (raid && map.isConnected) {
-    const route = map.querySelector(".raid-route").getBBox();
+  if ((raid || s.freight) && map.isConnected) {
+    const route = map.querySelector(".raid-route")?.getBBox();
     // Use the actual visual artwork (including station pads), not a symmetric
     // pan safety rectangle. Keep the same gutter on both sides of the board.
     const picture = map.firstElementChild.getBBox();
-    bounds.guides = {left:Math.min(route.x,picture.x), right:picture.x+picture.width};
+    bounds.guides = {left:Math.min(route?.x??picture.x,picture.x), right:picture.x+picture.width};
   }
   return bounds;
 }

@@ -9,7 +9,7 @@ Primary rules: [2025 standalone pp.9–24](https://www.catan.com/sites/default/f
 | Field Survey | 10 | 10 | 10 | 10 | Standard board; seeded shuffled Basin in inner 7 or 14 slots. Second Basin with rolls 4/10 for large. 6 or 8 coastal survey sites. |
 | Canyons | 10 | 10 | 10 | 10 | 2/3 fixed canyon systems in standard layout, seeded remaining terrain, 2 swamps. |
 | Trade Routes | 12 | 12 | 12 | 12 | One fixed central Logistics Hub or two on inner portion of larger layout. |
-| Marauder Invasion | 12 | 12 | 12 | 12 | One/two Posts, fixed barren/number positions and independent shuffled coastal/inner resource inventory. |
+| Occupation | 12 | 12 | 12 | 12 | One/two Posts, fixed barren/number positions and independent shuffled coastal/inner resource inventory. |
 | Freight | 13 | 13 | 13 | 13 | Three/seven facilities; large board 37 hexes. |
 | Marauder Siege | 13 | 13 | 13 | 13 | Invasion map plus ranked Guardians and progress; no regular raid. |
 | Economic Supremacy | 15 | 15 | 15 | 15 | Freight map plus progress/raid, not normal terrain pirate. |
@@ -36,3 +36,5 @@ Three stacks each 12 tokens (+6 per stack in large), equal quantities of two car
 
 ## Template encoding
 Board data are authored in row-major Colony lattice coordinates; generate IDs from integer geometry rather than copying source graphics. For small survey/canyons/carriers/invasion/freight use 3/4/5/4/3 rows; large survey/canyons/carriers/invasion use 3/4/5/6/5/4/3; large freight 4/5/6/7/6/5/4. Use exact numbered source diagrams, terrain pools, neutral target locations and constrained placement. Small and large map definitions and validation in `src/prosperity-maps.js`. For 5–6 combined Frontier the explicitly documented adaptation adds facilities/hubs to existing larger maps using chosen locations and reassigns/removes corresponding production discs without changing regional membership for original productive tiles. All asset files are original approved Colony artwork, hashed in `docs/prosperity-assets.sha256`.
+
+RC2: Field Survey map revision 2027 places each Survey Site in a real outside hex sharing exactly two edges/three vertices; exterior edges are decorative. Start a new Field Survey game after RC1.

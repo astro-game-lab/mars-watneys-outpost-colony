@@ -86,7 +86,7 @@ export function projectSpectator(s){
   if(prosperity(s)){
     const g=p.prosperityGeometry;
     out.prosperityGeometry={
-      surveySites:g.surveySites.map(v=>({...pick(v,["id","number"]),edges:list(v.edges),vertices:list(v.vertices)})),
+      surveySites:g.surveySites.map(v=>({...pick(v,["id","number"]),center:list(v.center),edges:list(v.edges),vertices:list(v.vertices)})),
       surveyBasins:g.surveyBasins.map(v=>({...pick(v,["id"]),numbers:list(v.numbers)})),
       canyonPaths:g.canyonPaths.map(list),bridgeSites:list(g.bridgeSites),extraRolls:dictionary(g.extraRolls,list),
       logisticsHubs:list(g.logisticsHubs),carrierOrigins:g.carrierOrigins.map(v=>pick(v,["edge","from","to","hub"])),

@@ -5,6 +5,8 @@ import { homeFeed, layoutField, soloName, showGuest } from "./online.js";
 import { solo } from "./solo.js";
 import { levels, botNames } from "./bot.js";
 import { colors, colorNames } from "./art.js";
+// Preserve the boot label before any Home screen is rebuilt.
+const releaseLabel = typeof document === "undefined" ? "" : document.querySelector("#home .landing small")?.textContent ?? "";
 // Retire the two pre-live game keys without touching guest identity.
 try {
   localStorage.removeItem("colony.solo");
@@ -32,10 +34,11 @@ function team(profile, seats, game) {
 export function soloHome(root, begin, live) {
   function landing() {
     root.innerHTML =
-      '<form class="solo landing"><small>ASTRO GAME LAB · 1.5.2</small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
+      '<form class="solo landing"><small></small><h1>Mars: Watney\'s Outpost - <em>Colony</em></h1><p>Build your Martian outpost.</p>' +
       '<section id="inbox" aria-live="polite"></section>' +
       '<button id="solo" type="button" class="primary">Play solo</button> <button type="button" id="create">Start multiplayer game</button> <button type="button" id="join">Join multiplayer game</button> <button type="button" id="watch">Watch multiplayer game</button> ' +
       "</form>";
+    root.querySelector(".landing small").textContent = releaseLabel;
     const tools = document.querySelector("#tools");
     const bar = document.querySelector("#crew");
     const stop = homeFeed(root.querySelector("#inbox"), (intent) =>

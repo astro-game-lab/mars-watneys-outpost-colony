@@ -1,5 +1,10 @@
-import { mkdir, copyFile, rm } from "node:fs/promises";
+import { mkdir, copyFile, rm, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+const {version} = JSON.parse(await readFile("package.json", "utf8"));
+const entry = await readFile("index.html", "utf8");
+if (!entry.includes(`<small>ASTRO GAME LAB · ${version}</small>`)) {
+  throw new Error("Home boot version must match package.json");
+}
 const files = [
   "index.html",
   "style.css",

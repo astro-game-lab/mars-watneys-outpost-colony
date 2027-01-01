@@ -1,3 +1,7 @@
+## 1.6.0 RC2
+
+- Owner acceptance: correct Home version; resource-style Survey Site hexes; Occupation renamed; restored approved medium-fidelity sprites and inspectable unlabelled special facilities; Freight guides and facility chits; bridge cost and menu icons; Credits and shared action-panel layout; targeted balance and rendering regression coverage.
+
 # 1.6.0-rc.1 — Prosperity
 
 - Add Prosperity and its ten standalone and combined scenarios for 3–6 players.

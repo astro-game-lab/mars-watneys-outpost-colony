@@ -82,6 +82,14 @@ try{
      await panel.locator(".ask").click();
      await host.locator("#selector button").nth(2).click();
      assert.ok(await trade.isEnabled());
+     for(const selector of ['footer .trade-art','#panel .trade-art']){
+       const artwork=host.locator(selector);
+       assert.equal(await artwork.locator('path').count(),1);
+       assert.equal(await artwork.locator('rect').count(),0);
+       assert.equal(await artwork.locator('path').getAttribute('d'),"M7 22H37 M15 14L7 22L15 30 M29 14L37 22L29 30");
+       assert.equal(await artwork.locator('path').evaluate(p=>getComputedStyle(p).strokeWidth),'1.8px');
+       assert.equal(await artwork.getAttribute('viewBox'),'0 0 44 44');
+     }
      const metrics=await host.evaluate(()=>["footer","#panel"].map(id=>{
        const svg=document.querySelector(id+" .trade-art"),r=svg.getBoundingClientRect();
        const b=svg.parentElement.getBoundingClientRect(),style=getComputedStyle(svg);
@@ -95,7 +103,10 @@ try{
      assert.deepEqual(confirm.slice(0,6),[44,44,"rgb(37, 26, 20)","rgb(255, 199, 140)",44,44]);
      assert.ok(confirm.slice(6).every(d=>d<0.1));
      assert.equal((await panel.boundingBox()).height,height);
-     if(process.env.SHOTS)await panel.screenshot({path:process.env.SHOTS+"/"+engine.name()+width+".png"});
+     if(process.env.SHOTS){
+       await panel.screenshot({path:process.env.SHOTS+"/"+engine.name()+width+"-panel.png"});
+       await host.locator('footer').screenshot({path:process.env.SHOTS+"/"+engine.name()+width+"-footer.png"});
+     }
      if(width===1440){
        for(let i=0;i<3;i++)await host.locator("#hand button").nth(1).click();
        assert.equal(await panel.locator(".supply svg").evaluate(e=>e.getBoundingClientRect().width),25);

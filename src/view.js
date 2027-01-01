@@ -125,12 +125,8 @@ const glyphs = {
 };
 function symbol(name) {
   if (name === "Trade")
-    return `<svg class="trade-art" viewBox="0 0 44 44" fill="none" stroke="#fcf3e4" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-      <rect x="5" y="8" width="13" height="19" rx="1.5"/>
-      <path stroke-width=".9" d="M12.5 14.5l-3 4h2l-1 3 3-4h-2Z"/>
-      <rect x="26" y="17" width="13" height="19" rx="1.5"/>
-      <path stroke-width=".9" d="M32.5 23.5q-3 4-3 5a3 3 0 0 0 6 0q0-1-3-5Z"/>
-      <path d="M21 10q9-6 13 3m-5-1 5 1 1-5M23 34q-9 6-13-3m5 1-5-1-1 5"/>
+    return `<svg class="trade-art" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <path d="M7 22H37 M15 14L7 22L15 30 M29 14L37 22L29 30"/>
     </svg>`;
   if (name === "Buy card")
     return '<svg class="deckArt" aria-hidden="true" viewBox="0 0 32 32" stroke-linejoin="round"><g stroke="#ffdfab" stroke-width="1.5"><rect x="3" y="6" width="18" height="23" rx="3" fill="#774529" transform="rotate(-10 12 17)"/><rect x="10" y="2" width="19" height="25" rx="3" fill="#25425b"/></g><circle cx="19.5" cy="14.5" r="7.5" fill="#be5030"/><path fill="#fff2c9" d="M19.5 7l2 5 5 .5-4 3.5 1.2 5-4.2-2.8-4.2 2.8 1.2-5-4-3.5 5-.5z"/></svg>';

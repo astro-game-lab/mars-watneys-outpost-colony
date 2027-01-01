@@ -98,7 +98,9 @@ try{
    assert.equal(await button("Roll dice").evaluate(b=>b.getBoundingClientRect().width),88);
    console.log(engine.name(),"aligned profiles",await page.evaluate(()=>window.checkGuides()));
    await page.evaluate(()=>fixture("full"));
-   assert.equal(await page.locator(".trade-art path:last-child").evaluate(p=>getComputedStyle(p).strokeWidth),"1.45px");
+   assert.equal(await page.locator(".trade-art path").evaluate(p=>getComputedStyle(p).strokeWidth),"1.8px");
+   assert.equal(await page.locator(".trade-art path").getAttribute("d"),"M7 22H37 M15 14L7 22L15 30 M29 14L37 22L29 30");
+   assert.equal(await page.locator(".trade-art rect").count(),0);
    for(const width of [1440,1024,721,320,375,430]){
      await page.setViewportSize({width,height:width===1440?900:width===320?568:600});
      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

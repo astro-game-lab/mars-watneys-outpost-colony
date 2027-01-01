@@ -31,7 +31,7 @@ try{
    assert.equal(await viewer.locator("footer").isVisible(),false);
    assert.equal(await viewer.locator("#map .legal").count(),0);
    await viewer.locator("#crew .badge button").first().click();
-   const info=await viewer.locator("#info").innerText();assert.match(info,/\d+ VP cards/);assert.doesNotMatch(info.replace(/\d+ VP cards/,""),/resources|commodities|cards/);
+   const info=await viewer.locator("#info").innerText();assert.match(info,/\d+ VP cards?/);assert.doesNotMatch(info.replace(/\d+ VP cards?/,""),/resources|commodities|cards/);
    await viewer.locator("#crew .badge button").first().click();
    assert.ok(initial.view.prosperityGeometry);
    assert.equal(initial.view.version,5);

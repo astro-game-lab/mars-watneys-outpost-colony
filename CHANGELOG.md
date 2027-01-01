@@ -1,3 +1,10 @@
+## 1.6.0 RC5
+
+- Use correct singular and plural labels for all displayed count nouns, including player and spectator assets, discard instructions, Credits changes, map inspection, votes, cargo, and movement points.
+- Keep identical visible edge-to-edge spacing between bottom hand stacks regardless of card count or type; preserve responsive hand scrolling.
+- Remove extra hover button backgrounds, borders and brightness changes on clickable cards. Keep pointer and keyboard-focus indications and ordinary action-button hover.
+- In the Sample payment panel, show "Selected Resources" between selected Sample cards and the available resource cards once the chosen payment is legal. Display the actual payment total without altering redemption rules.
+
 ## 1.6.0 RC4
 
 - Unify all player holdings at a common 32×44 native face size and fixed, equidistant stack positions.

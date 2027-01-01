@@ -1,3 +1,4 @@
+import {countLabel} from "./count-label.js";
 import {prosperity,caps5,RULES5} from "./prosperity-profiles.js";
 import {usesProgress,v4Spec} from "./v4-profiles.js";
 import {helmet,trackKeys,icon,reference,pretty,advancedCosts,cardDescriptions,raidSummary,marauderCount} from "./advanced.js";
@@ -577,7 +578,7 @@ function creditNotice(before,after){
   if(!before?.creditStatus||!after?.creditStatus)return "";
   return after.creditStatus.balances.map((n,id)=>{
     const change=n-before.creditStatus.balances[id];
-    return change?crew[id].name+" · "+(change>0?"+":"")+change+" Credits · balance "+n:"";
+    return change?crew[id].name+" · "+(change>0?"+":"")+countLabel(change,"Credit")+" · balance "+n:"";
   }).filter(Boolean).join(" · ");
 }
 function send(action,remaining=[]) {
@@ -871,7 +872,7 @@ function header() {
   if(controller.spectator){
     const nickname=document.createElement("span");nickname.id="spectator-nickname";showGuest(nickname,controller.nickname);$("header").append(nickname);
   }
-  else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",controller.spectators+" spectators");tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
+  else if(controller.remote){const tag=document.createElement("span");tag.id="spectator-count";tag.title="Spectators";tag.setAttribute("aria-label",countLabel(controller.spectators,"spectator"));tag.innerHTML=eye;tag.append(String(controller.spectators));$("header").insertBefore(tag,$("#crew"));}
   tools.hidden = !menu;
   $("#menu").setAttribute("aria-expanded", String(!!menu));
   let content = btn("Leave game", () => {
@@ -985,7 +986,7 @@ function projectDock(){
 function fleetReport(s){
   const f=s.fleet,b=f.battle,r=f.raid;
   if(b&&(b.turn===s.turn-1||s.phase==="finished"&&b.turn===s.turn))
-    return crew[b.id].name+" · Armour "+b.power+" vs "+b.die+" · "+(b.lost?b.lost+" lost":f.lanes[b.id].lairs+" defences left");
+    return crew[b.id].name+" · Armour "+b.power+" vs "+b.die+" · "+(b.lost?b.lost+" lost":countLabel(f.lanes[b.id].lairs,"defence")+" left");
   if(!r)return "";
   return "Convoy "+r.power+(r.safe?" · Safe":r.results.map(a=>" · "+crew[a.id].name+" "+(a.result>0?"+1":a.result<0?"−"+a.lost:"tie")).join(""));
 }
@@ -1108,24 +1109,20 @@ function instructions() {
       " · " +
       p.points +
       " VP · " +
-      (Number.isInteger(p.vpCards)?p.vpCards+" VP cards · ":"")+
+      (Number.isInteger(p.vpCards)?countLabel(p.vpCards,"VP card")+" · ":"")+
       (s.projects?.[p.id]?projects[s.projects[p.id].id].name+" · Level "+s.projects[p.id].level+" / 4 · ":"")+
-      (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences · ":"")+
+      (s.fleet?s.fleet.lanes[p.id].armour.length+" Armoured · "+countLabel(s.fleet.lanes[p.id].lairs,"defence")+" · ":"")+
       (s.research?s.research.data[p.id]+" Research data · "+s.research.reserve+" reserve · ":"")+
-      (s.expedition?s.expedition.points[p.id]+" reward VP · "+s.expedition.pending[p.id].length+" pending stations · ":"")+
-      (usesProgress(s)?p.basic+" resources · "+p.commodities+" commodities · "+(s.progress?.[p.id]?.held??0)+" progress cards · "+
+      (s.expedition?s.expedition.points[p.id]+" reward VP · "+countLabel(s.expedition.pending[p.id].length,"pending station")+" · ":"")+
+      (usesProgress(s)?countLabel(p.basic,"resource")+" · "+countLabel(p.commodities,"commodity","commodities")+" · "+countLabel(s.progress?.[p.id]?.held??0,"progress card")+" · "+
         (s.progress?.[p.id]?.awards??[]).map(pretty).join(" ")+
         " · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · ":
-        p.resources+" resources · "+p.development+" cards · ")+
-      (5 - i.habitat - Number(!!s.fleet?.lanes[p.id].lairs)) +
-      " Habitats · " +
-      ((v4Spec(s.config)?.capabilities.outposts??4) - i.base) +
-      " Outposts · " +
-      (15 - i.road) +
-      " Roads · " + (frontier(s)?(15-i.rover)+" Rovers · ":"") +
-      (usesProgress(s)?Object.values(s.units).filter(u=>u.owner===p.id).length:p.played.filter((c) => c === "guardian").length) +
-      " Guardians" +
-      (s.encounters?" · "+s.encounters.counts[p.id]+" Sentinels cleared":"")+(s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+(s.supplyPods?" · "+s.supplyPods.secured[p.id]+" secured Supply Pods":"") +
+        countLabel(p.resources,"resource")+" · "+countLabel(p.development,"card")+" · ")+
+      countLabel(5 - i.habitat - Number(!!s.fleet?.lanes[p.id].lairs),"Habitat") + " · " +
+      countLabel((v4Spec(s.config)?.capabilities.outposts??4) - i.base,"Outpost") + " · " +
+      countLabel(15 - i.road,"Road") + " · " + (frontier(s)?countLabel(15-i.rover,"Rover")+" · ":"") +
+      countLabel(usesProgress(s)?Object.values(s.units).filter(u=>u.owner===p.id).length:p.played.filter((c) => c === "guardian").length,"Guardian") +
+      (s.encounters?" · "+countLabel(s.encounters.counts[p.id],"Sentinel")+" cleared":"")+(s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+(s.supplyPods?" · "+countLabel(s.supplyPods.secured[p.id],"secured Supply Pod"):"") +
       prosperityAssets(p.id)+
       (s.route === p.id ? " · "+award.route : "") +
       (s.army === p.id ? " · Largest Army" : "") +
@@ -1228,7 +1225,7 @@ function instructions() {
   if (s.phase === "start")
     return "Roll for first player · Highest total starts";
   if (s.phase === "discard")
-    return "Discard " + s.owed[seat] + " cards · Tap your hand";
+    return "Discard " + countLabel(s.owed[seat],"card") + " · Tap your hand";
   if (s.phase === "pirate") {
     if (!selection)
       return (
@@ -1737,16 +1734,16 @@ function spectatorInfo(){
   if(mode==="player"&&Number.isInteger(viewedPlayer)){
     const p=s.players[viewedPlayer],i=p.inventory;
     const detail=avatar(p.id)+crew[p.id].name+" · "+p.points+" VP · "+
-      (Number.isInteger(p.vpCards)?p.vpCards+" VP cards · ":"")+
-      (5-i.habitat-Number(!!s.fleet?.lanes[p.id].lairs))+" Habitats · "+((v4Spec(s.config)?.capabilities.outposts??4)-i.base)+" Outposts · "+(15-i.road)+" Roads"+
-      (frontier(s)?" · "+(15-i.rover)+" Rovers":"")+
-      (usesProgress(s)?" · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · "+Object.values(s.units).filter(u=>u.owner===p.id).length+" Guardians"+(s.progress[p.id]?.awards.length?" · "+s.progress[p.id].awards.map(pretty).join(" "):""):" · "+p.played.length+" Guardians")+
+      (Number.isInteger(p.vpCards)?countLabel(p.vpCards,"VP card")+" · ":"")+
+      countLabel(5-i.habitat-Number(!!s.fleet?.lanes[p.id].lairs),"Habitat")+" · "+countLabel((v4Spec(s.config)?.capabilities.outposts??4)-i.base,"Outpost")+" · "+countLabel(15-i.road,"Road")+
+      (frontier(s)?" · "+countLabel(15-i.rover,"Rover"):"")+
+      (usesProgress(s)?" · "+trackKeys.map(k=>pretty(k)+" "+p.tracks[k]).join(" · ")+" · "+p.defender+" defence VP · "+countLabel(Object.values(s.units).filter(u=>u.owner===p.id).length,"Guardian")+(s.progress[p.id]?.awards.length?" · "+s.progress[p.id].awards.map(pretty).join(" "):""):" · "+countLabel(p.played.length,"Guardian"))+
       (s.projects?.[p.id]?" · "+projects[s.projects[p.id].id].name+" level "+s.projects[p.id].level:"")+
-      (s.fleet?" · "+s.fleet.lanes[p.id].armour.length+" Armoured · "+s.fleet.lanes[p.id].lairs+" defences":"")+
+      (s.fleet?" · "+s.fleet.lanes[p.id].armour.length+" Armoured · "+countLabel(s.fleet.lanes[p.id].lairs,"defence"):"")+
       (s.expedition?" · "+s.expedition.points[p.id]+" reward VP":"")+
       (s.research?" · "+s.research.data[p.id]+" Research data":"")+
-      (s.supplyPods?" · "+s.supplyPods.secured[p.id]+" secured Supply Pods":"")+
-      (s.encounters?" · "+s.encounters.counts[p.id]+" Sentinels cleared":"")+
+      (s.supplyPods?" · "+countLabel(s.supplyPods.secured[p.id],"secured Supply Pod"):"")+
+      (s.encounters?" · "+countLabel(s.encounters.counts[p.id],"Sentinel")+" cleared":"")+
       (s.pipeline?" · "+s.pipeline.credits[p.id]+" pipeline VP":"")+
       prosperityAssets(p.id)+(s.route===p.id?" · "+award.route:"")+(s.army===p.id?" · Largest Army":"");
     return '<span class="public-turn">'+detail+close(dismissDetails)+'</span>';
@@ -1760,7 +1757,7 @@ function nextSpectatorEvent(){
   if(e.type==="dice"){
     spectatorRoll=e.roll;
     text=crew[e.roll.actor]?.name+" rolled "+e.roll.dice.join(" + ")+(e.roll.event?" · "+pretty(e.roll.event):"");
-    if(e.roll.raid){const r=e.roll.raid,h=Math.max(...r.force);const leaders=r.force.flatMap((n,i)=>h>0&&n===h?[i]:[]);text="Marauders "+r.attack+" · Defence "+r.defense+" · "+(r.defended?"Repelled":"Breached")+(r.defended&&leaders.length===1?" · "+crew[leaders[0]].name+" +1 VP":"");}
+    if(e.roll.raid){const r=e.roll.raid,h=Math.max(...r.force);const leaders=r.force.flatMap((n,i)=>h>0&&n===h?[i]:[]);text=countLabel(r.attack,"Marauder")+" · Defence "+r.defense+" · "+(r.defended?"Repelled":"Breached")+(r.defended&&leaders.length===1?" · "+crew[leaders[0]].name+" +1 VP":"");}
   }else if(e.type==="award")text=award[e.award.award]+(e.award.holder===null?" unclaimed":" · "+crew[e.award.holder]?.name);
   else if(e.type==="outpostLost")text=crew[e.actor]?.name+" lost an Outpost";
   else if(e.type==="structure"&&e.actor!==null)text=crew[e.actor]?.name+" built "+(structureNames[e.kind]??pretty(e.kind));
@@ -1775,13 +1772,13 @@ function nextSpectatorEvent(){
   else if(e.type==="outbreak")text="Sentinels · "+e.deployed+" deployed · "+e.cleared+" cleared";
   else if(e.type==="convoy")text="Pirate convoy · Power "+e.power+(e.safe?" · Safe stop":"");
   else if(e.type==="contamination")text=crew[e.actor]?.name+" received the Contaminated Sample";
-  else if(e.type==="credits")text=crew[e.actor]?.name+" · "+(e.change>0?"+":"")+e.change+" Credits";
+  else if(e.type==="credits")text=crew[e.actor]?.name+" · "+(e.change>0?"+":"")+countLabel(e.change,"Credit");
   else if(e.type==="carrier")text="A Carrier was placed";
-  else if(e.type==="invasion")text="Marauders · "+e.occupied+" occupied hexes";
+  else if(e.type==="invasion")text="Marauders · "+countLabel(e.occupied,"occupied hex","occupied hexes");
   else if(e.type==="capture")text=crew[e.actor]?.name+" captured "+marauderCount(e.change);
   else if(e.type==="haulerUpgrade")text=crew[e.actor]?.name+" upgraded their Hauler to level "+e.level;
   else if(e.type==="cargoDelivery")text=crew[e.actor]?.name+" delivered cargo · +1 VP";
-  else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?"Rovers lost: "+e.lost:"Defence removed");
+  else if(e.type==="outpostBattle")text=crew[e.id]?.name+" · Pirate Outpost encounter · "+(e.lost?countLabel(e.lost,"Rover")+" lost":"Defence removed");
   currentNotice=text||"";
   spectatorNoticeTimer=setTimeout(()=>{spectatorNoticeTimer=null;currentNotice="";if(controller?.spectator)render();},e.type==="dice"?1600:1000);
 }
@@ -1939,17 +1936,17 @@ function prosperityImage(name){return '<img alt="" draggable="false" src="'+spri
 function creditArt(n){return '<span class="credits-art"><b>'+n+'</b>'+prosperityImage("credits")+'</span>';}
 function prosperityAssets(id){
  let x="";
- if(s.creditStatus)x+=" · "+s.creditStatus.balances[id]+" Credits"+(s.creditStatus.wealth[id]?" · "+s.creditStatus.wealth[id]:"");
+ if(s.creditStatus)x+=" · "+countLabel(s.creditStatus.balances[id],"Credit")+(s.creditStatus.wealth[id]?" · "+s.creditStatus.wealth[id]:"");
  if(s.survey?.contaminatedHolder===id)x+=" · Contaminated Sample · "+s.survey.winTargets[id]+" VP to win";
- if(s.bridges)x+=" · "+Object.values(s.bridges).filter(owner=>owner===id).length+" Bridges";
- if(s.invasion)x+=" · "+s.invasion.captured[id]+(s.invasion.captured[id]===1?" Captured Marauder":" Captured Marauders")+" · "+Object.values(s.invasion.guardians).filter(g=>g.owner===id).length+" deployed Guardians";
- if(s.freight)x+=" · Hauler level "+s.freight.haulers[id].level+" · "+s.freight.haulers[id].delivered+" cargo deliveries";
+ if(s.bridges)x+=" · "+countLabel(Object.values(s.bridges).filter(owner=>owner===id).length,"Bridge");
+ if(s.invasion)x+=" · "+countLabel(s.invasion.captured[id],"Captured Marauder")+" · "+countLabel(Object.values(s.invasion.guardians).filter(g=>g.owner===id).length,"deployed Guardian");
+ if(s.freight)x+=" · Hauler level "+s.freight.haulers[id].level+" · "+countLabel(s.freight.haulers[id].delivered,"cargo delivery","cargo deliveries");
  return x;
 }
 function haulerGuide(id){
  const h=s.freight?.haulers[id];if(!h)return "";
  const next=h.nextUpgrade?Object.entries(h.nextUpgrade).map(([k,n])=>bin({[k]:n})).join(""):"Maximum";
- return '<div class="hauler-guide">'+prosperityImage("hauler")+'<h3>Level '+h.level+' / 5</h3><p>Movement allowance '+RULES5.freight.movement[h.level-1]+' · Remaining '+h.movement+'</p><p>Delivery reward '+h.deliveryReward+' Credits + 1 VP</p><h3>Next upgrade</h3>'+next+'<h3>Current cargo</h3>'+(h.cargo?prosperityImage(h.cargo)+'<p>'+pretty(h.cargo)+' → '+pretty(h.destination)+'</p>':"<p>Empty</p>")+'<p>Delivered: '+h.delivered+'</p></div>';
+ return '<div class="hauler-guide">'+prosperityImage("hauler")+'<h3>Level '+h.level+' / 5</h3><p>Movement allowance '+RULES5.freight.movement[h.level-1]+' · Remaining '+h.movement+'</p><p>Delivery reward '+countLabel(h.deliveryReward,'Credit')+' + 1 VP</p><h3>Next upgrade</h3>'+next+'<h3>Current cargo</h3>'+(h.cargo?prosperityImage(h.cargo)+'<p>'+pretty(h.cargo)+' → '+pretty(h.destination)+'</p>':"<p>Empty</p>")+'<p>Delivered: '+h.delivered+'</p></div>';
 }
 function updateHaulerGuide(id){
  if(!s.freight)return;const guide=$("#guides .guide[aria-label='Hauler']");if(!guide)return;
@@ -1997,7 +1994,7 @@ function sampleSelectionPanel(){
   return [3,2,1].map(value=>{
     const group=tokens.filter(t=>t.value===value);
     return group.length?holdingButton(sampleHolding(group),()=>act(group.at(-1)),false,"sample-choice",
-      prefix+" "+value+"-value Sample"+(group.length>1?" · "+group.length+" cards":"")):"";
+      prefix+" "+value+"-value Sample"+(group.length>1?" · "+countLabel(group.length,"card"):"")):"";
   }).join("");
  };
  put("#selector",available.length?'<span class="sample-choice-label">Choose from your Samples</span>'+grouped(available,chooseSample,"Select"):"");
@@ -2009,9 +2006,11 @@ function sampleSelectionPanel(){
   return;
  }
  const pay=[...p5Selected].sort().join(","),sum=selected.reduce((n,t)=>n+t.value,0);
- const options=allType("sampleRedeem").filter(a=>a.reward===p5Reward&&a.pay===pay);
- put("#panel",'<span class="sample-choice-label">Selected Samples '+sum+" / "+RULES5.survey.rewards[p5Reward]+'</span>'+chosen+
-   options.filter(a=>!a.edge||a.edge===selection).map(a=>a.resource?
+ const options=allType("sampleRedeem").filter(a=>a.reward===p5Reward&&a.pay===pay&&(!a.edge||a.edge===selection));
+ const resourceChoices=options.some(a=>a.resource);
+ put("#panel",'<span class="sample-choice-label">Selected Samples '+sum+"/"+RULES5.survey.rewards[p5Reward]+'</span>'+chosen+
+   (resourceChoices?'<span class="sample-choice-label">Selected Resources</span>':"")+
+   options.map(a=>a.resource?
      holdingButton(resourceHolding(a.resource,1),()=>send(a),false,"sample-choice",label(a.resource)):
      btn(a.victim!==undefined?avatar(a.victim):sampleIcon(a.reward),()=>send(a),false,"primary",a.victim!==undefined?crew[a.victim].name:sampleNames[a.reward])).join("")+close());
 }
@@ -2023,7 +2022,7 @@ function prosperityHand(){
   const sorted=sortedSamples().filter(t=>!selecting||!p5Selected.has(t.id));
   if(sorted.length)x+=holdingButton(sampleHolding(sorted),
     ()=>selecting?chooseSample(sorted.at(-1)):choose("sampleReward"),
-    waiting()||!selecting&&s.phase!=="action","sample-holder",sorted.length+" Sample cards");
+    waiting()||!selecting&&s.phase!=="action","sample-holder",countLabel(sorted.length,"Sample card"));
   if(s.survey.contaminatedHolder===seat)x+=holdingButton(holdingStack("contaminated",[holdingFace("contaminated",prosperityImage("contaminated"))]),
     ()=>choose("contamination"),waiting()||s.phase!=="action","sample-holder","Contaminated Sample");
  }
@@ -2055,7 +2054,7 @@ function prosperityInfo(){
   if(kind==="survey-replace")return prompt+btn(symbol("cancel"),()=>send(legal("sampleReplace",a=>a.token==="pass")),false,"","Pass");
   if(kind==="carrier-bid"){
     const a=legal("carrierBid",a=>a.oxygen===(give.O??0)&&a.food===(give.F??0));
-    return prompt+" · "+count(give)+" votes"+removable(give)+btn(symbol("confirm"),()=>send(a),!a,"primary",count(give)?"Submit bid":"Pass");
+    return prompt+" · "+countLabel(count(give),"vote")+removable(give)+btn(symbol("confirm"),()=>send(a),!a,"primary",count(give)?"Submit bid":"Pass");
   }
   if(kind==="direct-theft")return prompt+takeChoices(s.actions);
   if(kind==="carrier-vote"||kind==="carrier-place")return prompt+(selection?p5Buttons(s.actions.filter(a=>a.edge===selection),()=>kind==="carrier-vote"?"Vote for location":"Place Carrier",()=>prosperityImage("carrier")):"");
@@ -2076,8 +2075,8 @@ function prosperityInfo(){
   }
   if(kind==="freight-move"){
     const h=s.freight.haulers[seat];
-    return "Hauler · "+h.movement+" movement points"+
-      p5Buttons(s.actions.filter(a=>a.type==="freightMove"&&a.to===selection),a=>"Move · "+a.mp+" MP"+(a.toll?" · "+a.toll+" Credits toll":""),a=>'<span>'+a.mp+' MP'+(a.toll?" · "+a.toll+" C":"")+'</span>'+symbol("Move Rover"))+
+    return "Hauler · "+countLabel(h.movement,"movement point")+
+      p5Buttons(s.actions.filter(a=>a.type==="freightMove"&&a.to===selection),a=>"Move · "+a.mp+" MP"+(a.toll?" · "+countLabel(a.toll,"Credit")+" toll":""),a=>'<span>'+a.mp+' MP'+(a.toll?" · "+a.toll+" C":"")+'</span>'+symbol("Move Rover"))+
       (has("freightFood")?btn(bin({F:1})+symbol("confirm"),()=>send(legal("freightFood")),false,"","Spend Food for extra movement"):"")+
       p5Buttons(allType("freightChase"),()=> "Drive off Marauder",()=>spriteImg("assets/marauder.webp"))+
       p5Buttons(s.actions.filter(a=>a.type==="freightRelocateObstacle"&&a.edge===selection),()=> "Relocate Marauder")+
@@ -2087,7 +2086,7 @@ function prosperityInfo(){
  }
  if(mode==="sampleReward"){
   const rewards=[...new Set(allType("sampleRedeem").map(a=>a.reward))];
-  return "Spend Samples"+Object.keys(sampleNames).map(k=>btn(sampleIcon(k)+'<small>'+RULES5.survey.rewards[k]+'</small>',()=>{mode="samplePay";p5Reward=k;p5Selected.clear();render();},!rewards.includes(k),"sample-reward",sampleNames[k]+" · "+RULES5.survey.rewards[k]+" Samples")).join("")+close();
+  return "Spend Samples"+Object.keys(sampleNames).map(k=>btn(sampleIcon(k)+'<small>'+RULES5.survey.rewards[k]+'</small>',()=>{mode="samplePay";p5Reward=k;p5Selected.clear();render();},!rewards.includes(k),"sample-reward",sampleNames[k]+" · "+countLabel(RULES5.survey.rewards[k],"Sample"))).join("")+close();
  }
  if(mode==="samplePay")return sampleNames[p5Reward]+" · Choose payment"+(p5Reward==="road"?" and a highlighted edge":"");
  if(mode==="contamination")return "Transfer Contaminated Sample"+p5Buttons(allType("transferContamination"),a=>"Transfer to "+crew[a.victim].name,a=>avatar(a.victim))+close();

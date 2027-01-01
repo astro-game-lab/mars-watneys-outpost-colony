@@ -1,3 +1,4 @@
+import {countLabel} from "./count-label.js";
 import {usesProgress,v4Spec} from "./v4-profiles.js";
 import {helmet,wall,baseArt,pretty,marauderArt,marauderCount} from "./advanced.js";
 import {projects} from "./rules/projects.js";
@@ -498,7 +499,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
         const fort=l.fort===v;
         const shift=targets.has(v)?[0,-46]:[0,0];
         inspectTarget(offset(point(v),...shift),fort?"outpost":"landing",fort?
-          "Pirate Outpost · "+l.lairs+" defences left. Each victory removes one.":
+          "Pirate Outpost · "+countLabel(l.lairs,"defence")+" left. Each victory removes one.":
           "Landing site · Build your Habitat here on the way to your outpost.");
         shape=group(shift,'<circle r="23" fill="#132231" stroke="'+crew[i].color+'" stroke-width="5"/>'+
           (l.fort===v

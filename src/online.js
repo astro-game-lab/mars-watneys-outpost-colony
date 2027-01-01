@@ -1,3 +1,4 @@
+import {countLabel} from "./count-label.js";
 import {usesProgress} from "./v4-profiles.js";
 import {ledgerFor} from "./profiles.js";
 import {pollDelay} from "./schedule.js";
@@ -223,7 +224,7 @@ export function layoutField(id = "layout") {
 
 const lockIcon='<svg class="private-lock" role="img" aria-label="Private game" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>';
 function gameRows(games,selected,watch=false){
-  return games.map(g=>`<label class="game-row"><input type="radio" name="game" value="${g.id}" ${selected===g.id?"checked":""}><span><span class="host">${g.private?lockIcon:""}${g.host} · <span class="list-live">${g.inviteStatus==="pending"?"Invited":watch?"In progress":"Waiting"}</span></span>${gameName(g.config)}<br><small>${watch?g.config.seats:g.players.length+g.bots.length+"/"+g.config.seats} players · ${layoutName(g.config.mode)}</small></span></label>`).join("")||"<p>No games available</p>";
+  return games.map(g=>`<label class="game-row"><input type="radio" name="game" value="${g.id}" ${selected===g.id?"checked":""}><span><span class="host">${g.private?lockIcon:""}${g.host} · <span class="list-live">${g.inviteStatus==="pending"?"Invited":watch?"In progress":"Waiting"}</span></span>${gameName(g.config)}<br><small>${watch?countLabel(g.config.seats,"player"):g.players.length+g.bots.length+"/"+countLabel(g.config.seats,"player")} · ${layoutName(g.config.mode)}</small></span></label>`).join("")||"<p>No games available</p>";
 }
 export function online(root, back, begin, intent = {}) {
   if(intent.op==="watch"||intent.op==="watch-accept")return watchOnline(root,back,begin,intent);
@@ -347,7 +348,7 @@ export function online(root, back, begin, intent = {}) {
     body.innerHTML =
       `<p>${r.private ? "Invite only" : "Public"} · ${settings(r)}</p>
       ${r.players.map((p) => `<p class="roster">${p.name}<span>${p.name === r.host ? "Host" : p.ready ? "Ready" : "Not ready"}</span></p>`).join("")}
-      ${missing ? `<p>${missing} more player${missing === 1 ? "" : "s"} needed</p>` : ""}` +
+      ${missing ? `<p>${countLabel(missing,"more player")} needed</p>` : ""}` +
       (host
         ? (missing
             ? '<label>Nickname<input maxlength="16" id="invite"></label>' +

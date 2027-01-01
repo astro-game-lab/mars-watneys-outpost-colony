@@ -10,6 +10,7 @@ import {spatial} from '../src/spatial.js';
 import {prosperityMap} from '../src/prosperity-maps.js';
 import {surveyProduction} from '../src/rules/prosperity/survey.js';
 import {projects} from '../src/rules/projects.js';
+import {countLabel} from "../src/count-label.js";
 import {cards} from '../src/art.js';
 installSpatial(spatial);
 import {chooseBot} from '../src/bot.js';
@@ -43,6 +44,11 @@ replacement.scenario.survey.pool=[{id:'replacement-new',value:3}];
 assert.ok(surveyProduction(replacement,site.number,()=>0));
 fixtures.replace={view:project(replacement,0),actor:0};
 assert.ok(fixtures.replace.view.actions.some(a=>a.type==='sampleReplace'&&a.token!=='pass'));
+const payment=createIsolatedV5({gameType:'prosperity',scenarioId:'field-survey',seats:3,mode:'variable',rulesetVersion:1,mapRevision:2027},seeded(203));
+payment.phase='action';payment.active=0;payment.turn=4;
+payment.scenario.survey.hands[0]=[1,2,3].map(value=>({id:'pay-'+value,value}));
+fixtures.payment={view:project(payment,0),actor:0};
+for(const pay of ['pay-1,pay-3','pay-2,pay-3'])assert.ok(fixtures.payment.view.actions.some(a=>a.type==='sampleRedeem'&&a.reward==='supply'&&a.pay===pay));
 const great=create({gameType:'frontier',scenarioId:'great-projects',seats:3,mode:'fixed',rulesetVersion:1,mapRevision:2025},seeded(206));
 fixtures.project={view:project(great,0),actor:0};
 const pod=createIsolatedV4({gameType:'dominion',scenarioId:'deep-frontier',seats:3,mode:'variable',rulesetVersion:1,mapRevision:2021},seeded(207));
@@ -93,7 +99,7 @@ try{
     await page.evaluate(({view,actor})=>window.installSnapshot(view,actor),{view,actor});
     if(type==='sampleRedeem'){
      const sorted=view.survey.mySamples.toSorted((a,b)=>b.value-a.value||a.id.localeCompare(b.id));
-     await button(sorted.length+' Sample cards');await button('Choose supply resource · 4 Samples');
+     await button(countLabel(sorted.length,'Sample card'));await button('Choose supply resource · 4 Samples');
      const target=sorted.filter(t=>a.pay.split(',').includes(t.id));
      const remaining=sorted.slice(),selected=[];
      for(const t of target){
@@ -103,6 +109,16 @@ try{
        assert.equal(await page.locator('#hand [data-resource=samples] .holding-face').count(),remaining.length);
        assert.equal(await page.locator('#panel button[aria-label^="Return"] .holding-face').count(),selected.length);
        assert.equal(await page.locator('.sample-token.chosen').count(),0);
+       const total=sorted.filter(t=>selected.includes(t.id)).reduce((n,t)=>n+t.value,0);
+       const panel=await page.locator('#panel').evaluate(p=>[...p.children].map(c=>c.classList.contains('sample-choice-label')?c.textContent:c.querySelector('.holdings-stack')?.dataset.resource??null));
+       assert.equal(panel[0],`Selected Samples ${total}/4`);
+       const resourceLabel=panel.indexOf('Selected Resources');
+       if(total<4)assert.equal(resourceLabel,-1);
+       else{
+         assert.ok(resourceLabel>1);assert.ok(panel.slice(1,resourceLabel).every(k=>k==='samples'));
+         assert.ok(panel.slice(resourceLabel+1,-1).every(k=>['P','M','O','F','W'].includes(k)));
+         assert.ok(panel.slice(resourceLabel+1,-1).length>0);
+       }
      }
      a=view.actions.find(x=>x.type==='sampleRedeem'&&x.reward===a.reward&&x.resource===a.resource&&x.pay===selected.sort().join(','));
      assert.ok(a);
@@ -125,7 +141,7 @@ try{
     else if(type==='carrierPlace'){await map(a.edge);await button('Place Carrier');}
     else if(type==='invasionDeploy'){await button('Deploy Guardian');await map(a.edge);await button('Deploy Guardian');}
     else if(type==='invasionMove'){await map(a.from);await map(a.to);await button('Move Guardian');}
-    else if(type==='freightMove'){await map(a.to);await button('Move · '+a.mp+' MP'+(a.toll?' · '+a.toll+' Credits toll':''));}
+    else if(type==='freightMove'){await map(a.to);await button('Move · '+a.mp+' MP'+(a.toll?' · '+countLabel(a.toll,'Credit')+' toll':''));}
     else if(type==='freightUpgrade'){await button('Hauler upgrade');await button('Upgrade Hauler');}
     else if(type==='freightObstacle'){await button('Select Marauder '+(a.obstacle+1));await map(a.edge);await button('Move Marauder');}
     assert.deepEqual(await page.evaluate(()=>window.receipt),a,type);
@@ -134,6 +150,13 @@ try{
    const install=async f=>page.evaluate(({view,actor})=>window.installSnapshot(view,actor),f);
    const handCount=async key=>page.locator('#hand [data-resource="'+key+'"] .holding-face').count();
    const panelCount=async key=>page.locator('#panel [data-resource="'+key+'"] .holding-face').count();
+   const assertCardHover=async card=>{
+    const styles=()=>card.evaluate(b=>{const c=getComputedStyle(b),r=b.getBoundingClientRect();return {background:c.backgroundColor,border:c.borderTopColor,borderWidth:c.borderTopWidth,shadow:c.boxShadow,filter:c.filter,cursor:c.cursor,w:r.width,h:r.height};});
+    await page.mouse.move(1,1);const before=await styles();await card.hover();const after=await styles();
+    assert.deepEqual(after,before,'card hover leaves visual style and size unchanged');
+    assert.equal(after.background,'rgba(0, 0, 0, 0)');assert.ok(after.borderWidth==='0px'||after.border==='rgba(0, 0, 0, 0)','no visible extra border');
+    assert.equal(after.filter,'none');assert.equal(after.shadow,'none');assert.equal(after.cursor,'pointer');
+   };
    // All actual cards rendered at the same dimensions and center pitch,
    // including dark and light palettes and reserved project state.
    const validateHand=async()=>{
@@ -143,22 +166,25 @@ try{
         const b=f.getBoundingClientRect(),g=f.querySelector('.holding-art').getBoundingClientRect(),scale=b.width/32;
         return {palette:f.dataset.palette,w:f.offsetWidth,h:f.offsetHeight,gap:Math.min(g.left-b.left,b.right-g.right,g.top-b.top,b.bottom-g.bottom)/scale-3};
       });
-      const centers=slots.map(e=>{const b=e.getBoundingClientRect();return b.left+b.width/2});
-      const pitches=centers.slice(1).map((x,i)=>x-centers[i]);
-      return {cards,pitches,slotSizes:slots.map(e=>[e.offsetWidth,e.offsetHeight]),badges:document.querySelectorAll('#hand .holding-slot small').length,market:document.querySelector('#market').getBoundingClientRect().right,actions:document.querySelector('#actions').getBoundingClientRect().right};
+      const bounds=slots.map(e=>{
+        const faces=[...e.querySelectorAll('.holding-face')].map(f=>f.getBoundingClientRect());
+        return {left:Math.min(...faces.map(r=>r.left)),right:Math.max(...faces.map(r=>r.right))};
+      });
+      const gaps=bounds.slice(1).map((r,i)=>r.left-bounds[i].right);
+      return {cards,gaps,slotHeights:slots.map(e=>e.offsetHeight),badges:document.querySelectorAll('#hand .holding-slot small').length,market:document.querySelector('#market').getBoundingClientRect().right,actions:document.querySelector('#actions').getBoundingClientRect().right};
     });
     assert.ok(facts.cards.length);
     assert.ok(facts.cards.every(c=>Math.abs(c.w-32)<=1&&Math.abs(c.h-44)<=1&&c.gap>=1),JSON.stringify(facts.cards));
     assert.ok(facts.cards.every(c=>c.w===facts.cards[0].w&&c.h===facts.cards[0].h),JSON.stringify(facts.cards));
-    assert.ok(facts.slotSizes.every(x=>x[0]===facts.slotSizes[0][0]&&x[1]===facts.slotSizes[0][1]),JSON.stringify(facts.slotSizes));
-    assert.ok(facts.pitches.every(x=>Math.abs(x-facts.pitches[0])<=1),JSON.stringify(facts.pitches));
+    assert.ok(facts.slotHeights.every(x=>x===facts.slotHeights[0]),JSON.stringify(facts.slotHeights));
+    assert.ok(facts.gaps.every(x=>x>0&&Math.abs(x-facts.gaps[0])<=1),JSON.stringify(facts.gaps));
     assert.equal(facts.badges,0);
     assert.ok(facts.actions<=await page.evaluate(()=>innerWidth+1),'Actions fit viewport');
     return facts.cards.map(c=>c.palette);
    };
    const survey=structuredClone(cases.sampleRedeem);
    survey.view.players[survey.actor].cards=Object.keys(cards).flatMap(kind=>[{kind,turn:0},{kind,turn:0}]);
-   for(const k of Object.keys(survey.view.players[survey.actor].hand))survey.view.players[survey.actor].hand[k]=2;
+   for(const [i,k] of Object.keys(survey.view.players[survey.actor].hand).entries())survey.view.players[survey.actor].hand[k]=[1,2,4,8,3][i%5];
    survey.view.survey.mySamples=[{id:'sample-1',value:1},{id:'sample-2',value:3},{id:'sample-3',value:2},{id:'sample-4',value:3}];
    survey.view.survey.contaminatedHolder=survey.actor;
    const progress=structuredClone(fixtures.progress),keys=catalogue.filter(c=>!c.publicAward);
@@ -177,6 +203,12 @@ try{
       assert.equal(await handCount(k),2);
     }
     assert.equal((await validateHand()).filter(k=>k==='dev').length,12);
+    const sparse=structuredClone(survey);
+    sparse.view.players[sparse.actor].hand={P:0,M:0,O:0,F:5,W:0};
+    sparse.view.players[sparse.actor].cards=[{kind:'guardian',turn:0}];
+    sparse.view.survey.mySamples=sparse.view.survey.mySamples.slice(0,3);
+    await install(sparse);await validateHand();
+    assert.equal(await page.locator('#hand .holding-slot:visible').count(),4);
     await install(progress);
     for(const {key,pile} of keys){
       assert.equal(await page.locator('#hand [data-resource="'+key+'"]').count(),1);
@@ -202,15 +234,82 @@ try{
     await validateHand();
    }
    await page.setViewportSize({width:390,height:900});
+   // Reproduce the user's Field Survey self-inspection with one dev card.
+   const single=structuredClone(cases.sampleRedeem);single.view.phase='action';single.view.active=single.actor;
+   const player=single.view.players[single.actor];player.points=2;player.vpCards=0;player.resources=4;player.development=1;
+   player.inventory={...player.inventory,habitat:3,base:4,road:13};player.played=[];
+   await install(single);await page.locator('#crew .badge[data-seat="'+single.actor+'"] button').click();
+   assert.match(await page.locator('#info').innerText(),/2 VP · 0 VP cards · 4 resources · 1 card · 2 Habitats · 0 Outposts · 2 Roads · 0 Guardians/);
+   for(const n of [0,1,2]){
+     player.resources=player.development=player.vpCards=n;
+     player.inventory.road=15-n;player.inventory.habitat=5-n;player.inventory.base=4-n;
+     player.played=Array(n).fill('guardian');
+     await install(single);await page.locator('#crew .badge[data-seat="'+single.actor+'"] button').click();
+     const info=await page.locator('#info').innerText();
+     for(const noun of ['VP card','card','resource','Road','Habitat','Outpost','Guardian'])assert.ok(info.includes(countLabel(n,noun)),info);
+   }
+   const discard=structuredClone(single);discard.view.phase='discard';discard.view.owed=discard.view.players.map(p=>p.id===single.actor?1:0);
+   discard.view.actions=[{type:'discard'}];await install(discard);assert.match(await page.locator('#info').innerText(),/Discard 1 card · Tap your hand/);
+   // Hovering any clickable card must not draw a second square or brighten
+   // the stack. Max-token Sample, contamination, development and resource
+   // in the hand, then trade, Sample selector and selected payment cards.
+   const max=structuredClone(single);max.view.survey.mySamples=Array.from({length:7},(_,i)=>({id:'hover-'+i,value:1+i%3}));
+   max.view.survey.contaminatedHolder=max.actor;max.view.players[max.actor].cards=[{kind:'guardian',turn:0}];
+   max.view.players[max.actor].hand={P:2,M:1,O:0,F:0,W:0};max.view.actions=[{type:'offer'},{type:'end'},...cases.sampleRedeem.view.actions.filter(a=>a.type==='sampleRedeem')];
+   await page.setViewportSize({width:1440,height:900});await install(max);
+   await assertCardHover(page.locator('#hand .sample-holder').first());assert.equal(await handCount('samples'),7);
+   await assertCardHover(page.locator('#hand .sample-holder').nth(1));
+   await assertCardHover(page.locator('#hand .dev').first());
+   assert.equal(await page.locator('#hand .resource.idle:visible').first().evaluate(b=>getComputedStyle(b).cursor),'default');
+   const tradeIcon=page.locator('#market .trade');
+   await tradeIcon.hover();assert.notEqual(await tradeIcon.evaluate(b=>getComputedStyle(b).filter),'none');
+   await tradeIcon.click();await assertCardHover(page.locator('#hand button:has([data-resource=P])'));
+   await page.locator('#hand button:has([data-resource=P])').click();await assertCardHover(page.locator('#panel button:has([data-resource=P])'));
+   await assertCardHover(page.locator('#panel button.ask'));await page.locator('#panel button.ask').click();
+   await assertCardHover(page.locator('#selector button:has([data-resource=M])'));
+   await page.keyboard.press('Tab');const focusCard=page.locator('#selector button:has([data-resource=M])');await focusCard.focus();
+   assert.equal(await focusCard.evaluate(b=>getComputedStyle(b).outlineStyle),'solid');
+   await install(cases.creditBuy);await button('Credits '+cases.creditBuy.view.creditStatus.balances[cases.creditBuy.actor]);
+   await assertCardHover(page.locator('#info button.effect-card').first());
+   // Exact threshold and an overpayment from genuine engine options,
+   // at desktop and responsive widths, without clipping the selected panel.
+   for(const width of [1440,390,320]){
+     await page.setViewportSize({width,height:900});await install(fixtures.payment);
+     await button('3 Sample cards');await button('Choose supply resource · 4 Samples');
+     const selectValue=async value=>page.locator('#selector button[aria-label^="Select '+value+'-value Sample"]').click();
+     const verifyOrder=async (value,available)=>{
+       const parts=await page.locator('#panel').evaluate(p=>[...p.children].map(c=>c.classList.contains('sample-choice-label')?c.textContent:c.querySelector('.holdings-stack')?.dataset.resource??null));
+       assert.equal(parts[0],`Selected Samples ${value}/4`);
+       const split=parts.indexOf('Selected Resources');
+       if(!available)assert.equal(split,-1);else{
+         assert.ok(split>1);assert.ok(parts.slice(1,split).every(k=>k==='samples'));assert.ok(parts.slice(split+1,-1).every(k=>['P','M','O','F','W'].includes(k)));assert.ok(parts.slice(split+1,-1).length>0);
+       }
+     };
+     await selectValue(3);await verifyOrder(3,false);
+     await selectValue(1);await verifyOrder(4,true);
+     await page.locator('#panel button[aria-label^="Return 1-value Sample"]').click();
+     await selectValue(2);await verifyOrder(5,true);
+   }
+   await page.setViewportSize({width:390,height:900});
    // Lower Sample stack -> upper selection, undo, cancel, and replacement.
    await install(cases.sampleRedeem);
    const initial=cases.sampleRedeem.view.survey.mySamples.length;
-   await button(initial+' Sample cards');await button('Choose supply resource · 4 Samples');
-   await button(initial+' Sample cards');
+   await button(countLabel(initial,'Sample card'));await button('Choose supply resource · 4 Samples');
+   await button(countLabel(initial,'Sample card'));
    assert.equal(await handCount('samples'),initial-1);assert.equal(await panelCount('samples'),1);
+   await assertCardHover(page.locator('#selector button[aria-label^="Select"]').first());
+   await assertCardHover(page.locator('#panel button[aria-label^="Return"]').first());
    await page.locator('#panel button[aria-label^="Return"]').click();
    assert.equal(await handCount('samples'),initial);assert.equal(await panelCount('samples'),0);
    await page.locator('#selector button[aria-label^="Select"]').first().click();
+   assert.equal(await page.locator('#panel .sample-choice-label').count(),1);
+   for(let i=1;i<initial&&!(await page.locator('#panel .sample-choice-label').filter({hasText:'Selected Resources'}).count());i++){
+     await page.locator('#selector button[aria-label^="Select"]').first().click();
+   }
+   const labelsOrder=await page.locator('#panel').evaluate(p=>[...p.children].map(c=>c.classList.contains('sample-choice-label')?c.textContent:c.querySelector('.holdings-stack')?.dataset.resource??null));
+   const split=labelsOrder.indexOf('Selected Resources');assert.ok(split>1);assert.ok(labelsOrder.slice(1,split).every(k=>k==='samples'));
+   assert.ok(labelsOrder.slice(split+1,-1).every(k=>['P','M','O','F','W'].includes(k)));
+   assert.ok(await page.locator('#panel').evaluate(p=>p.clientWidth<=innerWidth&&getComputedStyle(p).overflowX==='auto'));
    await page.locator('#panel .dismiss').click();assert.equal(await handCount('samples'),initial);
    await install(fixtures.replace);
    await button('7 Sample cards');

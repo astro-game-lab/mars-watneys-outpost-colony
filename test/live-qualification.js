@@ -87,7 +87,7 @@ await run(fixture,async srv=>{
  await cs[peer]("command",{id,command:{...requests[peer].command,revision:1}});
  const before=await cs[0]("poll",{id});
  assert.equal(before.view.choicesDue,1);
- await cs[0]("depart");await srv.restart();
+ await cs[0]("leave",{id});await srv.restart();
  let after=await cs[2]("poll",{id});
  if(after.view.phase==="hub"){
    assert.equal(after.revision,2);
@@ -125,7 +125,7 @@ for(const scenario of ["into-the-unknown","lost-expedition","great-projects","sc
    const restored=await cs[0]("poll",{id});
    assert.ok(JSON.stringify(restored.view)===JSON.stringify(old),"restore mismatch");
    const actor=scenario==="territories"?1:0;
-   await cs[actor]("depart");
+   await cs[actor]("leave",{id});
    if(scenario==="territories"||scenario==="into-the-unknown")await sleep(1050);
    const y=await cs[2]("poll",{id});
    assert.ok(y.replaced.includes(actor));assert.equal(y.view.config.assignment.colors[actor],old.config.assignment.colors[actor]);

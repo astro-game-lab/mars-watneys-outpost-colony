@@ -178,7 +178,7 @@ try {
     // command; when the revision is unchanged the entire view is identical.
     assert.ok(replay.view.revision>=view.revision);
     if(replay.view.revision===view.revision)assert.deepEqual(replay.view,view);
-    await host("depart");
+    await host("leave", { id:body.id });
     await host("poll", { id: body.id }, 404);
   }
   console.log(
@@ -203,58 +203,28 @@ try {
     "Origin, bounds, allowlist, privacy, invitation rejection, races, idempotency and SQLite restart passed",
   );
   await mf.dispose();
-  // Advance only wall time, leaving game entropy and rate-limit logic untouched.
+  // Advance wall time over a temporary outage. Automatic roll decisions
+  // may have advanced revisions, but neither human should lose their seat
+  // inside the five-minute grace. The dedicated timer Worker suite checks
+  // the precise five-minute cutoff, capability and old-page fencing.
   const source = await readFile("server/worker.js", "utf8");
-  for (const seconds of [50, 180, 1900, 23 * 3600, 32 * 86400]) {
-    mf = await runtime(
-      dir,
-      0,
-      // The 32-day case isolates credential expiry from the new game
-      // lifetime rule, which is tested separately with real alarms.
-      (seconds>30*86400?source.replace("idleLimit = day","idleLimit = 60 * day"):source).replaceAll("Date.now()", "(Date.now()+" + seconds * 1000 + ")"),
-    );
-    origin = (await mf.ready).origin;
-    if (seconds > 30 * 86400) {
-      await a("poll", { id }, 401, {
-        cookie: "",
-        "X-Colony-Seat": crypto.randomUUID(),
-      });
-      await a("poll", { id }, 401, {
-        cookie: "",
-        "X-Colony-Page": crypto.randomUUID(),
-      });
-      await a("create", settings, 401, { cookie: "" });
-    }
-    {
-      const paused = await a("poll", { id, revision: 1 });
-      assert.equal(paused.view, undefined);
-      assert.deepEqual(paused.away, [1]);
-      const recovered = await b("poll", { id });
-      assert.deepEqual(recovered.away, []);
-      assert.equal(recovered.view.revision, 1);
-      assert.deepEqual(recovered.replaced, []);
-      assert.deepEqual(recovered.departedNames, []);
-      if (seconds > 30 * 86400) {
-        const played = await b(
-          "command",
-          {
-            id,
-            command: { ...command, actor: 1, revision: 1, id: "idle-return" },
-          },
-          200,
-          { cookie: "" },
-        );
-        assert.equal(played.revision, 2);
-        await b("depart", {}, 200, { cookie: "" });
-        await b("poll", { id }, 401, { cookie: "" });
-        await a("depart", {}, 200, { cookie: "" });
-      }
-    }
-    await mf.dispose();
-  }
-  console.log(
-    "Presence pause, same-page heartbeat, revision-only polling and same-page proof after cookie expiry (isolated lifetime fixture) passed",
-  );
+  mf=await runtime(dir,0,source.replaceAll("Date.now()","(Date.now()+50000)"));
+  origin=(await mf.ready).origin;
+  const available=await a("poll",{id});
+  assert.deepEqual(available.away,[1]);
+  assert.deepEqual(available.replaced,[]);
+  const recovered=await b("poll",{id});
+  assert.deepEqual(recovered.away,[]);
+  assert.ok(recovered.revision>=stale.revision);
+  assert.deepEqual(recovered.replaced,[]);
+  assert.deepEqual(recovered.departedNames,[]);
+  await b("depart");
+  const againRecovered=await b("poll",{id});
+  assert.equal(againRecovered.seat,1);
+  assert.deepEqual(againRecovered.replaced,[]);
+  await b("leave",{id});await a("leave",{id});
+  await mf.dispose();
+  console.log("Temporary presence loss, same-seat heartbeat, no global pause, and explicit leave passed");
   // Force collisions only in this isolated name generator. Exercise the
   // database unique constraint and the normal retry and issuer limits.
   const collision = (await readFile("server/spectator-auth.js","utf8"))
@@ -283,7 +253,7 @@ try {
     source
       .replace(
         "const now = Date.now(),\n      humans",
-        "const now = room.started + b.elapsed,\n      humans",
+        "const now = room.started + (b.elapsed ?? 0),\n      humans",
       )
       .replace(
         "assignSeats(room.config)",
@@ -400,7 +370,7 @@ try {
       give: { M: 1 },
       want: { W: 2 },
     });
-    assert.equal(none.remaining, 0);
+    assert.equal(none.clock.kind, "main");
     assert.equal(none.view.offer, null);
     assert.equal(none.view.phase, "action");
     assert.equal(none.view.lastTrade, null);
@@ -423,7 +393,7 @@ try {
     const settled = await clients[3]("command", last);
     assert.equal(settled.view.lastTrade.partner, 2);
     assert.equal(settled.view.phase, "action");
-    assert.equal(settled.remaining, 0);
+    assert.equal(settled.clock??null, null);
     assert.ok((await clients[3]("command", last)).duplicate);
     const after = await clients[0]("poll", { id });
     assert.equal(
@@ -434,7 +404,7 @@ try {
       after.view.players[0].hand.F,
       before.view.players[0].hand.F - 1,
     );
-    for (const c of clients) await c("depart");
+    for (const c of clients) await c("leave",{id});
     console.log(
       "Four clients: immediate close, hidden hands, deferred settlement, stale and duplicate replies passed",
     );
@@ -510,36 +480,38 @@ try {
     await act(1, { type: "accept" });
     const late = issue(2, { type: "counter", request: { M: 1 } });
     let snapshot;
-    for (let i = 0; i < 180; i++) {
-      snapshot = await seats[i % 3]("poll", room);
-      if (snapshot.expired) break;
+    // Response 2 expires, not the entire offer. The legal accepted trade
+    // settles after the final automatic rejection (completed trade bonus only).
+    for (let i=0;i<180;i++) {
+      snapshot=await seats[i%3]("poll",room);
+      if(!snapshot.view.offer)break;
     }
-    assert.equal(snapshot.expired, revision + 1);
-    assert.deepEqual(snapshot.view.lastTrade, final.view.lastTrade);
-    await submit(late, 409);
-    revision = snapshot.revision;
-    const pending = await act(0, timed);
-    await seats[0]("depart");
-    await seats[0]("depart");
-    await seats[0]("poll", room, 404);
-    await submit(issue(0, { type: "cancel" }), 404);
-    const taken = await seats[1]("poll", room);
-    assert.deepEqual(taken.replaced, [0]);
-    assert.deepEqual(taken.bots, [0]);
-    assert.equal(taken.revision, pending.revision);
-    assert.deepEqual(taken.view.buildings, pending.view.buildings);
-    assert.deepEqual(
-      taken.view.players[0].points,
-      pending.view.players[0].points,
-    );
-    assert.equal(
-      taken.view.players[0].resources,
-      pending.view.players[0].resources,
-    );
-    assert.deepEqual(taken.view.offer.give, pending.view.offer.give);
-    await act(1, { type: "reject" });
-    const rejected = await act(2, { type: "reject" });
-    assert.deepEqual(rejected.view.lastTrade, final.view.lastTrade);
+    assert.equal(snapshot.view.phase,"action");
+    assert.equal(snapshot.view.lastTrade.partner,1);
+    assert.equal(snapshot.revision,revision+1);
+    await submit(late,409);
+    revision=snapshot.revision;
+    snapshot=await seats[0]("poll",room);
+    const activeHand=snapshot.view.players[0].hand;
+    const recipientHands=await Promise.all(seats.slice(1).map(c=>c("poll",room)));
+    const funded=Object.keys(activeHand).flatMap(give=>activeHand[give]>0?Object.keys(activeHand).filter(want=>want!==give).map(want=>({give,want,count:recipientHands.filter(x=>x.view.players[x.seat].hand[want]>0).length})):[]).filter(x=>x.count).sort((a,b)=>b.count-a.count);
+    assert.ok(funded.length,"funded takeover offer");
+    const {give,want:common}=funded[0];
+    const pending=await act(0,{type:"offer",give:{[give]:1},want:{[common]:1}});
+    await seats[0]("leave",room);
+    await seats[0]("poll",room,404);
+    await submit(issue(0,{type:"cancel"}),404);
+    const taken=await seats[1]("poll",room);
+    assert.deepEqual(taken.replaced,[0]);
+    assert.deepEqual(taken.bots,[0]);
+    assert.equal(taken.revision,pending.revision);
+    assert.deepEqual(taken.view.buildings,pending.view.buildings);
+    assert.equal(taken.view.players[0].points,pending.view.players[0].points);
+    assert.equal(taken.view.players[0].resources,pending.view.players[0].resources);
+    assert.deepEqual(taken.view.offer.give,pending.view.offer.give);
+    let rejected=taken;
+    for(const i of [1,2])if(!pending.view.offer.responses[i])rejected=await act(i,{type:"reject"});
+    assert.deepEqual(rejected.view.lastTrade,snapshot.view.lastTrade);
     for (let step = 0; step < 35; step++) {
       snapshot = await seats[1]("poll", room);
       if (snapshot.view.active !== 0) break;
@@ -598,8 +570,7 @@ try {
     let sawSecondary = false;
     let x = await host("poll", { id }),
       memory = emptyTurn(),
-      concurrent = 0,
-      expired = false;
+      concurrent = 0;
     const cmd = (actor, action) =>
       clients[actor](
         "command",
@@ -618,7 +589,15 @@ try {
     for (let n = 0; n < 3000 && !x.closed; n++) {
       if (n % 12 === 0) for (const g of clients) x = await g("poll", { id });
       if (x.closed) break;
-      assert.deepEqual(x.away, []);
+      // The accelerated fixture advances wall time on every Date.now call;
+      // transient away indicators are informational, not a global blocker.
+      // Refresh those human leases before the simulated five-minute cutoff.
+      assert.deepEqual(x.replaced,[]);
+      if(x.away.length){
+        const renewed=await Promise.all(x.away.map(i=>clients[i]("poll",{id})));
+        x=[x,...renewed].sort((a,b)=>b.revision-a.revision)[0];
+        assert.deepEqual(x.replaced,[]);
+      }
       const actor = decision(x.view);
       if (actor >= human || x.seat !== actor) {
         x = await (clients[actor] || host)("poll", { id });
@@ -639,32 +618,6 @@ try {
           }
           sawSecondary = true;
         }
-      }
-      if (
-        !expired &&
-        human === 3 &&
-        seats === 3 &&
-        v.actions.some((a) => a.type === "offer")
-      ) {
-        const hand = v.players[actor].hand;
-        const give = Object.keys(hand).find((k) => hand[k] > 0);
-        x = await cmd(actor, {
-          type: "offer",
-          give: { [give]: 1 },
-          want: { [give === "P" ? "M" : "P"]: 1 },
-        });
-        if (!x.view.offer) continue;
-        assert.ok(x.remaining > 0 && x.remaining <= 90000);
-        for (let i = 0; i < 180 && x.remaining; i++)
-          x = await clients[i % human]("poll", { id });
-        assert.equal(x.expired, v.revision + 2);
-        assert.equal(x.view.phase, "action");
-        assert.deepEqual(
-          (await clients[actor]("poll", { id })).view.players[actor].hand,
-          hand,
-        );
-        expired = true;
-        continue;
       }
       if (v.phase === "trade" || v.phase === "discard") {
         const pending = clients.flatMap((_, i) =>
@@ -689,21 +642,24 @@ try {
               cmd(y.seat, chooseBot(y.view, y.seat, "Medium", memory)),
             ),
           );
-          assert.equal(
-            out.filter((y) => y.status === 409).length,
-            out.length - 1,
-          );
-          x = out.find((y) => !y.status);
+          const accepted=out.filter(y=>!y.status),conflicts=out.filter(y=>y.status===409);
+          assert.ok(accepted.length<=1);
+          assert.equal(accepted.length+conflicts.length,out.length);
+          for(const stale of conflicts)assert.ok(stale.revision>v.revision,"stale receipt must follow a committed update");
+          x=accepted[0]??conflicts.sort((a,b)=>b.revision-a.revision)[0];
           concurrent++;
           continue;
         }
       }
       const action = chooseBot(v, actor, "Hard", memory);
       x = await cmd(actor, action);
+      // Timers and independent bot recipients may commit between reading
+      // and submitting. A genuine higher-revision conflict is not an
+      // illegal action or accepted duplicate and is safely refreshed.
+      if(x.status===409){assert.ok(x.revision>v.revision);continue;}
       assert.equal(x.error, undefined);
       memory = advance(memory, action);
     }
-    if (human === 3 && seats === 3) assert.ok(expired);
     if (seats > 4 && human === seats) assert.ok(sawSecondary);
     assert.equal(x.closed, "finished");
     for (const g of clients)

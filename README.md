@@ -23,7 +23,7 @@ Select the player count, difficulty and game type. Frontier adds Rovers, explora
 
 Drag or use the arrow keys to pan. On phones, pinch between normal and overview scale. Tap a special marker for an explanation. Tab moves between controls and Enter or Space selects. The menu includes building costs and the option to leave.
 
-Solo state lives in the current page. In multiplayer a brief connection interruption can recover in the same page. Leaving or refreshing gives up the seat, and a bot can take over while people remain. There is no saved-game or player-seat rejoin feature. Games end when all human players leave or after 24 hours without an accepted human gameplay action; polling, bots and spectators do not extend the lifetime.
+Solo state lives in the current page and has no timers. Human multiplayer turns have a five-minute action clock, ten-second roll clock, and capped 30-second additions for committed actions. Trade and other-player mandatory responses have separate 30-second clocks. A temporary connection interruption, refresh or closed tab can resume the same authenticated seat within five minutes of its last heartbeat; explicit Leave or a missed five-minute presence deadline replaces that seat with a bot. Games retire when all humans have left or been replaced. The existing 24-hour inactive-game limit remains a fallback; polling, bots and spectators do not extend that limit. See [multiplayer clocks and seat recovery](docs/multiplayer-turn-timers.md).
 
 ## Development and rights
 

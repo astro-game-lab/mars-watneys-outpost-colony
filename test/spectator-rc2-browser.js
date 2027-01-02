@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {chromium,webkit} from "playwright";
 import {runtime} from "../scripts/runtime.js";
+import {chooseBot} from "../src/bot.js";
+import {emptyTurn} from "../src/schedule.js";
 const engine=process.argv.includes("webkit")?webkit:chromium;
 const browser=await engine.launch({executablePath:engine===webkit?process.env.WEBKIT_PATH:process.env.BROWSER_PATH,headless:true});
 const mf=await runtime(false),origin=(await mf.ready).origin;
@@ -40,7 +42,19 @@ try{
  await viewer.waitForSelector("body[data-spectator] #map .terrain",{timeout:20000});
  assert.equal(await viewer.locator("#spectator-nickname .guest").innerText(),name);
  await old("poll",{id:oldId},404);
- const command=await host("command",{id,command:{id:"opening",version:initial.view.version,actor:0,revision:initial.revision,action:{type:"start"}}});
+ // The two deliberate 6.5s UI waits exceed the new 10s opening clock.
+ // Keep the same real authorized command and notice/map assertion, but
+ // obtain the current legal decision after spectator admission.
+ let current;
+ for(let n=0;n<100;n++){
+  current=await host("poll",{id});
+  if(current.view.actions.length&&(!current.clock||current.clock.frozen||current.clock.remaining>2500))break;
+  await new Promise(r=>setTimeout(r,200));
+ }
+ assert.ok(current.view.actions.length,"Current host decision after spectator admission");
+ const action=current.view.actions.find(a=>["roll","start","end"].includes(a.type))??chooseBot(current.view,0,"Easy",emptyTurn());
+ const command=await host("command",{id,command:{id:"opening",version:current.view.version,actor:0,revision:current.revision,action}});
+ assert.ok(command.revision>initial.revision);
  // No player polling after the human command; bot events drive the view.
  await viewer.locator("#turn-roll:not([hidden])").waitFor();
  await viewer.locator("#notice:not(:empty)").waitFor();

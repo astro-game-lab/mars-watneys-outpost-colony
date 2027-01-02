@@ -96,6 +96,28 @@ try{
     await solo(page,type,scenario);
     const rows=await page.locator('.guide[aria-label="Building costs"] .costRow').evaluateAll(els=>els.map(el=>({text:el.children[1].textContent,keys:[...el.querySelectorAll(".stack[data-resource]")].map(c=>c.dataset.resource)})));
     assert.ok(rows.length>=3,JSON.stringify(rows));
+    assert.equal(await page.locator('.guide[aria-label="Building costs"] .guide-copy > p').count(),0);
+    const missionText=await page.locator('.guide[aria-label="Mission"] .guide-copy').textContent();
+    if(["base","frontier"].includes(type)||type==="prosperity"&&["canyons","freight"].includes(scenario))assert.match(missionText,/Play one development card per turn/);
+    if(type==="discovery")assert.match(missionText,/Exchange License permits/);
+    for(const layout of [{width:1280,height:800},{width:320,height:700}]){
+      await page.setViewportSize(layout);
+      const geometry=await page.locator('.guide[aria-label="Building costs"] .costRow').evaluateAll(els=>els.map(el=>{
+        const [graphic,name,cost]=[...el.children].map(c=>c.getBoundingClientRect());
+        return {name:el.children[1].textContent,secondary:!!el.querySelector("small"),gap:name.left-graphic.right,centerOffset:(name.top+name.bottom-graphic.top-graphic.bottom)/2,costGap:cost.left-name.right,rowRight:el.getBoundingClientRect().right,costRight:cost.right};
+      }));
+      for(const row of geometry){
+        assert.equal(row.secondary,false,JSON.stringify(row));
+        assert.ok(row.gap>=7.5&&row.costGap>=7.5,JSON.stringify(row));
+        assert.ok(Math.abs(row.centerOffset)<=.5,JSON.stringify(row));
+        assert.ok(row.costRight<=row.rowRight+1,JSON.stringify(row));
+      }
+      if(process.env.COST_SCREENSHOT&&type==="discovery"&&layout.width===1280){
+        await page.locator("#menu").click();await page.getByRole("button",{name:"Building costs",exact:true}).click();
+        await page.locator('.guide[aria-label="Building costs"] article').screenshot({path:process.env.COST_SCREENSHOT});
+      }
+    }
+    await page.setViewportSize({width:1280,height:800});
     for(const row of rows){assert.ok(row.keys.length,row.text);checkOrder(row.keys);}
     if(type==="discovery")assert.deepEqual(rows.find(r=>r.text.startsWith("Colonist")).keys,["P","M","O","F"]);
     if(scenario==="freight")checkOrder(await page.locator('.guide[aria-label="Hauler"] .stack[data-resource]').evaluateAll(els=>els.map(e=>e.dataset.resource)));
@@ -123,6 +145,13 @@ try{
  if(!process.env.COSTS_ONLY){
   const soloPage=await newPage();
   try{
+   // This fixture needs a human mandatory map prompt during the note's
+   // genuine five-second duration. Pin only the supported solo draw input;
+   // seed 1 completes both ordinary bot opening rolls and the human wins
+   // first placement. No scheduler, renderer, rules or timing substitution.
+   const source=readFileSync("public/src/solo-home.js","utf8"),needle="const game = solo({",tail="config: assignSeats(config, colors.indexOf(profile.color)),\n        });";
+   assert.ok(source.includes(needle)&&source.includes(tail));
+   await soloPage.route("**/src/solo-home.js",r=>r.fulfill({contentType:"text/javascript",body:source.replace(needle,`const draw=(${seeded})(1); ${needle}`).replace(tail,"config: assignSeats(config, colors.indexOf(profile.color),draw),\n        },draw);")}));
    await solo(soloPage,"discovery","grand-discovery");
    await soloPage.getByRole("button",{name:"Roll dice",exact:true}).click();
    // If the human won first placement, commit one real legal setup action
@@ -157,6 +186,16 @@ try{
    await watcher.waitForSelector("body[data-spectator][data-discovery] #map .terrain");
    assert.equal(await watcher.locator("footer").isVisible(),false);
    assert.equal(await watcher.locator("#map .legal").count(),0);
+   // The real 10-second opening clock can advance while a watcher connects.
+   // Read the host's latest legal action immediately before inspecting, not
+   // the stale pre-admission revision. The note still has to survive an
+   // actual committed host command, not only an automated roll.
+   for(let n=0;n<60;n++){
+     x=await host("poll",{id});
+     if(x.view.actions.length&&(!x.clock||x.clock.frozen||x.clock.remaining>2500))break;
+     await new Promise(r=>setTimeout(r,200));
+   }
+   assert.ok(x.view.actions.length,"Host has a current legal move");
    await startAudit(watcher);await showNote(watcher);
    const action=x.view.actions[0];x=await host("command",{id,command:command(x,action)});
    await finishAudit(watcher,"actual public spectator committed host command");

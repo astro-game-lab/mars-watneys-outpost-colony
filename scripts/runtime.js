@@ -4,7 +4,7 @@ export async function runtime(path, port = 0, script, testProfiles, nativeTest=f
       name:"web",
       compatibilityDate: "2026-07-30",
       modules: [
-            "server/worker","server/spectator-auth","server/spectator-directory","server/spectator-gateway","server/spectator-projection","server/spectator-hub",
+            "server/worker","server/turn-timer","server/spectator-auth","server/spectator-directory","server/spectator-gateway","server/spectator-projection","server/spectator-hub",
             "src/channel","src/board","src/rules/frontier","src/rules/research","src/rules/territory",
             "src/rules/projects","src/candidates","src/atlas","src/spatial","src/profiles",
             "src/inventory","src/setup","src/discovery-profiles","src/discovery-maps","src/discovery-bot",

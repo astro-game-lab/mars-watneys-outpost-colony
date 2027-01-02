@@ -103,7 +103,7 @@ try{
   // for the remaining matrix. This avoids flooding local WPE with redraws
   // while establishing every map/count via the actual viewer UI.
   const observeLive=!process.env.OPENINGS_ONLY&&(process.env.ALL_LIVE||spec.id==="new-horizons"&&seats===3);
-  if(observeLive)await enter(id);
+  if(observeLive){await enter(id);x=await host("poll",{id});}
   let memory=emptyTurn(),active=x.view.active,opening=false,observedReveal=null,lastRev=-1;
   const max=process.env.NORMAL_SPEED?2500:observeLive?250:140;
   for(let n=0;n<max;n++){
@@ -156,6 +156,14 @@ try{
   if(process.env.LIVE_PANEL){
     // Actual live host command while this public player detail is already
     // open. Never synthesize or freeze board state.
+    await player.focus();
+    // Viewer interaction can now outlast an automatic roll; use the real
+    // current host decision without closing the already-open player panel.
+    for(let i=0;i<100;i++){
+      x=await host("poll",{id});
+      if(x.view.actions.length&&(!x.clock||x.clock.frozen||x.clock.remaining>2500))break;
+      await sleep(200);
+    }
     await player.focus();
     assert.ok(x.view.actions.length,"Host must await its next legal decision");
     const action=chooseBot(x.view,x.seat,"Medium",memory,hostRandom);

@@ -31,10 +31,13 @@ try{
  assert.equal((await viewer.post("home")).watchInvites.length,1);
  const admission=await viewer.watch("admit",{id});
  const {ws,frames}=await viewer.stream(id,admission.ticket);
- // Observer cannot initialize the game.
- await sleep(100);assert.equal(frames.some(x=>x.snapshot),false);
- const initial=await host.post("poll",{id});
- const frame=await until(()=>frames.find(x=>x.snapshot));assert.equal(frame.snapshot.view.revision,initial.revision);
+ // Starting a multiplayer game now initializes Match and arms its
+ // timers. The neutral observer can receive revision zero without a
+ // player poll, but cannot initialize or mutate private state.
+ const frame=await until(()=>frames.find(x=>x.snapshot));
+ assert.equal(frame.snapshot.view.revision,0);
+ assert.ok(!Object.hasOwn(frame.snapshot,"clock")&&!Object.hasOwn(frame.snapshot.view,"clock"));
+ const initial=await host.post("poll",{id});assert.equal(frame.snapshot.view.revision,initial.revision);
  assert.ok(frame.snapshot.view.players.every(p=>!Object.hasOwn(p,"hand")&&!Object.hasOwn(p,"resources")));
  assert.equal(frame.snapshot.view.actions.length,0);
  assert.ok(!Object.hasOwn(frame.snapshot.view,"layout"));

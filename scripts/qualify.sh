@@ -98,3 +98,11 @@ for engine in chromium webkit; do
   node test/rc2-ui-browser.js "$engine"
   node test/discovery-guide-geometry-browser.js "$engine"
 done
+
+# Authoritative multiplayer deadlines and reconnect privacy, plus actual
+# player UI countdown placement and unchanged-visibility rendering.
+node test/multiplayer-timer-worker.js
+for engine in chromium webkit; do
+  node test/turn-clock-ui-browser.js "$engine"
+  node test/seat-resume-browser.js "$engine"
+done

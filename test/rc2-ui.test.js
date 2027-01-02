@@ -29,8 +29,9 @@ test("All actual cost recipes render canonical resource order with unmodified qu
 test("Discovery guide renders Colonist cards in Power, Materials, Oxygen, Food order",()=>{
  const s={version:6,config:{gameType:"discovery",scenarioId:"grand-discovery",seats:3}};
  const ui={costArt:()=>"<art/>",bin:bundle=>'<i data-card="'+Object.keys(bundle)[0]+'"/>'};
- const guide=discoveryCosts(s,ui),row=guide.match(/<div>Colonist<small>Build Habitat<\/small><\/div><div>(.*?)<\/div>/)?.[1];
+ const guide=discoveryCosts(s,ui),row=guide.match(/<div>Colonist<\/div><div>(.*?)<\/div>/)?.[1];
  assert.ok(row,"Colonist guide cost row");
+ assert.doesNotMatch(guide,/<small>|<p>|Build Habitat|\+2 points/);
  assert.deepEqual([...row.matchAll(/data-card="([^"]+)"/g)].map(m=>m[1]),["P","M","O","F"]);
  assert.deepEqual(RULES6.cost.colonist,{M:1,P:1,O:1,F:1});
  for(const match of advancedCosts().matchAll(/<div class="costRow">.*?<div>(.*?)<\/div><div>(.*?)<\/div><\/div>/g)){

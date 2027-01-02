@@ -1,3 +1,10 @@
+# 1.7.0 RC3 — Discovery
+
+- Use plain, vertically centered Building Cost names, consistent 8-unit spacing, and no secondary labels or prose footer. Preserve relevant rules on the instructions and Mission cards.
+- Give human multiplayer turns a five-minute server-authoritative clock, ten-second rolling deadline and capped 30-second action bonuses. Add independent 30-second trade and mandatory-response deadlines; finish expired turns through legal continuations without new clock time. Completed resource transfers earn one bonus even when a bot or timed-out recipient completes the settlement. No countdowns or automatic actions in solo games or spectator views.
+- Preserve the same authenticated seat through temporary disconnection, reload and reopening within five minutes. Replace departed or expired humans with bots without pausing remaining players, and retire a match when every human leaves.
+- Preserve unchanged action/info panels and selections across browser visibility changes; update only from a new committed game state or genuine connection/interaction change.
+
 # 1.7.0 RC2 — Discovery
 
 - Use the canonical Power, Materials, Oxygen, Food and Water display order in building costs and action panels, without altering costs.

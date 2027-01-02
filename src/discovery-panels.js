@@ -31,9 +31,8 @@ const siteDisplay=(s,tile,crew,ui,resolveCrew,description)=>{
 export function discoveryCosts(s,ui){
  const c=caps6(s);if(!c)return "";
  const rows=["road","habitat","depot","buildDiscoveryRover","buildColonist",...(c.crews?["buildCrew"]:[]),...(c.progress?["base"]:[])];
- const subs={habitat:"1 VP",depot:"2 VP",base:"2 VP",buildColonist:"Build Habitat"};
- const row=(type,caption,sub,resources,icon)=>`<div class="costRow">${icon??art(type,ui)}<div>${esc(caption)}${sub?`<small>${esc(sub)}</small>`:""}</div><div>${orderedResourceEntries(resources).map(([k,n])=>ui.bin({[k]:1}).repeat(n)).join("")}</div></div>`;
- return rows.map(type=>row(type,names[type],subs[type],price(type))).join("")+row("boost","Extra movement","+2 points",{O:1},discoveryImage("rover",32))+`<p>Supply exchange: ${RULES6.credits.rate} identical resources → 1 resource or Credit<br>${RULES6.credits.buy} Credits → 1 resource · ${RULES6.credits.buyLimit} times per turn${c.innovation?" (Exchange License permits additional eligible sales for Credits)":""}</p>`;
+ const row=(type,caption,resources,icon)=>`<div class="costRow">${icon??art(type,ui)}<div>${esc(caption)}</div><div>${orderedResourceEntries(resources).map(([k,n])=>ui.bin({[k]:1}).repeat(n)).join("")}</div></div>`;
+ return rows.map(type=>row(type,names[type],price(type))).join("")+row("boost","Extra movement",{O:1},discoveryImage("rover",32));
 }
 export function discoveryBuildPanel(s,seat,selection,ui){
  const actions=s.actions.filter(a=>discoveryBuildTypes.includes(a.type)&&(a.edge??a.vertex)===selection);

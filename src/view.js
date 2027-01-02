@@ -37,7 +37,6 @@ import {
   types,
   count,
   costs,
-  buildingPoints,
   structureNames,
 } from "./rules/world.js";
 import { botDelay } from "./schedule.js";
@@ -85,6 +84,55 @@ let controller,
   landing = "",
   menu = "",
   handlers = [];
+// The server owns every deadline. This private display reads the adapter's
+// monotonic remaining time; it never submits a command or polls the service.
+let turnClockLoop=null;
+const clockKinds={main:"Turn time remaining",roll:"Roll time remaining",trade:"Trade response time remaining",mandatory:"Response time remaining"};
+function privateClock() {
+  if(!controller?.remote||controller.spectator||s?.phase==="finished")return null;
+  const clock=controller.clock;
+  return clock&&Object.hasOwn(clockKinds,clock.kind)&&Number.isFinite(clock.remaining)?clock:null;
+}
+function stopTurnClock() {
+  clearInterval(turnClockLoop);turnClockLoop=null;
+  $(".turn-clock")?.remove();
+}
+function paintTurnClock() {
+  const node=$(".turn-clock"),clock=privateClock();
+  if(!node||!clock)return;
+  const seconds=Math.max(0,Math.ceil(clock.remaining/1000));
+  const text=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+  if(node.textContent!==text)node.textContent=text;
+  node.classList.toggle("urgent",seconds<=5);
+  // An unchanged paused clock remains visible on the owning player's turn.
+  const title=clockKinds[clock.kind]+(clock.frozen?" (paused)":"");
+  if(node.title!==title)node.title=title;
+}
+function mountTurnClock() {
+  const clock=privateClock();
+  if(!clock){stopTurnClock();return;}
+  let target=$("#actions");
+  if(clock.kind==="trade"&&$("#panel")?.childNodes.length)target=$("#panel");
+  else if(clock.kind==="mandatory"){
+    // Some responses (discard, resource claims, trade bundles) use the
+    // bottom action panel; others use the top action panel or map alone.
+    if($("#panel button")||$("#selector button"))target=$("#panel");
+    else if(mode!=="player"&&$("#info button:not(.dismiss)"))target=$("#info");
+  }
+  if(!target){stopTurnClock();return;}
+  const existing=$(".turn-clock");
+  const node=existing??document.createElement("span");
+  node.className="turn-clock";
+  node.setAttribute("role","timer");node.setAttribute("aria-live","off");
+  node.setAttribute("aria-label",clockKinds[clock.kind]);
+  node.dataset.kind=clock.kind;
+  if(node.parentElement!==target)target.append(node);
+  paintTurnClock();
+  if(turnClockLoop===null)turnClockLoop=setInterval(paintTurnClock,250);
+}
+// A throttled background tab catches up from the authoritative local anchor
+// immediately on return, without rebuilding the board or the response panels.
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)paintTurnClock();});
 const mine = () => s.players[seat];
 const creditBalances=(state=s)=>state?.creditStatus?.balances??state?.discovery?.credits;
 const legal = (type, match = () => true) =>
@@ -166,10 +214,10 @@ function guides() {
   const {title, objective, rows} = mission(s);
   const prices = {...costs,...(frontier(s)?{rover:roverCost}:{}),...(s.bridges?{bridge:RULES5.credits.bridgeCost}:{})};
   const build = discovery(s)?discoveryCosts(s,discoveryUI())+(usesProgress(s)?advancedCosts():""):Object.entries(prices).filter(([k])=>!usesProgress(s)||k!=="buy").map(([type, price]) =>
-    `<div class="costRow">${costArt(type)}<div>${caption[type]}<small>${type==="buy"?"?":buildingPoints[type]??0} VP</small></div><div>${
+    `<div class="costRow">${costArt(type)}<div>${caption[type]}</div><div>${
       orderedResourceEntries(price).map(([k,n])=>bin({[k]:1}).repeat(n)).join("")
     }</div></div>`).join("") +
-    (usesProgress(s)?advancedCosts():'<p>An Outpost replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>');
+    (usesProgress(s)?advancedCosts():"");
   const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>${discovery(s)?"Habitat 1 VP · Depot 2 VP"+(usesProgress(s)?" · Outpost 2 VP":""):"Habitat 1 VP · Outpost 2 VP"}</p>` +
     rows.map(([heading,copy])=>`<h3>${heading}</h3><p>${copy}</p>`).join("");
   const cards=[["Building costs",build],["Mission",brief],...(usesProgress(s)?[["Development",reference(s,controller?.spectator?s.active:seat)]]:[]),...(s.freight?[["Hauler",haulerGuide(controller?.spectator?s.active:seat)]]:[]),...(discovery(s)&&Object.keys(s.discovery?.missions??{}).length?[["Mission progress",missionProgressGuide(s,crew)]]:[])];
@@ -497,6 +545,7 @@ function enter() {
   crop(true);
 }
 function leave() {
+  stopTurnClock();
   clearChitNote();
   put("#guides");
   controller?.close?.();
@@ -1581,7 +1630,7 @@ function bottom() {
   put("#panel");
   put("footer");
 
-  if (locked || s.phase === "finished") return;
+  if (locked || s.phase === "finished") {stopTurnClock();return;}
   const p = mine(),
     discard = !waiting() && s.phase === "discard",
     incomingOffer = !waiting() && s.phase === "trade";
@@ -1700,6 +1749,7 @@ function bottom() {
         : "") +
       "</div>",
   );
+  mountTurnClock();
   fitFooter();
   $("#hand").scrollLeft = scroll;
   if (waiting() || controller.paused) {
@@ -1863,6 +1913,7 @@ function nextSpectatorEvent(){
   spectatorNoticeTimer=setTimeout(()=>{spectatorNoticeTimer=null;currentNotice="";if(controller?.spectator)render();},e.type==="dice"?1600:1000);
 }
 function renderSpectator(){
+  stopTurnClock();
   document.body.toggleAttribute("data-frontier",frontier(s)||discovery(s));
   document.body.toggleAttribute("data-discovery",discovery(s));
   document.body.toggleAttribute("data-prosperity",prosperity(s));

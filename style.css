@@ -1245,9 +1245,9 @@ body[data-phase] #panel button.primary svg.trade-art { width:44px; height:44px; 
 .guide p { margin:2px 0 6px; color:#d6dfe7 }
 .guide strong { display:block; position:static; color:var(--sun) }
 .guide-copy { user-select:none; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; border-top:1px solid var(--border); margin-top:6px; padding-top:8px }
-.guide .costRow { grid-template-columns:32px 1fr auto; font-size:13px; padding-block:9px }
+.guide .costRow { grid-template-columns:36px minmax(0,1fr) auto; column-gap:8px; font-size:13px; padding-block:9px }
+.guide .costRow > div:nth-child(2) { overflow-wrap:anywhere }
 .costRow:first-child { border:0 }
-.costRow small { display:block; font-weight:400 }
 .costRow > div:last-child { gap:2px }
 .costRow .unit, .costRow .stack, .track-cost .stack { width:23px; height:32px; min-width:0 }
 .costRow .face, .track-cost .face { width:23px; height:32px }
@@ -1507,3 +1507,16 @@ body[data-discovery] #info .discovery-card-action:focus-visible {outline:2px sol
 .discovery-held-chit {display:inline-flex;align-items:center;flex:none}
 .discovery-rover-target {fill:transparent;stroke:transparent;cursor:pointer}
 .discovery-rover-target:hover,.discovery-rover-target:focus-visible {stroke:#fff1d0;stroke-width:2;outline:none}
+
+/* Private multiplayer clocks share the action row. A fixed-width, tabular
+   field avoids layout movement as values change, and no animation flashes. */
+.turn-clock {
+  display:inline-block; flex:0 0 auto; inline-size:3.1em; white-space:nowrap;
+  font-size:15px; font-weight:700; font-variant-numeric:tabular-nums;
+  text-align:right; color:#fff; line-height:1.4; pointer-events:none;
+}
+.turn-clock.urgent {color:#ff6565}
+:is(#info,#panel) > .turn-clock {margin-inline-start:auto}
+/* Keep the response clock legible on narrow scrolling action panels. */
+#info > .turn-clock {position:sticky;inset-inline-end:0;background:#1e2e39}
+@media(max-width:720px){.turn-clock{font-size:13px}}

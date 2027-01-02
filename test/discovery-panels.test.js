@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {discoveryBuildPanel,discoveryPanel,discoveryCosts} from "../src/discovery-panels.js";
+import {mission} from "../src/mission.js";
 const crew=[{name:"Player",color:"#dd3040"}];
 function uiFixture(){
  const buttons=[],sent=[];
@@ -26,6 +27,9 @@ test("Tribute confirmation visual carries actual legal Credit command; movement 
  assert.match(html,/Spend one Oxygen/);assert.doesNotMatch(html,/Pay 1 Credit/);assert.deepEqual(sent,[]);
  html=discoveryPanel(s,0,crew,"e2",ui);assert.match(html,/Pay 1 Credit/);assert.match(html,/<close/);buttons.at(-1).fn();assert.deepEqual(sent,[a]);
 });
-test("Credit guide describes license sale rather than an increased purchase cap",()=>{
- const {ui}=uiFixture(),html=discoveryCosts(state([]),ui);assert.match(html,/2 times per turn/);assert.match(html,/additional eligible sales/);assert.doesNotMatch(html,/increase limit/);
+test("Mission Credits instruction describes license sale rather than an increased purchase cap",()=>{
+ const s=state([]),{ui}=uiFixture();s.config={...s.config,mode:"variable",rulesetVersion:1,mapRevision:2027};
+ const html=discoveryCosts(s,ui),copy=mission(s).rows.find(([heading])=>heading==="Credits")[1];
+ assert.doesNotMatch(html,/<p>|Exchange License|per turn/);
+ assert.match(copy,/twice per turn/);assert.match(copy,/additional sale of an eligible card for one Credit per turn/);assert.doesNotMatch(copy,/increase limit/);
 });

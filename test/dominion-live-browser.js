@@ -90,8 +90,10 @@ try{
    assert.equal(latest().view.phase,"roll");assert.ok(opening>=4);
    const active=decision(latest().view),survivor=pages[(active+1)%n];
    if(active<n&&n>1){
-     const revision=latest().revision;await pages[active].reload();await pages[active].waitForSelector("#crew .guest");
-     await until(()=>views.some((x,i)=>i!==active&&x?.replaced?.includes(active)&&x.revision>revision),"departed actor bot takeover");
+     const revision=latest().revision;await pages[active].reload();await pages[active].waitForSelector("#hand");
+     await until(()=>views[active]?.view&&views[active].revision>=revision&&!views[active].replaced.includes(active),"refresh restored existing seat");
+     await pages[active].locator("#menu").click();await click(pages[active],"Leave game");await click(pages[active],"Leave game");
+     await until(()=>views.some((x,i)=>i!==active&&x?.replaced?.includes(active)&&x.revision>revision),"explicit departure bot takeover");
      assert.equal(await pages[active].locator("#hand").count(),0);
    }
    assert.deepEqual(faults,[]);

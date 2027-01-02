@@ -6,24 +6,70 @@ import {resolveProfile} from "./profiles.js";
 import { setupControls } from "./selection.js";
 import { colors } from "./art.js";
 import { quote } from "./rules/exchange.js";
-// A document holds its seat capability only while the online flow is open.
-let page = crypto.randomUUID(),
-  proof = crypto.randomUUID();
-let active = false;
-function depart() {
-  if (!active) return;
-  active = false;
-  void api("depart", {}, true).catch(() => {});
-  page = crypto.randomUUID();
-  proof = crypto.randomUUID();
-  fetching = null;
+// A single player seat is bound to an authenticated room capability.
+// The browser lock prevents ordinary duplicate tabs using the stored proof.
+// The server independently checks guest, proof, page CAS and admitted epoch.
+const resumeKey="colony.resumeSeat",tabKey="colony.resumeTab",uuidPattern=/^[a-f0-9-]{36}$/;
+let page=crypto.randomUUID(),proof=crypto.randomUUID(),active=false,roomId=null,releasePlayerLock=null;
+function readResume(){
+  if(!navigator.locks)return null;
+  try{
+    const r=JSON.parse(localStorage.getItem(resumeKey));
+    // Server expiry remains authoritative and is never extended by this
+    // storage time. Remove an abandoned copy when this origin is visited
+    // long after the five-minute lease (allow for local receipt/clock skew).
+    if(r&&Date.now()-r.savedAt>600000){localStorage.removeItem(resumeKey);return null;}
+    if(r&&uuidPattern.test(r.id)&&uuidPattern.test(r.page)&&uuidPattern.test(r.proof)&&
+      (r.nextPage===undefined||uuidPattern.test(r.nextPage)))return r;
+  }catch{}
+  return null;
 }
-window.addEventListener("pagehide", () => {
-  depart();
-  document.documentElement.style.visibility = "hidden";
+function saveResume(r){
+  if(!releasePlayerLock)return;
+  try{localStorage.setItem(resumeKey,JSON.stringify(r));sessionStorage.setItem(tabKey,r.id);}catch{}
+}
+function rememberSeat(id){
+  roomId=id;
+  saveResume({id,page,proof,savedAt:Date.now()});
+}
+function forgetSeat(id){
+  if(!id)return;
+  try{
+    const r=readResume();
+    if(r?.id===id)localStorage.removeItem(resumeKey);
+    if(sessionStorage.getItem(tabKey)===id)sessionStorage.removeItem(tabKey);
+  }catch{}
+}
+function acquirePlayerLock(){
+  if(releasePlayerLock||!navigator.locks)return Promise.resolve(true);
+  return new Promise(resolve=>{
+    navigator.locks.request("colony-player-seat",{ifAvailable:true},lock=>{
+      if(!lock){resolve(false);return;}
+      return new Promise(release=>{releasePlayerLock=release;resolve(true);});
+    }).catch(()=>resolve(false));
+  });
+}
+function unlockPlayer(){
+  const release=releasePlayerLock;releasePlayerLock=null;release?.();
+}
+function leavePlayer() {
+  if(!active){unlockPlayer();return;}
+  active=false;
+  const id=roomId;
+  forgetSeat(id);
+  // This is an explicit user departure, unlike navigation or pagehide.
+  // Keep the lock until the request returns so another tab cannot race it.
+  const release=releasePlayerLock;releasePlayerLock=null;
+  void api(id?"leave":"depart",id?{id}:{},true).catch(()=>{}).finally(()=>release?.());
+  roomId=null;page=crypto.randomUUID();proof=crypto.randomUUID();fetching=null;
+}
+window.addEventListener("pagehide",()=>{
+  if(active)void api("depart",{},true).catch(()=>{});
+  active=false;unlockPlayer();
+  document.documentElement.style.visibility="hidden";
 });
-window.addEventListener("pageshow", (e) => {
-  if (e.persisted) location.reload();
+window.addEventListener("pageshow",e=>{
+  if(e.persisted)location.reload();
 });
 async function api(op, data = {}, keepalive = false) {
   const controller = new AbortController(),
@@ -74,14 +120,14 @@ function lifecycle(run, invalidate = () => {}) {
       )
       .finally(() => {
         running = false;
-        if (!stopped && !document.hidden)
+        if (!stopped && !document.hidden && delay!==null)
           timer = setTimeout(wake, again ? 0 : delay);
         again = false;
       });
   }
   const events = ["online", "offline", "pageshow", "visibilitychange"];
-  function restore() {
-    invalidate();
+  function restore(e) {
+    invalidate(e);
     wake();
   }
   const target = (e) => (e === "visibilitychange" ? document : window);
@@ -143,7 +189,7 @@ export function homeFeed(inbox, open) {
   const bar = document.querySelector("#crew");
   let closed = false,
     last = "",
-    reject = null;
+    reject = null, attemptedAutoResume=false;
   function unavailable() {
     if (closed) return;
     last = "";
@@ -166,10 +212,25 @@ export function homeFeed(inbox, open) {
         if (closed) return;
         if (!x.name) throw Error();
         showGuest(bar, x.name);
-        const key = JSON.stringify([x.invites,x.watchInvites]);
+        const saved=readResume();
+        if(saved&&!x.playerSession)forgetSeat(saved.id);
+        const resumable=x.playerSession?saved:null;
+        if(resumable&&!attemptedAutoResume){
+          attemptedAutoResume=true;
+          let reload=false;
+          try{reload=sessionStorage.getItem(tabKey)===resumable.id;}catch{}
+          if(reload){open({op:"resume",id:resumable.id});return 6000;}
+        }
+        const key = JSON.stringify([x.invites,x.watchInvites,resumable?.id]);
         if (key !== last) {
           last = key;
           inbox.replaceChildren();
+          if(resumable){
+            const b=document.createElement("button");b.type="button";
+            b.textContent="Resume game";
+            b.onclick=()=>open({op:"resume",id:resumable.id});
+            inbox.append(b);
+          }
           const add = (title, room, op) => {
             const b = document.createElement("button");
             b.type = "button";
@@ -228,7 +289,7 @@ function gameRows(games,selected,watch=false){
 }
 export function online(root, back, begin, intent = {}) {
   if(intent.op==="watch"||intent.op==="watch-accept")return watchOnline(root,back,begin,intent);
-  active = true;
+  let ownsLock=false,lockPending=null,lockBlocked=false,resume=null;
   let pending =
       intent.op === "accept" ? { op: "accept", data: { id: intent.id } } : null,
     closed = false,
@@ -243,7 +304,7 @@ export function online(root, back, begin, intent = {}) {
     sending = false, joinChoices=[];
   showGuest(bar);
   root.innerHTML = `<form class="solo multiplayer">
-    <small>Multiplayer</small><h2>${creating ? "Start game" : "Join game"}</h2>
+    <small>Multiplayer</small><h2>${intent.op==="resume"?"Resume game":creating?"Start game":"Join game"}</h2>
     <p role="status">Connecting…</p><div class="choices"></div>
     <button type="button" id="back">Back</button></form>`;
   const body = root.querySelector(".choices"),
@@ -251,7 +312,13 @@ export function online(root, back, begin, intent = {}) {
     status = root.querySelector("p");
   const exit = () => {
     stop();
-    depart();
+    if(intent.op==="resume"){
+      if(ownsLock){
+        if(active)void api("depart",{},true).catch(()=>{});
+        active=false;unlockPlayer();roomId=null;page=crypto.randomUUID();proof=crypto.randomUUID();
+      }
+      try{sessionStorage.removeItem(tabKey);}catch{}
+    }else if(ownsLock)leavePlayer();
     back();
   };
   const backButton = root.querySelector("#back");
@@ -387,6 +454,48 @@ export function online(root, back, begin, intent = {}) {
   }
   const loop = lifecycle(async () => {
     if (closed) return;
+    if(!ownsLock){
+      if(lockBlocked)return null;
+      const granted=await(lockPending??=acquirePlayerLock());lockPending=null;
+      if(closed){if(granted)unlockPlayer();return;}
+      if(!granted){
+        lockBlocked=true;
+        status.textContent="A player game is open in another tab. Close it first to resume here.";
+        const retry=document.createElement("button");retry.type="button";retry.textContent="Try again";
+        retry.onclick=()=>{lockBlocked=false;body.replaceChildren();status.textContent="Connecting…";loop.wake();};
+        body.replaceChildren(retry);
+        // Do not repeatedly compete for the brief release during the other
+        // tab's refresh; a fresh explicit retry is required after refusal.
+        return null;
+      }
+      ownsLock=true;active=true;
+      if(intent.op==="resume")resume=readResume();
+    }
+    if(intent.op==="resume"){
+      if(!resume||resume.id!==intent.id){
+        status.textContent="This game can no longer be resumed.";return 6000;
+      }
+      // Keep both the previous and new page until the server acknowledges.
+      // If a refresh interrupts this request, the same CAS retry is safe.
+      if(!resume.nextPage)resume.nextPage=crypto.randomUUID();
+      page=resume.nextPage;proof=resume.proof;roomId=resume.id;saveResume(resume);
+      try{
+        const initial=await api("resume",{id:roomId,previous:resume.page});
+        if(closed)return;
+        if(initial.view){
+          rememberSeat(roomId);stop();begin(remote(roomId,initial));return;
+        }
+        if(initial.status===401||initial.status===404||initial.status===410||initial.closed){
+          forgetSeat(roomId);active=false;unlockPlayer();ownsLock=false;roomId=null;page=crypto.randomUUID();proof=crypto.randomUUID();stop();
+          // Keep a visible explanation on Home; do not resurrect the seat.
+          back();const inbox=document.querySelector("#inbox");
+          if(inbox)inbox.textContent="This game is no longer available to resume.";
+          return;
+        }
+        status.textContent=initial.error||"Connecting…";
+        return 3000;
+      }catch{if(!closed)status.textContent="Connection lost. Reconnecting…";throw Error();}
+    }
     const job = pending;
     pending = null;
     try {
@@ -394,6 +503,8 @@ export function online(root, back, begin, intent = {}) {
       if (job) {
         const result = await api(job.op, job.data);
         if (closed) return;
+        if(result.room)rememberSeat(result.room.id);
+        if(job.op==="leave"&&!result.error){forgetSeat(job.data.id);roomId=null;}
         notice = result.error || (job.op === "invite" ? "Invitation sent" : "");
       }
       const x = await directory();
@@ -402,6 +513,7 @@ export function online(root, back, begin, intent = {}) {
         status.textContent = x.error;
         return 6000;
       }
+      if(x.room)rememberSeat(x.room.id);
       if (x.room?.live) {
         // This page still owns a seat. Never repaint pre-start actions while
         // retrying the first authoritative view after the host starts.
@@ -478,6 +590,13 @@ function remote(id, initial) {
     notify = () => {},
     attempt = 0;
   const seat = data.seat;
+  let clockReceived=performance.now();
+  const clockSignature=c=>c?c.kind+":"+!!c.frozen:"";
+  const clockView=()=>{
+    const c=data.clock;
+    if(!c)return null;
+    return {kind:c.kind,remaining:Math.max(0,c.remaining-(c.frozen?0:performance.now()-clockReceived)),frozen:!!c.frozen};
+  };
   const crew = data.names.map((name, i) => ({
     name,
     bot: data.bots.includes(i),
@@ -502,7 +621,7 @@ function remote(id, initial) {
           x.view = data.view;
         if (!x.view) {
           if(x.closed==="abandoned"||x.error==="Unavailable"){
-            ended=true;issue=x.closed==="abandoned"?"Game abandoned after 24 hours of inactivity.":"Game ended or is no longer available.";
+            ended=true;issue=x.error?.includes("inactivity")?"Game abandoned after inactivity.":"Game ended or is no longer available.";
             stale=true;loop.stop();notify();return;
           }
           stale = true;
@@ -529,14 +648,14 @@ function remote(id, initial) {
           issue ||
           x.error ||
           data.closed !== x.closed || data.spectators!==x.spectators || data.canInviteSpectator!==x.canInviteSpectator ||
-          data.remaining !== x.remaining ||
+          clockSignature(data.clock)!==clockSignature(x.clock) ||
           data.away.join() !== x.away.join();
-        data = x;
+        data = x;clockReceived=performance.now();if(x.closed)forgetSeat(id);else rememberSeat(id);
         // One revision and one receipt per chosen card. Never send another
         // after an uncertain, rejected, or superseded choice.
         if(sent&&sent.action.type==="hub"&&choices.length){
           const resource=choices[0];
-          if(!x.error&&!x.closed&&!x.away.length&&x.view.phase==="hub"&&
+          if(!x.error&&!x.closed&&x.view.phase==="hub"&&
               x.view.choicesDue===choices.length&&x.view.actions.some(a=>a.type==="hub"&&a.resource===resource)){
             choices.shift();
             pending={...sent,revision:x.revision,id:crypto.randomUUID(),action:{type:"hub",resource}};
@@ -554,7 +673,7 @@ function remote(id, initial) {
             !x.error && sent?.action.type,
           );
         if (x.closed) return 15000;
-        return pollDelay(x.view.config,x.view.phase,x.away.length);
+        return pollDelay(x.view.config,x.view.phase,false);
       } catch {
         if (closed) return;
         stale = true;
@@ -568,14 +687,16 @@ function remote(id, initial) {
         throw Error();
       }
     },
-    () => {
-      generation++;
-      stale = true;
-      notify();
+    e => {
+      // A foreground/background transition is not a rejected command.
+      // The unchanged revision must keep its panels/selection intact.
+      if(e?.type!=="offline")return;
+      generation++;stale=true;notify();
     },
   );
   return {
     remote: true,
+    get clock(){return clockView();},
     seat,
     get ended(){return ended;},get endReason(){return issue;},
     get spectators(){return data.spectators??0;},
@@ -585,24 +706,14 @@ function remote(id, initial) {
     takeDepartures: () => departures.splice(0),
     view: () => data.view,
     get paused() {
-      return !!(pending || stale || data.away.length || data.closed);
+      return !!(pending || stale || data.closed);
     },
     get warning() {
-      if (data.closed === "abandoned") return "Game abandoned after inactivity";
+      if (data.closed === "abandoned") return "Game ended or is no longer available.";
       if (issue) return issue;
       if (pending) return "Sending…";
       if (stale) return "Refreshing…";
-      if (data.away.length)
-        return (
-          "Paused · " +
-          data.away.map((i) => data.names[i]).join(", ") +
-          " away" +
-          (data.remaining
-            ? " · offer " + Math.ceil(data.remaining / 1000) + "s"
-            : "")
-        );
-      if (data.remaining)
-        return "Offer expires in " + Math.ceil(data.remaining / 1000) + "s";
+      if(data.away.length)return data.away.map(i=>data.names[i]).join(", ")+" away";
       return "";
     },
     watch(fn) {
@@ -610,9 +721,8 @@ function remote(id, initial) {
       loop.wake();
     },
     close() {
-      depart();
-      closed = true;
-      loop.stop();
+      closed = true;loop.stop();
+      leavePlayer();
     },
     quote(_, give, want) {
       if (
@@ -663,6 +773,7 @@ function watchOnline(root,back,begin,intent){
       connecting=true;recovery.querySelector("#confirm-release").disabled=true;
       try{
         const result=await api("release-player-session");
+        if(!result.error){const saved=readResume();if(saved)forgetSeat(saved.id);}
         if(closed)return;
         if(!result.left)throw Error(result.error||"Unable to leave previous game");
         page=crypto.randomUUID();proof=crypto.randomUUID();fetching=null;

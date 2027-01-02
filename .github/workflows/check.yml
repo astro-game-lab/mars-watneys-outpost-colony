@@ -51,6 +51,13 @@ jobs:
             node test/rc2-ui-browser.js "$engine"
             node test/discovery-guide-geometry-browser.js "$engine"
           done
+      - name: Qualify multiplayer clocks, secure resume and visibility
+        run: |
+          node test/multiplayer-timer-worker.js
+          for engine in chromium webkit; do
+            node test/turn-clock-ui-browser.js "$engine"
+            node test/seat-resume-browser.js "$engine"
+          done
       - run: node test/spectator-terminal.js && node test/spectator-native.js
       - run: |
           for engine in chromium webkit; do

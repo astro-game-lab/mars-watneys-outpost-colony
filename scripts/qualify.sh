@@ -81,6 +81,7 @@ for engine in chromium webkit; do
   PROFILE=research-partnerships:6 LIVE_PANEL=1 NORMAL_SPEED=1 node test/discovery-spectator-browser.js "$engine"
   PROFILE=new-horizons:3 TEST_SEED=8431 REVEAL_RESOURCE=open node test/discovery-spectator-browser.js "$engine"
   node test/discovery-live-browser.js "$engine"
+  node test/discovery-cargo-spacing-browser.js "$engine"
   ONLY_ACTIONS=1 MOBILE_ACTIONS=1 node test/discovery-interactions.js "$engine"
   ONLY_ACTIONS=1 MOBILE_ACTIONS=1 PROFILE=survey-expedition ACTION_KEY=survey-movement MOBILE_WIDTH=390 REAL_TAB=1 node test/discovery-interactions.js "$engine"
   node test/discovery-rendered-games.js "$engine"

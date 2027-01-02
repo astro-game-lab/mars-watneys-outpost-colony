@@ -1,3 +1,6 @@
+import {discovery,caps6} from "../discovery-profiles.js";
+import {createDiscoveryState} from "./discovery/state.js";
+import {applyDiscovery,discoveryDistribute,scoreDiscovery,points6,projection6,missionVP6} from "./discovery/core.js";
 import {freightStart,freightStep,beginFreightEnd,beginFreightObstacle,freightView} from "./prosperity/freight.js";
 import {invasionAfterBuild,invasionBuy,invasionStep,beginInvasionEnd,beginDirectTheft,invasionView} from "./prosperity/invasion.js";
 import {collectCarrier,beginCarrierRound,carrierStep,carrierView} from "./prosperity/carriers.js";
@@ -52,6 +55,7 @@ import {
 } from "./actions.js";
 export { legal, inventory };
 // Explicit isolated fixture entry point; ordinary create is gated.
+export const createIsolatedV6 = (input,source)=>createDiscoveryState(input,source);
 export const createIsolatedV5 = (input,source)=>createV5State(input,source);
 export const createIsolatedV4 = (input,source,prepare=F.mapForV4)=>createV4State(input,source,prepare);
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -68,6 +72,7 @@ export function create(
 ) {
   const extended=input.gameType==="frontier", advanced=input.gameType==="ascendancy";
   const version=rulesFor(input).version;
+  if(version===6){requireRule(rulesFor(input).enabled,"Unsupported version");return createIsolatedV6(input,source);}
   if(version===5){requireRule(rulesFor(input).enabled,"Unsupported version");return createIsolatedV5(input,source);}
   if(version===4){requireRule(rulesFor(input).enabled,"Unsupported version");return createIsolatedV4(input,source);}
   if (advanced) requireRule(input.rulesetVersion===1 && (input.version===undefined || input.version===3),"Unpinned rules");
@@ -215,6 +220,7 @@ function roll(s, draw, selected=null) {
   distribute(s,draw);
 }
 function distribute(s,draw){
+  if(discovery(s))return discoveryDistribute(s,draw);
   const total = count(s.dice);
   if (total !== 7) {
     const before=usesProgress(s)?s.players.map(p=>count(p.hand)):null;
@@ -328,6 +334,7 @@ function advanceTurn(s,id){
       s.phase = "roll";
 }
 function apply(s, id, c, draw) {
+  if(discovery(s)&&applyDiscovery(s,id,c,draw,{start,roll}))return;
   const p = s.players[id];
   const ledger = usesProgress(s) ? ledgerFor(s.config) : undefined;
   if (s.phase === "trade" || c.type === "offer") return trade(s, id, c);
@@ -515,11 +522,17 @@ function matches(pattern, c, seats) {
     )
   );
 }
+function pinnedDiscoveryState(state){
+ if(state.version!==6)return;
+ const p=resolveProfile(state.config);
+ requireRule(p.version===6&&state.config.profileId===p.profileId&&state.config.rulesetVersion===p.rulesetVersion&&state.config.mapRevision===p.mapRevision,"Unpinned v6 state");
+}
 export function step(state, command, source = uniform) {
   requireRule(
     state.version === rulesFor(state.config).version && command?.version === state.version,
     "Unsupported version",
   );
+  pinnedDiscoveryState(state);
   if(F.customGraph(state)) F.geometry(state);
   if(state.version===4){
     const p=resolveProfile(state.config);
@@ -553,7 +566,9 @@ export function step(state, command, source = uniform) {
     if(s.scenario.outbreak&&["habitat","base"].includes(c.type)&&state.phase==="action")gather(s);
     if(s.scenario.pods&&["habitat","base","road","rover","moveRover"].includes(c.type))maybePodPort(s,actor);
   }
-  if(F.customGraph(s)){
+  if(discovery(s)){
+    if(s.phase!=="finished")scoreDiscovery(s,["action","movement"].includes(s.phase)&&!s.discovery.pendingReveal&&!s.discovery.rovers[s.discovery.movement?.selected]?.inTransit&&!Object.values(s.discovery.sites).some(t=>t.kind==="pirate-outpost"&&t.crews.length===3));
+  } else if(F.customGraph(s)){
     if(s.claims && !types.some(k=>s.bank[k])){
       if(s.phase==="hub") s.phase=s.claims.after;
       delete s.claims;
@@ -600,7 +615,7 @@ export function replay({ version: v, config, initial, log }, isolatedMap) {
     "Missing seat assignment",
   );
   requireRule(v!==4||rulesFor(config).enabled||typeof isolatedMap==="function","Isolated replay required");
-  let s = consume(initial, (draw) => v===4?createIsolatedV4(config,draw,isolatedMap):v===5?createIsolatedV5(config,draw):create(config, draw));
+  let s = consume(initial, (draw) => v===4?createIsolatedV4(config,draw,isolatedMap):v===5?createIsolatedV5(config,draw):v===6?createIsolatedV6(config,draw):create(config, draw));
   if (v>=2) requireRule(config.profileId===s.config.profileId &&
     config.rulesetVersion===s.config.rulesetVersion, "Unpinned replay");
   for (const { command, random } of log)
@@ -609,6 +624,7 @@ export function replay({ version: v, config, initial, log }, isolatedMap) {
 }
 // Allowlist only. Never serialize authoritative history, random inputs or deck.
 export function project(s, viewer = null) {
+  pinnedDiscoveryState(s);
   const {
     config,
     revision,
@@ -641,7 +657,7 @@ export function project(s, viewer = null) {
     const vpCards=developmentVP+progressVP;
     // Recalculate terminal board points: older winner/research endings already
     // folded VP cards into p.points. Never add those cards twice.
-    const points=(phase==="finished"?boardPoints(s,p,finalGraph):p.points)+developmentVP;
+    const points=(discovery(s)?points6(s,p):phase==="finished"?boardPoints(s,p,finalGraph):p.points)+developmentVP;
     const revealed=(id===winner||s.winners?.includes(id))?developmentVP:0;
     return {
       id,
@@ -655,6 +671,7 @@ export function project(s, viewer = null) {
       development: progressive?s.progressStock.players[id].privateIds.length:p.cards.length,
       inventory: inventory(s, id),
       revealed,
+      ...(discovery(s)?{missionVP:missionVP6(s,id)}:{}),
       ...own,
     };
   });
@@ -671,7 +688,7 @@ export function project(s, viewer = null) {
           : { type: reply.type };
   return clone({
     version:s.version,
-    ...(F.customGraph(s)?F.extras(s,viewer):{}),
+    ...(discovery(s)?projection6(s,viewer):F.customGraph(s)?F.extras(s,viewer):{}),
     ...(prosperity(s)?{prosperityGeometry:prosperityMap(config,s.layout).public,prosperityPhase:phaseProjection(s.prosperityFlow,viewer),...(s.scenario.survey?{survey:surveyView(s,viewer)}:{}),...(s.scenario.credits?{creditStatus:creditView(s)}:{}),...(s.scenario.canyons?{bridges:s.scenario.canyons.bridges}:{} ),...(s.scenario.carriers?{carriers:carrierView(s)}:{}),...(s.scenario.invasion?{invasion:invasionView(s)}:{}),...(s.scenario.freight?{freight:freightView(s)}:{})}:{}),
     ...(s.version===4&&!F.frontier(s)?{layout:s.layout,rovers:s.rovers,travel:s.travel,goal:s.goal}:{}),
     ...(s.version===4?{effect:effectProjection(s,viewer),...(s.scenario.pods?{supplyPods:podView(s)}:{}),...(s.scenario.numbers?{productionNumbers:numberView(s)}:{}),...(s.scenario.pipeline?{pipeline:pipelineView(s)}:{}),...(s.scenario.encounters?{encounters:encounterView(s,viewer)}:{}),...(s.scenario.outbreak?{outbreak:outbreakView(s)}:{})}:{}),

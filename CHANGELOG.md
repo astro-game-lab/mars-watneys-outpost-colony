@@ -1,3 +1,33 @@
+# 1.7.0 — Discovery
+
+- Add the sixth game type, Discovery, with seven scenarios supporting 3–6 players. Introduce independent expedition Rovers, cargo, Colonists, Crew, Credits, and Liberation, Recovery and Innovation missions. Preserve existing scenario rules and support public spectator parity.
+- Add authoritative human multiplayer turn and response deadlines, secure seat recovery, and consistent reference-card layouts.
+- Keep compact, equal cargo-chit spacing in the action panel for both identical and mixed cargo after transfers, without changing board chit placement or gameplay.
+
+Owner accepted RC3 on January 2, 2027. Stable 1.7.0 includes the accepted candidate behavior and the verified cargo action-panel spacing correction. The candidate history below records the refinement sequence.
+
+## 1.7.0 RC3 — Discovery
+
+- Use plain, vertically centered Building Cost names, consistent 8-unit spacing, and no secondary labels or prose footer. Preserve relevant rules on the instructions and Mission cards.
+- Give human multiplayer turns a five-minute server-authoritative clock, ten-second rolling deadline and capped 30-second action bonuses. Add independent 30-second trade and mandatory-response deadlines; finish expired turns through legal continuations without new clock time. Completed resource transfers earn one bonus even when a bot or timed-out recipient completes the settlement. No countdowns or automatic actions in solo games or spectator views.
+- Prevent endless turn-clock refills from repeatedly moving the same cargo or reopening and cancelling Supply Exchange. Keep the underlying legal actions unchanged; genuine new cargo transfers and completed exchanges still earn time.
+- Preserve the same authenticated seat through temporary disconnection, reload and reopening within five minutes. Replace departed or expired humans with bots without pausing remaining players, and retire a match when every human leaves.
+- Preserve unchanged action/info panels and selections across browser visibility changes; update only from a new committed game state or genuine connection/interaction change.
+
+## 1.7.0 RC2 — Discovery
+
+- Use the canonical Power, Materials, Oxygen, Food and Water display order in building costs and action panels, without altering costs.
+- Use the approved outlined Credits coin alone for the exchange-for-Credits action.
+- Anchor Discovery guide cards to static board geometry with consistent gaps, independent of the mobile or parked Space Pirate. Keep outer-edge cargo and transiting Rover chits clear of the fixed guide gutter.
+- Preserve timed public map inspection information across bot and live updates, while retaining explicit action priority.
+- Qualify the repository-owned hosted static dispatcher so the deployed root, modules, styles and images are served correctly alongside the existing API.
+
+## 1.7.0 RC1 — Discovery
+
+- Introduce seven Discovery scenarios for 3–6 players: New Horizons, Pirate Outposts, Meteorite Recovery, Research Partnerships, Grand Discovery, Martian Renaissance and Survey Expedition.
+- Add independently moving expedition Rovers, adaptable cargo, Colonists, Crew, concealed-region discovery, expedition missions and Credits. Reuse shared terrain, resources, infrastructure, trade, paired turns, Samples and Ascendancy where applicable.
+- Add version-6 scenario profiles, validated deterministic commands and public-only spectator geometry, mission tracks and event receipts. Preserve all earlier scenario profiles and rules.
+
 # 1.6.0 — Prosperity
 
 - Add the fifth game type, Prosperity, with ten scenarios supporting 3–6 players: Field Survey, Canyons, Trade Routes, Occupation, Freight, Marauder Siege, Economic Supremacy, Badlands Cargo, Territorial Trade and Canyon Defense.

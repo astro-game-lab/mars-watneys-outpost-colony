@@ -27,11 +27,11 @@ function client(){
 const settings={seats:3,bots:["Easy","Easy"],mode:"fixed",fair:true,private:false};
 const until=async(fn,ms=12000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await fn())return;await sleep(500);}throw Error("Timed out");};
 try{
- const [old,extended,uninitialized,viewer,leaveNow]=Array.from({length:5},client);
+ const [old,extended,unpolled,viewer,leaveNow]=Array.from({length:5},client);
  const oldName=(await old.call("home")).name;
- for(const c of [extended,uninitialized,viewer,leaveNow])await c.call("home");
+ for(const c of [extended,unpolled,viewer,leaveNow])await c.call("home");
  async function make(c,init=true){const {room:{id}}=await c.call("create",settings);await c.call("start",{id});const initial=init?await c.call("poll",{id}):null;return {id,initial,at:Date.now()};}
- const a=await make(old),b=await make(extended),c=await make(uninitialized,false),d=await make(leaveNow);
+ const a=await make(old),b=await make(extended),c=await make(unpolled,false),d=await make(leaveNow);
  const admission=await viewer.watch("admit",{id:a.id}),watch=await viewer.stream(a.id,admission.ticket);
  await until(()=>watch.frames.some(f=>f.snapshot));
  await leaveNow.call("leave",{id:d.id});
@@ -60,5 +60,5 @@ try{
  // the duplicate's 1.5-second extension hide a regression.
  await until(async()=>!(await viewer.watch("home",{})).watchable.some(r=>r.id===b.id),12000);
  const elapsed=Date.now()-lastHuman;assert.ok(elapsed>=idle-150&&elapsed<idle+1500,"expiry must be tied to accepted human action, got "+elapsed+" ms");
- console.log("Actual alarm: inactive, uninitialized and all-human-left games retire; public stream terminates; valid human move extends deadline; duplicate/bot/poll/watch traffic does not.");
+ console.log("Actual alarm: inactive, unpolled and all-human-left games retire; public stream terminates; valid human move extends deadline; duplicate/bot/poll/watch traffic does not.");
 }finally{await mf.dispose();}

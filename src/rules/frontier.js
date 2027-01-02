@@ -1,3 +1,5 @@
+import {discovery} from "../discovery-profiles.js";
+import {graph6} from "./discovery/geometry.js";
 // Internal engine capabilities. Geometry is a pure function of the pinned
 // profile and public layout draw. Never derive private outcomes from it.
 import {researchSetup,researchPaths,researchThefts,establish} from "./research.js";
@@ -30,7 +32,7 @@ export function installSpatial(source){
   spatialSource=source;
 }
 export const frontier = s => s.version === 2 || v4Playable(s) || usesRovers5(s);
-export const customGraph = s => frontier(s) || prosperity(s);
+export const customGraph = s => frontier(s) || prosperity(s) || discovery(s);
 export const land = t => t.resource !== "open" && t.resource !== "unknown";
 export const roverCost = {P:1,O:1};
 
@@ -58,6 +60,7 @@ export function mapForV4(config,seed){
   return fixture({...legacy,mapRevision:2025},seed);
 }
 export function geometry(s) {
+  if(discovery(s))return graph6(s);
   const profile=resolveProfile(s.config);
   if(prosperity(s)){requireRule(profile.profileId===s.config.profileId&&profile.rulesetVersion===s.config.rulesetVersion&&profile.mapRevision===s.config.mapRevision,"Invalid v5 profile pin");return prosperityMap(s.config,s.layout).graph;}
   requireRule(profile.profileId===s.config.profileId &&

@@ -2,9 +2,9 @@ import {RULES5,caps5} from '../../prosperity-profiles.js';
 import {prosperityMap} from '../../prosperity-maps.js';
 import {ledgerFor} from '../../profiles.js';
 import {types,requireRule} from '../world.js';
-export const credits=(s,id)=>s.scenario?.credits?.balances[id]??0;
+export const credits=(s,id)=>s.version===6?(s.discovery?.credits[id]??0):s.scenario?.credits?.balances[id]??0;
 export function changeCredits(s,id,delta){
- const x=s.scenario.credits;
+ const x=s.version===6?{balances:s.discovery.credits}:s.scenario.credits;
  requireRule(Number.isSafeInteger(delta)&&Number.isInteger(id)&&id>=0&&id<x.balances.length&&Number.isSafeInteger(x.balances[id]+delta)&&x.balances[id]+delta>=0,'Invalid Credits balance');
  x.balances[id]+=delta;
 }

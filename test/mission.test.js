@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {create,project} from "../src/rules/engine.js";
+import {create,project,createIsolatedV4,createIsolatedV5,createIsolatedV6} from "../src/rules/engine.js";
 import {installSpatial} from "../src/rules/frontier.js";
 import {spatial} from "../src/spatial.js";
-import {resolveProfile,options,scenarios} from "../src/profiles.js";
+import {resolveProfile,options,scenarios,v4Scenarios} from "../src/profiles.js";
 import {renderMap} from "../src/map.js";
 import {mission} from "../src/mission.js";
 import {seeded} from "./scenario.js";
@@ -39,4 +39,37 @@ for(const scenario of [null,...scenarios])test((scenario?.name??"Base")+" missio
     assert.equal((map.innerHTML.match(/>3:1<\/text>/g)||[]).length,v.stations.filter(x=>x.resource==="any").length+
       Object.values(v.expedition?.rewards??{}).filter(x=>x.resource==="any").length);
   }
+});
+
+import {prosperityScenarios} from "../src/prosperity-profiles.js";
+import {discoveryScenarios} from "../src/discovery-profiles.js";
+import {usesProgress} from "../src/v4-profiles.js";
+test("Mission instructions contain only the relevant former building-cost footer rules",()=>{
+ const configs=[];
+ for(const gameType of ["base","frontier","ascendancy","dominion","prosperity","discovery"]){
+   const specs=gameType==="base"||gameType==="ascendancy"?[null]:
+     gameType==="frontier"?[...scenarios.map(x=>({...x,mapRevision:2025,legacy:true})),...v4Scenarios.filter(x=>x.gameType==="frontier")]:
+     gameType==="dominion"?v4Scenarios.filter(x=>x.gameType==="dominion"):
+     gameType==="prosperity"?prosperityScenarios:discoveryScenarios;
+   for(const spec of specs)for(const seats of [3,4,5,6].filter(n=>!spec?.maxSeats||n<=spec.maxSeats))for(const mode of options(gameType,seats,spec?.id)){
+     const config={gameType,seats,mode,...(gameType==="ascendancy"?{rulesetVersion:1}:{}),...(spec?{scenarioId:spec.id,mapRevision:spec.mapRevision,rulesetVersion:1}:{})};
+     configs.push({gameType,spec,config});
+   }
+ }
+ assert.equal(configs.length,174);
+ for(const {gameType,spec,config} of configs){
+   const draw=seeded(94);
+   const state=gameType==="discovery"?createIsolatedV6(config,draw):gameType==="prosperity"?createIsolatedV5(config,draw):spec&&!spec.legacy?createIsolatedV4(config,draw):create(config,draw);
+   const view=project(state,0),text=mission(view).rows.flat().join(" ");
+   const occupation=spec?.id==="marauder-invasion";
+   const ordinary=gameType!=="discovery"&&!usesProgress(state)&&!occupation;
+   assert.equal((text.match(/Play one development card per turn/g)??[]).length,ordinary?1:0,config.scenarioId??gameType);
+   assert.equal((text.match(/VP cards count automatically/g)??[]).length,ordinary?1:0);
+   assert.equal(text.includes("Development cards resolve immediately when purchased."),occupation);
+   if(gameType==="discovery"){
+     assert.equal((text.match(/Exchange three identical resources/g)??[]).length,1);
+     assert.equal((text.match(/Spend two Credits for one resource/g)??[]).length,1);
+     assert.equal((text.match(/Exchange License permits/g)??[]).length,spec.capabilities.innovation?1:0);
+   }
+ }
 });

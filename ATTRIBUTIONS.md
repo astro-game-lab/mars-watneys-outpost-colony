@@ -29,3 +29,9 @@ The native `ac-data.svg`, `ac-money.svg` and `ac-credentials.svg` artwork is an 
 ## Dominion artwork
 
 The original native vector Supply Pod and Sentinel sprites and pipeline droplet markers were authored for Colony in the established style. They are included under the authored artwork licence. No private design references, source illustrations or rulebooks are distributed.
+
+## Discovery artwork and rules
+
+The ten original PNG sprites in `assets/discovery/` were created for Colony using OpenAI image generation, from the owner-approved Discovery concept artwork. They are excluded from the authored artwork grant under the existing AI-generated art exclusion. Original native vector mission, cargo and interaction elements are authored Colony contributions. The sprite manifest records the exact distributed artwork.
+
+Discovery uses adapted expedition rules and scenario arrangements documented in the cited public 2025 Explorers & Pirates rules and extensions. No official artwork, rulebook files or private design references are distributed.

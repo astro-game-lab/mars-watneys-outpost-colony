@@ -1,3 +1,5 @@
+import { discoverySpec, discoveryScenarios } from "./discovery-profiles.js";
+export {discoveryScenarios} from "./discovery-profiles.js";
 import { inventoryFor } from "./inventory.js";
 // Supported seat counts, setup options and board validation.
 import { boardFor, types } from "./rules/world.js";
@@ -34,13 +36,17 @@ const modes = freeze({
   frontier: { version: 2, enabled: true },
   ascendancy: { version: 3, enabled: true },
 });
-let v4Enabled=false, v5Enabled=false;
+let v4Enabled=false, v5Enabled=false, v6Enabled=false;
+export const installV6=()=>{v6Enabled=true;};
 // Activation remains trusted and disabled until integrated RC qualification.
 export const installV5=()=>{v5Enabled=true;};
 // Trusted runtime activation; never read from a request or URL parameter.
 export const installV4=()=>{v4Enabled=true;};
 export function rulesFor(config = {}) {
   const {gameType = "base"}=config;
+  const p6=discoverySpec(config);
+  if(p6)return freeze({version:6,enabled:v6Enabled,capabilities:p6.capabilities});
+  if(gameType==="discovery")throw Error("Unknown Discovery scenario");
   const p5=prosperitySpec(config);
   if(p5)return freeze({version:5,enabled:v5Enabled,capabilities:p5.capabilities});
   if(gameType==="prosperity")throw Error("Unknown Prosperity scenario");
@@ -71,6 +77,8 @@ export function ledgerFor(config) {
 const cache = new Map();
 export function options(gameType, seats, scenarioId) {
   if (![3,4,5,6].includes(seats)) throw Error("Unsupported seats");
+  const p6=discoverySpec({gameType,scenarioId});
+  if(p6)return p6.modes;
   const p5=prosperitySpec({gameType,scenarioId});
   if(p5)return p5.modes;
   const spec=v4Spec({gameType,scenarioId});
@@ -83,6 +91,18 @@ export function options(gameType, seats, scenarioId) {
 
 export function resolveProfile(config) {
   const { gameType = "base", scenarioId, seats, mode, fair, rulesetVersion, profileId } = config;
+  const p6=discoverySpec(config);
+  if(p6){
+    if(!options(gameType,seats,scenarioId).includes(mode)||(fair!==undefined&&typeof fair!=="boolean"))throw Error("Invalid Discovery setup");
+    const id=[gameType,scenarioId,seats,mode,"v1"].join("/");
+    if((profileId!==undefined&&profileId!==id)||(rulesetVersion!==undefined&&rulesetVersion!==1)||
+       (config.mapRevision!==undefined&&config.mapRevision!==p6.mapRevision)||(config.version!==undefined&&config.version!==6))throw Error("Unknown Discovery revision");
+    if(!cache.has(id))cache.set(id,freeze({gameType,scenarioId,seats,mode,profileId:id,rulesetVersion:1,version:6,
+      mapRevision:p6.mapRevision,label:p6.name,goal:p6.goal,capabilities:p6.capabilities,board:{source:scenarioId,ready:false,roverSupply:3},
+      placement:{automatic:false,region:"home",rounds:2,yieldRound:2,preplaced:0,types:p6.capabilities.progress?["base","depot"]:["depot","habitat"],
+        order:[Array.from({length:seats},(_,i)=>i),Array.from({length:seats},(_,i)=>seats-1-i)]}}));
+    return cache.get(id);
+  }
   const p5=prosperitySpec(config);
   if(p5){
     if(!options(gameType,seats,scenarioId).includes(mode)||(fair!==undefined&&typeof fair!=="boolean"))throw Error("Invalid Prosperity setup");

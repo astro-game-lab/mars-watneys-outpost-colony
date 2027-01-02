@@ -17,7 +17,7 @@ export function decision(view) {
   return view.active;
 }
 export function advance(memory, action) {
-  if (action.type === "end") return { steps: 0, offered: false };
+  if (action.type === "end" || action.type === "discoveryEndMovement") return { steps: 0, offered: false };
   return {
     steps: memory.steps + 1,
     offered: memory.offered || action.type === "offer",

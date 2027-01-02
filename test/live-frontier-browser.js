@@ -148,12 +148,14 @@ try{
  await until(()=>views.every(v=>v.stations===1),"station receipt");
  const next=views[0].active;
  await pages[next].reload();
- await pages[next].waitForSelector("#crew .guest");
+ await pages[next].waitForSelector("#hand");
+ await until(()=>views[next]?.revision>=views[0]?.revision&&!views[next].replaced.includes(next),"refresh restored active seat");
+ await pages[next].locator("#menu").click();await click(pages[next],"Leave game");await click(pages[next],"Leave game");
  const left=pages.filter((_,i)=>i!==next);
  await until(()=>views.some((v,i)=>i!==next&&v.replaced.includes(next)&&v.stations>=2),"station takeover");
  assert.equal(await pages[next].locator("#hand").count(),0);
  assert.equal(faults.length,0);
- console.log("recovered seat, station placement, refresh denial and mandatory bot takeover passed",commands,duplicates);
+ console.log("recovered seat, station placement, refresh recovery and explicit mandatory bot takeover passed",commands,duplicates);
  }
  for(const p of pages)await p.goto("about:blank");
  await sleep(1000);

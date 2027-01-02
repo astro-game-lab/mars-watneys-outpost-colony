@@ -1,4 +1,8 @@
 import {prosperity,caps5} from "../prosperity-profiles.js";
+import {caps6} from "../discovery-profiles.js";
+import {graph6,map6,roadChoices6} from "./discovery/geometry.js";
+import {allowedDiscoveryVertex,allowedDiscoveryRoad,renaissanceExpansionTargets,renaissanceNumberSites} from "./discovery/crossover.js";
+import {beginPiratePlacement} from "./discovery/pirate.js";
 import {prosperityMap} from "../prosperity-maps.js";
 import {captureInvader,conqueredBuilding,invasionAfterBuild} from "./prosperity/invasion.js";
 import {credits,changeCredits,canyonAward} from "./prosperity/credits.js";
@@ -30,8 +34,8 @@ const records = [
 export const catalogue=Object.freeze(records.map(([pile,key,copies,publicAward=false])=>Object.freeze({pile,key,copies,publicAward})));
 const keys=s=>ledgerFor(s.config).keys;
 function profile(s){
-  if(![4,5].includes(s.version))return boardFor(s.config.seats);
-  const t=topologyView(F.geometry(s));
+  if(![4,5,6].includes(s.version))return boardFor(s.config.seats);
+  const t=topologyView(caps6(s)?graph6(s):F.geometry(s));
   return {vertices:t.vertices.map(v=>v.id),edges:t.edges,
     incident:Object.fromEntries(t.vertices.map(v=>[v.id,t.incident(v.id)])),
     graph:{tiles:t.tiles,vertices:{get:t.vertex},edges:{get:t.edge}}};
@@ -59,7 +63,7 @@ function legalUpgradeSites(s,id){
 }
 function deploySites(s,id){
   const {vertices,incident}=profile(s);
-  return vertices.filter(v=>!s.units[v]&&!s.buildings[v]&&(s.version!==4||homeVertex(s,v))&&incident[v].some(e=>owns(s,e,id)));
+  return vertices.filter(v=>!s.units[v]&&!s.buildings[v]&&(s.version!==4||homeVertex(s,v))&&(s.version!==6||allowedDiscoveryVertex(s,id,v))&&incident[v].some(e=>owns(s,e,id)&&(s.version!==6||allowedDiscoveryRoad(s,id,e.id))));
 }
 function promoteSites(s,id){
   return unitActions(s,s.players[id],["promote"]).filter(a=>a.type==="promote").map(a=>a.vertex);
@@ -68,7 +72,7 @@ function perimeterSites(s,id){
   return unitActions(s,s.players[id],["perimeter"]).filter(a=>a.type==="perimeter").map(a=>a.vertex);
 }
 function routeChoices(s,id,kind=null){
-  return roads(s,id).filter(a=>!kind||a.type===kind)
+  return (caps6(s)?roadChoices6(s,id).filter(a=>allowedDiscoveryRoad(s,id,a.edge)):roads(s,id)).filter(a=>!kind||a.type===kind)
     .map(a=>s.version===4?a.type+"|"+a.edge:a.edge);
 }
 function placeFree(s,id,target){
@@ -91,7 +95,7 @@ function openRoads(s){
     ![s.buildings[v],s.units[v]].some(b=>b?.owner===id)&&
     incident[v].filter(e=>s.roads[e.id]===id).length===1)).map(([e])=>e);
 }
-const numberSites=s=>caps5(s)?.invasion?s.tiles.filter(t=>t.number&&!prosperityMap(s.config,s.layout).public.occupationSites.includes(t.id)).map(t=>t.id):s.tiles.filter(t=>[3,4,5,9,10,11].includes(t.number)&&(s.version!==4||!s.scenario.encounters?.remote.includes(t.id))).map(t=>t.id);
+const numberSites=s=>caps6(s)?renaissanceNumberSites(s):caps5(s)?.invasion?s.tiles.filter(t=>t.number&&!prosperityMap(s.config,s.layout).public.occupationSites.includes(t.id)).map(t=>t.id):s.tiles.filter(t=>[3,4,5,9,10,11].includes(t.number)&&(s.version!==4||!s.scenario.encounters?.remote.includes(t.id))).map(t=>t.id);
 const envoySites=(s,id)=>s.tiles.filter((t,i)=>types.includes(t.resource)&&(!caps5(s)?.invasion||(s.scenario.invasion.occupation[t.id]??0)<3)&&graph(s).tiles[i].corners.some(v=>s.buildings[v]?.owner===id)).map(t=>t.id);
 const pirateSites=s=>caps5(s)?.invasion?s.tiles.filter(t=>graph(s).tiles.find(q=>q.id===t.id).corners.some(v=>s.buildings[v]&&s.buildings[v].owner!==s.active&&!conqueredBuilding(s,v))).map(t=>t.id):s.version===4?(s.raid.arrivals?s.tiles.filter(t=>F.land(t)&&t.id!==s.pirate).map(t=>t.id):[]):s.pirate===null?[]:s.tiles.filter(t=>t.id!==s.pirate).map(t=>t.id);
 function aggregateTiles(s,id,key) {
@@ -148,7 +152,7 @@ export function progressActions(s,id){
   const out=[];
   for(const cardId of stockPlayer(s,id).privateIds){
     const key=cardKey(s,cardId);
-    if(s.phase==="roll"?key==="control":key!=="control"&&(key!=="levy"||caps5(s)?.invasion||(s.version===4?s.raid.arrivals>0:s.pirate!==null)))
+    if(s.phase==="roll"?key==="control":key!=="control"&&(key!=="levy"||caps5(s)?.invasion||caps6(s)?.pirate||(s.version===4?s.raid.arrivals>0:s.pirate!==null)))
       out.push({type:"playProgress",cardId});
   }
   if(s.phase==="action"){
@@ -213,7 +217,7 @@ export function playProgress(s,id,action){
     case "fortification":started=begin("vertex",perimeterSites(s,id));break;
     case "recalibration":started=begin("tile",numberSites(s).length>=2?numberSites(s):[]);break;
     case "hydroponics":take(s,id,"F",2*aggregateTiles(s,id,"F"));break;
-    case "expansion":started=begin("vertex",holds(p.hand,{F:1,W:2})?legalUpgradeSites(s,id):[]);break;
+    case "expansion":started=begin("vertex",caps6(s)?renaissanceExpansionTargets(s,id):holds(p.hand,{F:1,W:2})?legalUpgradeSites(s,id):[]);break;
     case "extraction":take(s,id,"W",2*aggregateTiles(s,id,"W"));break;
     case "route-engineering":nextRoad(s,{...flow,remaining:2});return;
     case "refit":nextRefit(s,{...flow,remaining:2});return;
@@ -227,7 +231,9 @@ export function playProgress(s,id,action){
     case "intelligence":started=begin("player",choicePlayer(s,id,i=>stockPlayer(s,i).privateIds.length>0));break;
     case "mobilization":for(const unit of Object.values(caps5(s)?.invasion?s.scenario.invasion.guardians:s.units))if(unit.owner===id&&!unit.ready){unit.ready=true;unit.activated=s.turn;}break;
     case "displacement":if(caps5(s)?.invasion){started=begin("tile",Object.keys(s.scenario.invasion.occupation));break;}started=begin("vertex",Object.entries(s.units).filter(([v,g])=>g.owner!==id&&(s.version!==4||!encounterRemote(s,v))&&profile(s).incident[v].some(e=>owns(s,e,id))).map(([v])=>v));break;
-    case "levy":started=begin("tile",pirateSites(s));break;
+    case "levy":
+      if(caps6(s)){s.progressFlow=null;if(!beginPiratePlacement(s,id,"action",map6(s)))finish(s);return;}
+      started=begin("tile",pirateSites(s));break;
     case "defection":if(caps5(s)?.invasion){started=begin("player",choicePlayer(s,id,i=>Object.values(s.scenario.invasion.guardians).some(u=>u.owner===i)));break;}started=begin("player",choicePlayer(s,id,i=>Object.entries(s.units).some(([v,u])=>u.owner===i&&(s.version!==4||!encounterRemote(s,v)))));break;
     case "solidarity":nextBundle(s,{...flow,queue:order(s,id).filter(i=>s.players[i].points>p.points)});return;
     case "disruption":nextBundle(s,{...flow,queue:order(s,id).filter(i=>s.players[i].points>=p.points)});return;
@@ -266,7 +272,11 @@ export function resolveProgress(s,id,action,draw){
       else if(s.version===4&&s.scenario.numbers)swapNumberTokens(s,f.first,t);
       else{const a=s.tiles.find(x=>x.id===f.first),b=s.tiles.find(x=>x.id===t);[a.number,b.number]=[b.number,a.number];}
       break;
-    case "expansion":pay(s,id,{F:1,W:2});s.buildings[t]={owner:id,kind:"base"};if(caps5(s)?.invasion)invasionAfterBuild(s,{type:"base",vertex:t},"action",draw);break;
+    case "expansion":
+      if(caps6(s)&&t.startsWith("depot|")){
+        const v=t.slice(6);requireRule(renaissanceExpansionTargets(s,id).includes(t),"Invalid Depot upgrade");
+        pay(s,id,{F:1,W:1});s.buildings[v]={owner:id,kind:"depot"};s.discovery.depots[v]={owner:id,cargo:[]};
+      }else{pay(s,id,{F:1,W:2});s.buildings[t]={owner:id,kind:"base"};if(caps5(s)?.invasion)invasionAfterBuild(s,{type:"base",vertex:t},"action",draw);}break;
     case "route-engineering":
       if(t!=="done"){placeFree(s,id,t);nextRoad(s,{...f,remaining:f.remaining-1});return {}}break;
     case "refit":

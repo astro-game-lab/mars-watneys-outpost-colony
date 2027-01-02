@@ -1,3 +1,4 @@
+import {caps6} from "./discovery-profiles.js";
 import {caps5} from "./prosperity-profiles.js";
 // Named composition, not a client-defined mix of feature flags. Keep the
 // existing scenario registry and wire versions unchanged. These profiles are
@@ -47,4 +48,4 @@ export const dominionScenarios=freeze(v4Scenarios.filter(p=>p.gameType==="domini
 // Engine milestones only; the public setup remains separately gated.
 const playable=new Set(["beyond-the-outpost","across-the-barrens","uncharted-lands","lost-expedition","science-exchange","salvage-fields","deep-frontier","dwindling-reserves","water-lifeline","forbidden-zone"]);
 export const v4Playable=s=>s?.version===4&&(s.config?.gameType==="dominion"&&playable.has(s.config.scenarioId)||s.config?.gameType==="frontier"&&s.config.scenarioId==="sentinel-outbreak");
-export const usesProgress=s=>s?.version===3||s?.version===4&&!!v4Spec(s.config)?.capabilities.progress||!!caps5(s)?.progress;
+export const usesProgress=s=>s?.version===3||s?.version===4&&!!v4Spec(s.config)?.capabilities.progress||!!caps5(s)?.progress||!!caps6(s)?.progress;

@@ -8,6 +8,11 @@ export function camera(map, select) {
   const cardCenter = () => bounds.x + 14 + cardWidth()/2;
   const extra=()=>Math.max(0,(guides?.children.length??2)-2)*(cardWidth()+14);
   const centers=()=>{
+    if(document.body.hasAttribute("data-discovery")&&bounds.guides&&guides?.children.length){
+      const width=cardWidth(),pitch=width+42,left=bounds.guides.left-42-width/2,right=bounds.guides.right+42+width/2;
+      const labels=[...guides.children].map(c=>c.getAttribute("aria-label"));
+      return labels.map(k=>k==="Building costs"?left-(labels.includes("Development")?pitch:0):k==="Development"?left:k==="Mission progress"?right:right+(labels.includes("Mission progress")?pitch:0));
+    }
     if(bounds.guides && guides?.children.length>=3) {
       const gap=42, width=cardWidth(), half=width/2;
       const development=bounds.guides.left-gap-half;
@@ -57,6 +62,8 @@ export function camera(map, select) {
       guides.style.setProperty("--mission-x",mission+"px");
       guides.style.setProperty("--development-x",development+"px");
       guides.style.setProperty("--hauler-x",hauler+"px");
+      const progressIndex=[...guides.children].findIndex(c=>c.getAttribute("aria-label")==="Mission progress");
+      if(progressIndex>=0)guides.style.setProperty("--discovery-progress-x",centers()[progressIndex]+"px");
       guides.style.setProperty("--card-w",cardWidth()+"px");
       guides.style.setProperty("--card-h",Math.max(108,Math.min(550,(h-16)/scale))+"px");
       guides.style.setProperty("--dev-card-h",Math.max(108,Math.min(740,(h-16)/scale))+"px");

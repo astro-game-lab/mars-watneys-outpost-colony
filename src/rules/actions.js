@@ -1,3 +1,6 @@
+import {discovery,caps6} from "../discovery-profiles.js";
+import {discoveryLegal,discoveryStock} from "./discovery/core.js";
+import {roadChoices6,habitatChoices6} from "./discovery/geometry.js";
 import {freightActions} from "./prosperity/freight.js";
 import {invasionActions,conqueredBuilding} from "./prosperity/invasion.js";
 import {carrierActions} from "./prosperity/carriers.js";
@@ -105,6 +108,7 @@ export function pirateTargets(s) {
   return s.config.fair ? choices.filter((c) => tally(c) === min) : choices;
 }
 export function inventory(s, id) {
+  if(discovery(s))return discoveryStock(s,id);
   const v4=s.version===4?rulesFor(s.config).capabilities:caps5(s);
   const left = { road: 15, habitat: 5, base: v4?.outposts??4 };
   if(s.fleet?.lanes[id].lairs)left.habitat--;
@@ -122,6 +126,7 @@ export function inventory(s, id) {
   return left;
 }
 export function roads(s, id) {
+  if(discovery(s))return roadChoices6(s,id,s.phase==="initialRoad"?s.discovery.setup?.roads[id]:null);
   if(F.customGraph(s)) return [...F.placements(s,id,"road"),...(F.frontier(s)?F.placements(s,id,"rover"):[])];
   const { incident, edges } = boardFor(s.config.seats);
   if (!inventory(s, id).road) return [];
@@ -139,6 +144,7 @@ export function roads(s, id) {
     .map((e) => ({ type: "road", edge: e.id }));
 }
 function habitats(s, id) {
+  if(discovery(s))return habitatChoices6(s,id);
   if(F.customGraph(s)) return F.habitatSites(s,id);
   const { vertices, incident } = boardFor(s.config.seats);
   return vertices
@@ -212,7 +218,7 @@ function exchanges(s, p) {
   }
   return out;
 }
-const tradeCredits=s=>prosperity(s)&&!!s.scenario.credits;
+const tradeCredits=s=>discovery(s)||prosperity(s)&&!!s.scenario.credits;
 const tradeHand=(s,p)=>tradeCredits(s)?{...p.hand,credits:credits(s,p.id)}:p.hand;
 const funded=(s,p,bundle)=>holds(tradeHand(s,p),bundle);
 function tradeBundle(s,bundle,ledger){
@@ -338,6 +344,7 @@ export function trade(s, id, c) {
 }
 // Offer, counter and discard are parameterized by validated resource bundles.
 export function legal(s, id) {
+  if(discovery(s))return discoveryLegal(s,id);
   if (s.version===4 && !v4Playable(s) && s.phase!=="start") return [];
   if (!Number.isInteger(id) || !s.players[id] || s.phase === "finished")
     return [];

@@ -29,18 +29,20 @@ test("static MIME overrides corrupt upload metadata for every supported asset ty
     assert.equal(result.headers.get("content-type"),type);
     assert.equal(result.headers.get("content-disposition"),null);
     assert.equal(result.headers.get("x-content-type-options"),"nosniff");
+    assert.equal(result.headers.get("cache-control"),"no-store");
     assert.equal(result.headers.get("etag"),"test");
     assert.equal(await result.text(),"unchanged bytes");
   }
 });
 
 test("API, unsupported requests and missing assets retain original responses",async()=>{
-  for (const [path,method] of [["/api/v1/home","POST"],["/api/spectator/v1/stream","GET"],["/unknown","GET"],["/src/actions.js","POST"]]) {
+  for (const [path,method] of [["/api/v1/home","POST"],["/api/spectator/v1/stream","GET"],["/unknown","GET"],["/unknown.js","GET"],["/server/worker.js","GET"],["/api/not-static.md","GET"],["/src/actions.js","POST"]]) {
     const r=await worker.fetch(new Request(origin+path,{method}),{},{});
     assert.equal(r.status,418);assert.equal(await r.text(),path);
   }
   const r=await worker.fetch(new Request(origin+"/src/missing.js"),{ASSETS:{fetch:()=>new Response("missing",{status:404,headers:{"content-type":"text/plain"}})}},{});
   assert.equal(r.status,404);assert.equal(await r.text(),"missing");
+  assert.equal(r.headers.get("content-type"),"text/plain");assert.equal(r.headers.get("cache-control"),"no-store");
 });
 
 test("HEAD and partial asset responses retain status and range metadata",async()=>{
@@ -49,4 +51,13 @@ test("HEAD and partial asset responses retain status and range metadata",async()
   assert.equal(await head.text(),"");
   const partial=await worker.fetch(new Request(origin+"/assets/test.webp",{headers:{range:"bytes=0-3"}}),{ASSETS:{fetch:req=>{assert.equal(req.headers.get("range"),"bytes=0-3");return new Response("test",{status:206,headers:{"content-range":"bytes 0-3/10"}})}}},{});
   assert.equal(partial.status,206);assert.equal(partial.headers.get("content-range"),"bytes 0-3/10");assert.equal(partial.headers.get("content-type"),"image/webp");
+});
+
+test("allowed asset prefixes dispatch even an unrecognized extension; redirects remain redirects",async()=>{
+  for(const path of ["/assets/future.bin","/src/future.abc"]){
+    const r=await worker.fetch(new Request(origin+path),{ASSETS:{fetch:req=>{assert.equal(new URL(req.url).pathname,path);return new Response("bytes",{headers:{"content-type":"application/octet-stream"}})}}},{});
+    assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"application/octet-stream");
+  }
+  const r=await worker.fetch(new Request(origin+"/index.html"),{ASSETS:{fetch:()=>new Response(null,{status:308,headers:{location:"/"}})}},{});
+  assert.equal(r.status,308);assert.equal(r.headers.get("location"),"/");assert.equal(r.headers.get("cache-control"),"no-store");
 });

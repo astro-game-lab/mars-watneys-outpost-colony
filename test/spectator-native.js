@@ -74,7 +74,9 @@ try{
   if(r.headers.has("set-cookie"))cookie=r.headers.get("set-cookie").split(";")[0];const j=await r.json();assert.equal(r.status,200,JSON.stringify(j));return j;};
  const page=crypto.randomUUID(),proof=crypto.randomUUID();
  const p=await player("home");assert.notEqual(p.name,session.name);
- const {room:{id}}=await player("create",{seats:3,bots:["Easy","Easy"],private:true,mode:"fixed",fair:true});
+ const discovery=process.env.DISCOVERY==="1";
+ const settings={seats:3,bots:["Easy","Easy"],private:true,mode:discovery?"variable":"fixed",fair:true,...(discovery?{gameType:"discovery",scenarioId:"grand-discovery",mapRevision:2027,rulesetVersion:1}:{})};
+ const {room:{id}}=await player("create",settings);
  await player("start",{id});await player("invite-spectator",{id,name:session.name});await player("poll",{id});
  const listed=await POST("home",{},session.access);assert.equal(listed.watchable[0].id,id);
  const ticket=await POST("admit",{id},session.access);
@@ -83,10 +85,19 @@ try{
  const ws=response.webSocket,frames=[];ws.addEventListener("message",e=>frames.push(JSON.parse(e.data)));ws.accept();
  for(let i=0;i<100&&!frames.some(f=>f.snapshot);i++)await sleep(50);
  assert.ok(frames.some(f=>f.snapshot));
- assert.ok(frames.find(f=>f.snapshot).snapshot.view.players.every(p=>!p.hand&&!p.resources));
+ const view=frames.find(f=>f.snapshot).snapshot.view;
+ assert.ok(view.players.every(p=>!p.hand&&!p.resources));
+ if(discovery){
+   assert.equal(view.version,6);assert.equal(view.config.scenarioId,"grand-discovery");
+   assert.equal(view.actions.length,0);
+   assert.ok(view.discoveryGeometry.missionControl.tile);assert.ok(view.discoveryGeometry.pirateFrame.length===2);
+   assert.deepEqual(Object.keys(view.discovery.missions).sort(),["innovation","liberation","recovery"]);
+   assert.ok(!view.discovery.privateFog&&!view.discovery.mintNumbers&&!view.layout);
+   assert.ok(view.tiles.some(t=>t.resource==="unknown"));
+ }
  ws.close(1000,"Done");
  const refreshed=await POST("auth/refresh",{refresh:session.refresh});assert.equal(refreshed.name,session.name);
  await POST("home",{},session.access,401);
  await POST("auth/revoke",{},refreshed.access);await POST("home",{},refreshed.access,401);
- console.log("Native Worker: email pairing, scoped token, shared name, private invite, cross-Worker WebSocket, refresh/revoke all passed; browser approval endpoint verified with signed test cookie; production Access approval must be verified on host.");
+ console.log((discovery?"Discovery v6 ":"")+"Native Worker: email pairing, scoped token, shared name, private invite, cross-Worker WebSocket, refresh/revoke all passed; browser approval endpoint verified with signed test cookie; production Access approval must be verified on host.");
 }finally{await mf.dispose();}

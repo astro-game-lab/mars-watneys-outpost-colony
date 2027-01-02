@@ -1,4 +1,7 @@
 import {caps5} from "../prosperity-profiles.js";
+import {caps6} from "../discovery-profiles.js";
+import {graph6} from "./discovery/geometry.js";
+import {allowedDiscoveryVertex,allowedDiscoveryRoad} from "./discovery/crossover.js";
 import { boardFor, requireRule } from "./world.js";
 import {geometry} from "./frontier.js";
 import {topologyView} from "./topology.js";
@@ -9,8 +12,8 @@ import {encounterDestinations,recordCrossing,confrontAllowed,confront} from "./v
 // Existing v3 profile is unchanged. V4 reads the same topology through
 // a neutral adapter; only its mixed route traversal changes.
 function network(s){
-  if(![4,5].includes(s.version))return boardFor(s.config.seats);
-  const t=topologyView(geometry(s));
+  if(![4,5,6].includes(s.version))return boardFor(s.config.seats);
+  const t=topologyView(caps6(s)?graph6(s):geometry(s));
   return {vertices:t.vertices.map(v=>v.id),edges:t.edges,
     incident:Object.fromEntries(t.vertices.map(v=>[v.id,t.incident(v.id)])),
     graph:{tiles:t.tiles,vertices:{get:t.vertex},edges:{get:t.edge}}};
@@ -35,9 +38,9 @@ function ordinaryDestinations(s,from,unit,retreat=false) {
   const {incident}=network(s);
   const seen=new Set([from]), queue=[from], result=[];
   for(const v of queue) for(const edge of incident[v]){
-    if(!owns(s,edge,unit.owner))continue;
+    if(!owns(s,edge,unit.owner)||caps6(s)&&!allowedDiscoveryRoad(s,unit.owner,edge.id))continue;
     const next=edge.ends.find(x=>x!==v);
-    if(seen.has(next)) continue;
+    if(seen.has(next)||caps6(s)&&!allowedDiscoveryVertex(s,unit.owner,next)) continue;
     seen.add(next);
     const other=s.units[next], b=s.buildings[next];
     if(!other && !b && (s.version!==4||permittedRemoteUnit(s,next)))result.push(next);
@@ -58,7 +61,7 @@ export function unitActions(s,p,free=[]) {
   const can=type=>free.includes(type)||Object.entries(prices[type]).every(([k,n])=>p.hand[k]>=n);
   const {vertices,incident,graph}=network(s);
   if(stock.ranks[0] && can("deploy"))for(const vertex of vertices){
-    if(!s.buildings[vertex] && !s.units[vertex] && (s.version!==4||homeVertex(s,vertex))&&incident[vertex].some(e=>owns(s,e,p.id)))
+    if(!s.buildings[vertex] && !s.units[vertex] && (s.version!==4||homeVertex(s,vertex))&&(s.version!==6||allowedDiscoveryVertex(s,p.id,vertex))&&incident[vertex].some(e=>owns(s,e,p.id)&&(s.version!==6||allowedDiscoveryRoad(s,p.id,e.id))))
       out.push({type:"deploy",vertex});
   }
   if(stock.perimeter && can("perimeter"))for(const [vertex,b] of Object.entries(s.buildings)){
@@ -81,7 +84,7 @@ export function unitActions(s,p,free=[]) {
         if(caps.travelPirate&&s.travel!==null&&graph.vertices.get(vertex).tiles.includes(s.travel))
           out.push({type:"chase",vertex,piece:"travel"});
       }
-    }else if(s.pirate!==null && graph.vertices.get(vertex).tiles.includes(s.pirate))
+    }else if(s.version!==6&&s.pirate!==null && graph.vertices.get(vertex).tiles.includes(s.pirate))
       out.push({type:"chase",vertex});
   }
   return out;

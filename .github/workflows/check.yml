@@ -25,10 +25,11 @@ jobs:
           node-version: '24'
       - run: node --test test/*.test.js
       - run: node scripts/package.js
+      - run: node test/discovery-legacy-fingerprints.js
   public-vp-browser:
     if: github.event.repository.visibility == 'public' && github.event.repository.private == false && github.repository_id == '1515925111' && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -53,4 +54,19 @@ jobs:
           node test/prosperity-rendered-games.js
           for engine in chromium webkit; do
             node test/prosperity-spectator-browser.js "$engine"
+          done
+      - name: Qualify Discovery in Chromium and WebKit
+        run: |
+          node test/discovery-browser.js
+          node test/discovery-render-browser.js
+          node test/discovery-interactions.js
+          DISCOVERY=1 node test/spectator-native.js
+          for engine in chromium webkit; do
+            node test/discovery-spectator-browser.js "$engine"
+            PROFILE=research-partnerships:6 LIVE_PANEL=1 NORMAL_SPEED=1 node test/discovery-spectator-browser.js "$engine"
+            PROFILE=new-horizons:3 TEST_SEED=8431 REVEAL_RESOURCE=open node test/discovery-spectator-browser.js "$engine"
+            node test/discovery-live-browser.js "$engine"
+            ONLY_ACTIONS=1 MOBILE_ACTIONS=1 node test/discovery-interactions.js "$engine"
+            ONLY_ACTIONS=1 MOBILE_ACTIONS=1 PROFILE=survey-expedition ACTION_KEY=survey-movement MOBILE_WIDTH=390 REAL_TAB=1 node test/discovery-interactions.js "$engine"
+            node test/discovery-rendered-games.js "$engine"
           done

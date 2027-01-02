@@ -54,6 +54,7 @@ export async function retainSprites() {
   const files = [
     ...(preview?["assets/sentinel.svg","assets/supply-pod.svg","assets/armour.svg","assets/convoy.svg","assets/outpost.svg",...Array.from({length:7},(_,i)=>"assets/project-"+i+".svg"),"assets/data.svg","assets/research.svg","assets/cache.svg","assets/hub.svg","assets/rover.svg","assets/travel.svg"]:[]),
     ...advancedSprites,
+    ...["colonist","crew","depot","meteorite-field","meteorite","mint","mission-control","pirate-outpost","prototype","research-station"].map(k=>"assets/discovery/"+k+".png"),
     ...["assembly","carrier","components","contaminated","credits","foundry","guardian-post","hauler","logistics","mine","ore","panels","regolith","survey-basin","survey-site"].map(k=>"assets/prosperity/"+k+".png"),
     "assets/prosperity/bridge.svg",...Array.from({length:3},(_,i)=>"assets/prosperity/sample"+(i+1)+".svg"),
     ...Object.keys(terrains)

@@ -3,6 +3,8 @@ import {usesProgress,v4Spec} from "./v4-profiles.js";
 import {helmet,wall,baseArt,pretty,marauderArt,marauderCount} from "./advanced.js";
 import {projects} from "./rules/projects.js";
 import {prosperity,caps5} from "./prosperity-profiles.js";
+import {discovery,caps6} from "./discovery-profiles.js";
+import {discoverySiteKind,discoveryTerrain,discoveryTileArt,discoveryDepotArt,discoveryOverlay} from "./discovery-render.js";
 import { geometry, frontier, customGraph } from "./rules/frontier.js";
 import { boardFor, structureLabel } from "./rules/world.js";
 import { colors, terrains, resourceFile, sprite } from "./art.js";
@@ -215,8 +217,8 @@ export function dominionRaidRoute(graph,stations){
 }
 export function renderMap(map, s, crew, selection, landing, seat, mode="", raidArrival=false) {
   const fixture=customGraph(s)?(s.geometry??geometry(s)):null;
-  const p5=prosperity(s)?s.prosperityGeometry:null;
-  const raid=usesProgress(s)&&(!p5||caps5(s).raid);
+  const p5=prosperity(s)?s.prosperityGeometry:null,p6=discovery(s)?s.discoveryGeometry:null;
+  const raid=usesProgress(s)&&(!p5||caps5(s).raid)&&(!p6||caps6(s).raid);
   const previous=oldFog.get(map);
   const fog=new Set();
   let dx=0,dy=0;
@@ -239,10 +241,12 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
   for (const v of graph.vertices.values()) include(coords(v), 30, 30);
   const actions=s.phase==="pirate"&&!s.fleet?pirateMoveActions(s,mode.startsWith("piece-")?mode.slice(6):""):s.actions;
   const targets = new Set(actions.flatMap(a=>{
+    if(p6&&a.type==="discoveryMove")return [a.to];
+    if(p6&&a.type==="discoverySelectRover")return [a.rover];
     if(p5&&a.type==="freightMove")return [a.to];
     if(p5&&a.type==="invasionMove")return [a.from,a.to];
     if(p5&&a.type==="invasionRelocate")return [a.from,a.tile];
-    if(p5&&a.type==="sampleRedeem"&&a.reward==="road"&&mode!=="samplePay")return [];
+    if((p5||p6)&&a.type==="sampleRedeem"&&["road","movement"].includes(a.reward)&&mode!=="samplePay")return [];
     if(mode==="deploy")return a.type==="deploy"?[a.vertex]:[];
     if(mode==="march")return a.type==="relocate"&&a.vertex===selection?[a.to]:[];
     if(mode==="claimBase")return a.type==="develop"&&a.track===selection?[a.vertex]:[];
@@ -250,7 +254,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     if(a.type==="progressChoose"||a.type==="choose"||a.type==="effectChoose"){
       const parts=String(a.target).split("|");
       if(mode==="progressDevelop")return parts[0]===selection?[parts[1]]:[];
-      if((s.version===4||p5)&&parts.length===2&&/^(?:e|v|t)/.test(parts[1]))return [parts[1]];
+      if((s.version===4||p5||p6)&&parts.length===2&&/^(?:e|v|t)/.test(parts[1]))return [parts[1]];
       if(["research","commerce","security"].includes(parts[0]))return [];
       return [parts[0]];
     }
@@ -284,7 +288,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       '"'
     );
   };
-  const markerRadius = (piece) => (piece.kind === "base" ? 24 : 21);
+  const markerRadius = (piece) => (["base","depot"].includes(piece.kind) ? 24 : 21);
   // Stop at the outside edge of the two-unit half-stroke. Do not rely on
   // the marker or the sprite being opaque to hide the end of the dash.
   const boundary = ({ ends }) => {
@@ -309,7 +313,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     art = "",
     hits = "",raidLayout;
   if(raid){
-    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations,s.version===4||!!p5);
+    const {stops,edge}=raidLayout=marauderRoute(graph,s.stations,s.version===4||!!p5||!!p6);
     const route=stops.map(([x,y])=>coords({x,y}));
     const end=route.at(-1), [a,b]=graph.edges.get(edge).ends.map(point);
     const xmin=Math.min(...route.map(p=>p[0]))-28,xmax=Math.max(...route.map(p=>p[0]))+28;
@@ -352,10 +356,11 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     const number=k==="unknown"?null:chit;
     const t = graph.tiles[i],
       points = t.corners.map(point).join(" ");
-    const [terrain, , color] = terrains[k] ?? frontierTerrain[k];
+    const special=p6?discoverySiteKind(s,id):null;
+    const [terrain, , color] = (special?discoveryTerrain[special]:null) ?? terrains[k] ?? frontierTerrain[k] ?? discoveryTerrain[k] ?? frontierTerrain.open;
     const poly = '<polygon points="' + points + '" ';
     const invaded=s.invasion?.occupation[id]??0, infected=s.outbreak?.occupied[id]??0, dry=s.pipeline&&!s.pipeline.complete&&s.pipeline.dry.includes(id);
-    const blocked = s.pirate === id || s.travel===id;
+    const blocked = !p6&&(s.pirate === id || s.travel===id);
     if(k==="hub")inspectTarget(coords(t),"hub",seat===null?"Resource hub · Linked player chooses a resource when this tile produces.":"Resource hub · Choose the resource you receive when this tile produces.",24);
     const name = [terrain, number, blocked ? "Space Pirate" : ""]
       .filter(Boolean)
@@ -383,8 +388,14 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     fills += poly + `class="terrain" fill="${color}" fill-opacity=".5"/>`;
     if(k==="unknown") fog.add(id);
     const unnumbered=s.productionNumbers&&["P","M","O","F","W"].includes(k)&&number===null;
-    art += group(coords(t), (infected||invaded>=3||dry||unnumbered?'<g opacity=".48">':"")+
+    if(!special)art += group(coords(t), (infected||invaded>=3||dry||unnumbered?'<g opacity=".48">':"")+
       (unnumbered?stamp(resourceFile(k),108):token)+(infected||invaded>=3||dry||unnumbered?"</g>":""));
+    if(p6&&special){const d=discoveryTileArt(s,id,coords(t),point,crew,{targets});if(d){art+=d.art;inspections+=d.inspections;}}
+    if(p6?.surveyBasins?.some(b=>b.id===id)){
+      const numbers=p6.surveyBasins.find(b=>b.id===id).numbers;
+      art+=group(coords(t),stamp("assets/prosperity/survey-basin.png",108)+numbers.map((n,i)=>group([(i-(numbers.length-1)/2)*27,-40],'<circle r="12" fill="#fff1d0" stroke="#362423" stroke-width="1.5"/><text y="5" font-size="15" fill="#221e1b">'+n+'</text>')).join(""));
+      inspectTarget(coords(t),"survey-basin","Survey Basin · Rolls "+numbers.join(", ")+" produce Samples",45);
+    }
     if(p5){
       const facility=p5.facilitySites?.[id]?.type||(p5.logisticsHubs?.includes(id)?"logistics":p5.guardianPosts?.includes(id)?"guardian-post":p5.surveyBasins?.some(b=>b.id===id)?"survey-basin":null);
       const names={mine:"Mine",foundry:"Foundry",assembly:"Assembly Plant",logistics:"Logistics Hub","guardian-post":"Guardian Post","survey-basin":"Survey Basin"};
@@ -450,7 +461,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     const d="M"+points.join("L");
     fills+='<g class="canyon-track" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'" stroke="#684637" stroke-opacity=".58" stroke-width="11"/><path d="'+d+'" stroke="#b58b6e" stroke-opacity=".7" stroke-width="5"/></g>';
   }
-  if(p5?.surveySites)for(const site of p5.surveySites){
+  if((p5??p6)?.surveySites)for(const site of (p5??p6).surveySites){
     const [x,y]=site.center;
     const at=coords({x,y}),corners=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]].map(([a,b])=>coords({x:x+a,y:y+b}));
     include(at,78,90);
@@ -521,6 +532,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
           ? group([0, -3], stamp("assets/base.webp", 52))
           : stamp("assets/habitat.svg", 43));
     }
+    if(p6&&piece?.kind==="depot")shape=discoveryDepotArt(piece.owner===null?colors[piece.color]:crew[piece.owner].color);
     const unit=s.units?.[v];
     if(unit)shape='<g class="guardian-chit" transform="scale(.82)">'+helmet(unit.rank,unit.ready,crew[unit.owner].color)+'</g>';
     if(piece?.baseTrack)shape=baseArt(piece.baseTrack,crew[piece.owner].color);
@@ -584,7 +596,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
           unit?"Guardian "+unit.rank+(unit.ready?" ready":" standby"):piece?.baseTrack?pretty(piece.baseTrack)+" Base":piece
             ? piece.owner === null
               ? "Neutral Habitat"
-              : structureLabel(piece) + " · " + crew[piece.owner].name
+              : (piece.kind==="depot"?"Depot":structureLabel(piece)) + " · " + crew[piece.owner].name
             : site?"Research station · "+site.number+" · "+site.supply+" data":"Empty Habitat site",
         ) +
         "/>",
@@ -654,6 +666,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     art+=group(at,'<g class="hauler" role="img" aria-label="Hauler · '+crew[h.owner].name+'"><circle r="14.25" fill="#182632" stroke="'+crew[h.owner].color+'" stroke-width="3"/>'+stamp("assets/prosperity/hauler.png",27)+'</g>');
     if(seat===null||h.owner!==seat)inspectTarget(at,"hauler","Hauler · "+crew[h.owner].name+" · Level "+h.level,15);
   }
+  if(p6){const d=discoveryOverlay(s,crew,graph,coords,{seat,selection:s.discovery?.movement?.selected??selection,targets,include,canSelectRover:r=>actions.some(a=>(a.type==="discoverySelectRover"||mode==="samplePay"&&a.type==="sampleRedeem"&&a.reward==="movement")&&a.rover===r.id)||s.discovery.movement?.selected===r.id});art+=d.art;hits+=d.hits;inspections+=d.inspections;}
   // A neighbouring triangle or its landing animation cannot paint over a rate.
   fills += stationChits;
   if (selection && s.phase !== "pirate" && (graph.vertices.has(selection)||graph.edges.has(selection))) {
@@ -688,7 +701,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       tile.onblur = () => paint();
     }
   }
-  if ((raid || s.freight) && map.isConnected) {
+  if ((raid || s.freight || p6) && map.isConnected) {
     const route = map.querySelector(".raid-route")?.getBBox();
     // Use the actual visual artwork (including station pads), not a symmetric
     // pan safety rectangle. Keep the same gutter on both sides of the board.

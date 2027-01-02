@@ -1,3 +1,4 @@
+import {caps6} from "./discovery-profiles.js";
 import {prosperitySpec} from "./prosperity-profiles.js";
 import { resolveProfile } from "./profiles.js";
 
@@ -15,6 +16,24 @@ const guides = {
 
 export function mission(s) {
   const profile = resolveProfile(s.config);
+  if(s.version===6){
+    const c=caps6(s),rows=[
+      ["Opening",c.progress?"Place an Outpost, then a Depot, Road and Rover with a Colonist.":"Place a Depot, then a Habitat, Road and Rover with a Colonist."],
+      ["Production","Habitats and Depots produce on matching rolls. Receive a Credit if you receive no normal resource."],
+      ["Credits","Exchange three identical resources for one resource or Credit. Spend two Credits for one resource, up to twice per turn."],
+      ["Exploration","Move Rovers along open edges to reveal terrain. Gain a resource from productive terrain or two Credits otherwise."],
+      ["Move Rovers","After building and trading, move one Rover at a time. Each has four movement points. Spend one Oxygen for two more points once per Rover."],
+      ["Cargo","Transfer cargo at your own Depot. Carry one large Colonist or Meteorite, or two small Crew or Prototypes. Found Habitats with Colonists."],
+    ];
+    if(c.pirate)rows.push(["Space Pirate","On a seven, move the pirate and take a resource or a Credit. Passing its tile costs one Credit; chase it away using your Rover."]);
+    if(c.liberation)rows.push(["Liberation","Deploy Crew at Pirate Outposts. Three Crew capture an outpost, turning it into a Mint and awarding mission progress."]);
+    if(c.recovery)rows.push(["Recovery","Search once per Rover movement phase, before or between Rovers. Collect Meteorites from Fields and deliver them to Mission Control."]);
+    if(c.innovation)rows.push(["Innovation","Assign Crew to Research Stations for benefits. Carry Prototypes to Mission Control for mission progress."]);
+    if(c.samples)rows.push(["Samples","Collect Samples at Survey Sites and the Basin. Spend 3/4/5/7 for resources, a free Road or Rover, or an extra Rover movement. Hold up to seven tokens."]);
+    if(c.progress)rows.push(["Development","Develop tracks, play progress cards and ready Guardians to defend against the Marauder raid."]);
+    if(s.config.seats>4)rows.push(["Paired turns","The secondary player builds, trades with supply and moves Rovers without rolling again or trading with other players."]);
+    return {title:"Discovery · "+profile.label,objective:"Reach "+s.goal+" VP on your turn."+(c.samples?" Contaminated Sample requires one extra VP.":""),rows};
+  }
   if(s.version===5){
     const c=prosperitySpec(s.config).capabilities,rows=[
       ["Opening",c.initialOutpost?"Place a Habitat, then an Outpost, with connected routes.":"Place two Habitats and connected routes."],

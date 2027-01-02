@@ -1,6 +1,8 @@
 // Explicit public wire schema. Never serialize a raw player projection or layout seed.
 import {project} from "../src/rules/engine.js";
 import {prosperity} from "../src/prosperity-profiles.js";
+import {discovery} from "../src/discovery-profiles.js";
+import {currentPhase} from "../src/rules/prosperity/phases.js";
 import {customGraph,geometry} from "../src/rules/frontier.js";
 import {boardFor} from "../src/rules/world.js";
 import {usesProgress} from "../src/v4-profiles.js";
@@ -22,7 +24,7 @@ const arrayOrEntries=x=>typeof x?.[Symbol.iterator]==="function"?Object.fromEntr
 const geometryCache=new Map();
 // World lattice only. Exclude graph kind/region, resource assignment, seed and concealed marker data.
 export function publicGeometry(s){
-  const key=customGraph(s)?s.config.profileId+":"+s.layout:"base:"+s.config.seats;
+  const key=discovery(s)?["discovery",s.config.profileId,s.config.rulesetVersion,s.config.mapRevision,s.config.seats].join(":"):customGraph(s)?s.config.profileId+":"+s.layout:"base:"+s.config.seats;
   if(geometryCache.has(key))return geometryCache.get(key);
   const g=customGraph(s)?geometry(s):boardFor(s.config.seats).graph;
   const out={
@@ -49,20 +51,61 @@ export function repairSnapshotGeometry(snapshot){
   if(g.tiles.length!==geometry.tiles.length||g.tiles.some((t,i)=>JSON.stringify(t)!==JSON.stringify(geometry.tiles[i])))return snapshot;
   return {...snapshot,view:{...v,geometry}};
 }
+// Discovery has no routes masquerading as mobile Rovers. All extension fields
+// are nested so older clients can reject engine version 6 without confusion.
+const discoveryMissions=["liberation","recovery","innovation"];
+const cargoKinds=new Set(["colonist","crew","meteorite","prototype"]);
+const cargo=x=>x&&cargoKinds.has(x.kind)?pick(x,["id","kind"]):null;
+const cargoList=x=>Array.isArray(x)?x.map(cargo).filter(Boolean):[];
+const knownNumber=t=>["P","M","O","F","W","mint"].includes(t.resource)&&Number.isInteger(t.number)&&t.number>=2&&t.number<=12&&t.number!==7?t.number:null;
+const discoveryTile=t=>({...pick(t,["id","resource"]),number:knownNumber(t)});
+const missionScores=x=>Object.fromEntries(discoveryMissions.flatMap(k=>Number.isFinite(x?.[k])?[[k,x[k]]]:[]));
+function publicDiscovery(p){
+  const d=p.discovery, g=p.discoveryGeometry, visible=new Map(p.tiles.filter(t=>t.resource!=="unknown").map(t=>[t.id,t]));
+  const matching=(id,kinds)=>visible.has(id)&&kinds.includes(visible.get(id).resource);
+  // Reveal annotations must refer to an already revealed matching tile.
+  // In particular, a pirate outpost never publishes its concealed Mint disc.
+  const sites=Object.fromEntries(Object.entries(d.sites??{}).filter(([id,x])=>matching(id,["pirate-outpost","mint","meteorite-field","research-station"])&&visible.get(id).resource===x.kind).map(([id,x])=>[id,{
+    ...pick(x,["kind","region"]),
+    ...(x.kind==="mint"?{number:knownNumber(visible.get(id)),captured:true}:{}),
+    ...(x.kind==="meteorite-field"?{...pick(x,["index"]),meteorite:x.meteorite?.kind==="meteorite"?cargo(x.meteorite):null}:{}),
+    ...(x.kind==="research-station"?pick(x,["benefit","index"]):{}),
+    crews:Array.isArray(x.crews)?x.crews.map(c=>pick(c,["id","owner"])):[]
+  }]));
+  const discoveryGeometry={
+    missionControl:g.missionControl&&matching(g.missionControl.tile,["mission-control"])?{...pick(g.missionControl,["tile"]),vertices:list(g.missionControl.vertices)}:null,
+    surveySites:(g.surveySites??[]).map(v=>({...pick(v,["id","number"]),center:list(v.center),edges:list(v.edges),vertices:list(v.vertices)})),
+    surveyBasins:(g.surveyBasins??[]).filter(v=>matching(v.id,["B","survey-basin"])).map(v=>({...pick(v,["id"]),numbers:list(v.numbers)})),
+    regions:dictionary(g.regions,scalar),pirateFrame:g.pirateFrame?list(g.pirateFrame):null,pirateExcluded:list(g.pirateExcluded),
+    pirateOutposts:Object.entries(sites).filter(([,x])=>["pirate-outpost","mint"].includes(x.kind)).map(([tile,x])=>({tile,...(x.kind==="mint"?pick(x,["number"]):{})})),
+    meteoriteFields:Object.entries(sites).filter(([,x])=>x.kind==="meteorite-field").map(([tile,x])=>({tile,...pick(x,["index"])})),
+    researchStations:Object.entries(sites).filter(([,x])=>x.kind==="research-station").map(([tile,x])=>({tile,...pick(x,["benefit","index"])}))
+  };
+  return {discoveryGeometry,discovery:{
+    rovers:dictionary(d.rovers,r=>({...pick(r,["id","owner","edge","remaining","finished","inTransit"]),cargo:cargoList(r.cargo)})),
+    depots:dictionary(d.depots,r=>({...pick(r,["owner"]),cargo:cargoList(r.cargo)})),
+    sites,missions:Object.fromEntries(discoveryMissions.filter(k=>d.missions?.[k]).map(k=>{const t=d.missions[k];return [k,{...pick(t,["leader","steps"]),positions:list(t.positions),milestones:list(t.milestones)}];})),
+    credits:list(d.credits),benefits:Array.isArray(d.benefits)?d.benefits.map(x=>({...pick(x,["drive","exchange"]),intelligence:list(x.intelligence)})):[],
+    pirate:d.pirate?pick(d.pirate,["owner","hex"]):null,
+    movement:d.movement?{...pick(d.movement,["actor","selected"]),finished:list(d.movement.finished)}:null,
+    ...pick(d,["goal"])
+  }};
+}
 export function projectSpectator(s){
   // Existing neutral view used only as an input for computed public inventory.
   // Every outgoing object field below has its own explicit allowlist.
   const p=project(s,null);
   const out={...pick(p,["version","revision","phase","pirate","active","turn","army","route","winner","primary","role","cycle","goal","bonusValue","travel"]),
-    config:config(p.config),geometry:publicGeometry(s),tiles:p.tiles.map(tile),
+    config:config(p.config),geometry:publicGeometry(s),tiles:p.tiles.map(discovery(s)?discoveryTile:tile),
     stations:p.stations.map(t=>pick(t,["edge","resource"])),roads:dictionary(p.roads,scalar),
     buildings:dictionary(p.buildings,build),dice:list(p.dice),lastRoll:roll(p.lastRoll),lastAward:award(p.lastAward),
     players:p.players.map(x=>({...pick(x,["id","points","vpCards","defender"]),inventory:{
-      ...pick(x.inventory,["road","habitat","base","rover","perimeter",...(prosperity(s)?["bridge"]:[])]),
+      ...pick(x.inventory,["road","habitat","base","rover","perimeter",...(prosperity(s)?["bridge"]:[]),...(discovery(s)?["depot","colonist","crew"]:[])]),
       ...(x.inventory.ranks?{ranks:list(x.inventory.ranks)}:{})},
       // Public VP-card count is intentional; all other unplayed cards remain private.
       played:list(x.played).filter(k=>k==="guardian"),
-      ...(x.tracks?{tracks:tracks(x.tracks)}:{})
+      ...(x.tracks?{tracks:tracks(x.tracks)}:{}),
+      ...(discovery(s)?{missionVP:missionScores(x.missionVP)}:{})
     })),actions:[]};
   if(p.winners)out.winners=list(p.winners);
   if(p.rovers)out.rovers=dictionary(p.rovers,scalar);
@@ -103,7 +146,34 @@ export function projectSpectator(s){
     if(p.freight)out.freight={haulers:p.freight.haulers.map(v=>({...pick(v,["owner","position","level","movement","cargo","destination","delivered","deliveryReward"]),nextUpgrade:v.nextUpgrade?pick(v.nextUpgrade,["P","O","W"]):null})),obstacles:p.freight.obstacles.map(v=>pick(v,["id","edge"]))};
   }
 
+  if(discovery(s)){
+    Object.assign(out,publicDiscovery(p));
+    if(p.survey)out.survey={contaminatedHolder:scalar(p.survey.contaminatedHolder),winTargets:list(p.survey.winTargets)};
+    const continuation=currentPhase(s.prosperityFlow);
+    if(p.survey&&continuation?.kind==="survey-replace")out.prosperityPhase=pick(continuation,["actor","kind"]);
+  }
   return out;
+}
+const isFresh=(before,after)=>Number.isSafeInteger(after?.serial)&&before?.serial!==after.serial;
+function discoveryEvents(before,next){
+  const events=[],a=before.discovery,b=next.discovery;
+  if(!a||!b||before.revision===next.revision)return events;
+  const prior=new Map(before.tiles.map(t=>[t.id,t])),visible=new Map(next.tiles.filter(t=>t.resource!=="unknown").map(t=>[t.id,t]));
+  const matching=(tile,kind)=>visible.get(tile)?.resource===kind;
+  if(isFresh(a.lastReveal,b.lastReveal)&&prior.get(b.lastReveal.tile)?.resource==="unknown"&&matching(b.lastReveal.tile,b.lastReveal.resource))
+    events.push({type:"discoveryReveal",...pick(b.lastReveal,["actor","tile","resource"])});
+  const previousCaptures=new Set((a.lastCaptures??[]).map(x=>x.serial));
+  for(const c of b.lastCaptures??[])if(Number.isSafeInteger(c.serial)&&!previousCaptures.has(c.serial)&&matching(c.tile,"mint")&&prior.get(c.tile)?.resource==="pirate-outpost"){
+    previousCaptures.add(c.serial);
+    events.push({type:"discoveryCapture",...pick(c,["tile","hero"]),participants:list(c.participants),rolls:Array.isArray(c.rolls)?c.rolls.map(r=>pick(r,["actor","die","crew","total"])):[]});
+  }
+  if(isFresh(a.lastSearch,b.lastSearch))events.push({type:"discoverySearch",actor:scalar(b.lastSearch.actor)??before.active,...pick(b.lastSearch,["die"]),tile:matching(b.lastSearch.tile,"meteorite-field")?b.lastSearch.tile:null});
+  if(isFresh(a.lastChase,b.lastChase))events.push({type:"discoveryChase",actor:scalar(b.lastChase.actor)??before.active,...pick(b.lastChase,["rover","die","success"])});
+  if(isFresh(a.lastDelivery,b.lastDelivery)&&["recovery","innovation"].includes(b.lastDelivery.mission))events.push({type:"discoveryDelivery",...pick(b.lastDelivery,["actor","mission"])});
+  if(isFresh(a.lastFound,b.lastFound)&&!before.buildings[b.lastFound.vertex]&&next.buildings[b.lastFound.vertex]?.kind==="habitat"&&next.buildings[b.lastFound.vertex]?.owner===b.lastFound.actor)events.push({type:"discoveryFound",...pick(b.lastFound,["actor","vertex"])});
+  for(const [actor,n] of (b.credits??[]).entries())if(Number.isFinite(n)&&Number.isFinite(a.credits?.[actor])&&n!==a.credits[actor])events.push({type:"credits",actor,change:n-a.credits[actor]});
+  if(next.scenario?.survey&&before.scenario?.survey?.contaminatedHolder!==next.scenario.survey.contaminatedHolder)events.push({type:"contamination",actor:scalar(next.scenario.survey.contaminatedHolder)});
+  return events;
 }
 // Only rule-public events, derived from committed before/after states, not raw commands.
 export function publicEvents(before,next){
@@ -115,7 +185,8 @@ export function publicEvents(before,next){
     if(b.kind==="base"&&!b.baseTrack&&next.buildings[v]?.kind==="habitat"&&next.buildings[v]?.owner===b.owner)events.push({type:"outpostLost",actor:b.owner});
   }
   for(const [v,b] of Object.entries(next.buildings??{})){
-    if(!before.buildings[v]||before.buildings[v].kind!==b.kind&&b.kind==="base")events.push({type:"structure",actor:b.owner,kind:b.kind,vertex:v});
+    const found=discovery(next)&&isFresh(before.discovery?.lastFound,next.discovery?.lastFound)&&next.discovery.lastFound.vertex===v;
+    if(!found&&(!before.buildings[v]||before.buildings[v].kind!==b.kind&&(b.kind==="base"||discovery(next)&&b.kind==="depot")))events.push({type:"structure",actor:b.owner,kind:b.kind,vertex:v});
   }
   for(const field of ["roads","rovers"])for(const [edge,owner] of Object.entries(next[field]??{})){
     if(before[field]?.[edge]!==owner)events.push({type:"route",actor:owner,kind:field==="roads"?(next.scenario?.canyons?.bridges[edge]!==undefined?"bridge":"road"):"rover",edge});
@@ -161,6 +232,7 @@ export function publicEvents(before,next){
       if(h.delivered.length!==a.freight.haulers[actor].delivered.length)events.push({type:"cargoDelivery",actor,count:h.delivered.length});
     }
   }
+  if(discovery(next))events.push(...discoveryEvents(before,next));
   if(next.phase==="finished")events.push({type:"finished",winner:next.winner,winners:list(next.winners)});
   return events;
 }

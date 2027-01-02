@@ -1,3 +1,9 @@
+# 1.7.0 RC1 — Discovery
+
+- Introduce seven Discovery scenarios for 3–6 players: New Horizons, Pirate Outposts, Meteorite Recovery, Research Partnerships, Grand Discovery, Martian Renaissance and Survey Expedition.
+- Add independently moving expedition Rovers, adaptable cargo, Colonists, Crew, concealed-region discovery, expedition missions and Credits. Reuse shared terrain, resources, infrastructure, trade, paired turns, Samples and Ascendancy where applicable.
+- Add version-6 scenario profiles, validated deterministic commands and public-only spectator geometry, mission tracks and event receipts. Preserve all earlier scenario profiles and rules.
+
 # 1.6.0 — Prosperity
 
 - Add the fifth game type, Prosperity, with ten scenarios supporting 3–6 players: Field Survey, Canyons, Trade Routes, Occupation, Freight, Marauder Siege, Economic Supremacy, Badlands Cargo, Territorial Trade and Canyon Defense.

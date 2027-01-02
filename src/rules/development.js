@@ -80,7 +80,7 @@ export function event(s,draw){
   s.raid.arrivals++;
   if([4,5].includes(s.version)){
     if(s.raid.arrivals===1){s.pirate=s.starts.land;s.travel=s.starts.travel;}
-  }else if(s.pirate===null)s.pirate=s.tiles.find(t=>t.resource==="B").id;
+  }else if(s.version!==6&&s.pirate===null)s.pirate=s.tiles.find(t=>t.resource==="B").id;
   const force=s.players.map(()=>0);
   for(const [vertex,g] of Object.entries(s.units)){
     if(g.ready&&(s.version!==4||!remoteVertex(s,vertex)&&encounterDefense(s,vertex)))force[g.owner]+=g.rank;

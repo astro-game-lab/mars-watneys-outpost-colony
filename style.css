@@ -1490,3 +1490,20 @@ body[data-phase] button:is(.holding-slot,.effect-card,.credit-exchange,:has(> .s
 }
 body[data-phase] button:is(.holding-slot,.effect-card,.credit-exchange,:has(> .stack)):enabled {cursor:pointer}
 body[data-phase] button:is(.holding-slot,.effect-card,.credit-exchange,:has(> .stack)):disabled {cursor:default}
+
+
+/* Discovery world-space guides and compact movement/cargo controls. */
+body[data-discovery] #guides .guide[aria-label="Mission progress"] {left:var(--discovery-progress-x,var(--card-x))}
+body[data-discovery] #info .discovery-action-group,
+body[data-discovery] #info .discovery-holder,
+body[data-discovery] #info .discovery-movement-chits,
+body[data-discovery] #info .discovery-build-choice {display:inline-flex;align-items:center;gap:5px;flex:none;white-space:nowrap}
+body[data-discovery] #info .discovery-divider {display:inline-block;width:1px;min-height:32px;align-self:stretch;background:#bca58a55;flex:none;margin:0 4px}
+body[data-discovery] #info .discovery-action-label {font-weight:normal;white-space:nowrap}
+body[data-discovery] #info .discovery-card-action {border:0;box-shadow:none;background:none;padding:0;min-width:0;min-height:0;cursor:pointer}
+body[data-discovery] #info .discovery-card-action:hover {background:none;box-shadow:none;border-color:transparent}
+body[data-discovery] #info .discovery-card-action:focus-visible {outline:2px solid #fff1d0;outline-offset:2px}
+.discovery-facility-panel {display:inline-block;position:relative;flex:none}
+.discovery-held-chit {display:inline-flex;align-items:center;flex:none}
+.discovery-rover-target {fill:transparent;stroke:transparent;cursor:pointer}
+.discovery-rover-target:hover,.discovery-rover-target:focus-visible {stroke:#fff1d0;stroke-width:2;outline:none}

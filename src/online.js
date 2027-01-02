@@ -211,7 +211,7 @@ export function homeFeed(inbox, open) {
     loop.stop();
   };
 }
-const gameName = c => c.gameType==="prosperity"?"Prosperity · "+resolveProfile(c).label+" · ":c.gameType==="dominion"?"Dominion · "+resolveProfile(c).label+" · ":c.gameType==="ascendancy"?"Ascendancy · ": c.gameType==="frontier"?"Frontier · "+resolveProfile(c).label+" · ":"Base · ";
+const gameName = c => c.gameType==="discovery"?"Discovery · "+resolveProfile(c).label+" · ":c.gameType==="prosperity"?"Prosperity · "+resolveProfile(c).label+" · ":c.gameType==="dominion"?"Dominion · "+resolveProfile(c).label+" · ":c.gameType==="ascendancy"?"Ascendancy · ": c.gameType==="frontier"?"Frontier · "+resolveProfile(c).label+" · ":"Base · ";
 const layoutName = (mode) =>
   mode === "fixed" ? "Standard layout" : "Random layout";
 export function layoutField(id = "layout") {

@@ -8,7 +8,7 @@ import {prosperityMap} from "../src/prosperity-maps.js";
 export const MAIN_MS=300000, ROLL_MS=10000, RESPONSE_MS=30000, BONUS_MS=30000;
 const setupPhases=new Set(["station","initialHabitat","initialDepot","initialRoad","initialRover"]);
 const noBonus=new Set(["start","roll","offer","counter","accept","reject","decline","cancel","settle","end",
-  "discoveryEndMovement","discoverySelectRover","discoveryFinishRover","invasionFinish","freightFinish"]);
+  "discoveryEndMovement","discoverySelectRover","discoveryFinishRover","invasionFinish","freightFinish","supplyExchange"]);
 const pass=a=>a.target==="done"||a.target==="pass"||a.token==="pass"||a.type==="carrierBid"&&a.oxygen===0&&a.food===0;
 const phaseOnly=a=>noBonus.has(a.type)||pass(a);
 function turnKey(s,old,before,command){
@@ -41,11 +41,39 @@ function add(clock,now){
   else clock.deadline=now+remaining;
 }
 const completeTrade=(before,s)=>s.lastTrade?.revision===s.revision&&s.lastTrade?.revision!==before.lastTrade?.revision;
+function supplyExchangeChoice(before,action){
+  return action.type==="progressChoose"&&before.progressFlow?.card==="supply-exchange";
+}
+function completeSupplyExchange(before,s,command){
+  const flow=before.progressFlow;
+  if(!supplyExchangeChoice(before,command.action)||flow.kind!=="return-commodity"||flow.owner!==before.active||command.actor!==flow.actor)return false;
+  // A valid engine return-commodity commit transfers one card each way.
+  // Verify both hands actually changed; opening, choosing and cancelling do
+  // not count, even when a continuation/choice serial is newly generated.
+  return [flow.owner,flow.actor].every(id=>JSON.stringify(before.players[id].hand)!==JSON.stringify(s.players[id].hand));
+}
 function actualChange(before,s){
   // Exclude revision, audit history and derivable event markers. All remaining
   // canonical game state is deterministic and never contains timer metadata.
   const strip=({revision,log,lastAward,lastRoll,lastTrade,...rest})=>rest;
   return JSON.stringify(strip(before))!==JSON.stringify(strip(s));
+}
+// Loading/unloading is useful even without spending MP, but a single
+// physical token cannot repeatedly refill the same logical turn. IDs are
+// canonical cargo identities; a swap considers both holds before the step.
+function cargoTimeCredit(clock,before,action){
+  if(!["discoveryTransfer","discoverySwap"].includes(action.type))return true;
+  const rover=before.discovery?.rovers[action.rover],depot=before.discovery?.depots[action.vertex];
+  if(!rover||!depot)return false;
+  const moved=action.type==="discoverySwap"?[...rover.cargo,...depot.cargo]:
+    (action.from==="rover"?rover.cargo:depot.cargo).filter(c=>c.id===action.cargo);
+  const credited=new Set(clock.creditedCargo??[]);
+  let novel=false;
+  for(const item of moved)if(!credited.has(item.id)){credited.add(item.id);novel=true;}
+  // Array, not Set: persisted as part of the private Match timer snapshot.
+  // Record novelty even when the budget is already at its cap.
+  if(novel)clock.creditedCargo=[...credited];
+  return novel;
 }
 export function reconcileTimers(previous,s,now,isHuman,{before,command,automatic=false}={}){
   const t=previous??{key:null,main:null,roll:null,mandatory:{},trade:{},offerRevision:null};
@@ -84,7 +112,7 @@ export function reconcileTimers(previous,s,now,isHuman,{before,command,automatic
       // An actual transfer earns the offerer's bonus once, including a bot
       // accept or an accepted offer released by another recipient's timeout.
       // Automated choices, rejected offers and expired clocks earn no time.
-      if(completeTrade(before,s)||!automatic&&isHuman(command.actor)&&command.actor===active&&!phaseOnly(c)&&actualChange(before,s))add(t.main,now);
+      if(completeTrade(before,s)||completeSupplyExchange(before,s,command)||!automatic&&isHuman(command.actor)&&command.actor===active&&!phaseOnly(c)&&!supplyExchangeChoice(before,c)&&actualChange(before,s)&&cargoTimeCredit(t.main,before,c))add(t.main,now);
     }
     if(blockers.length)freeze(t.main,now);
     else if(!t.main.expired)resume(t.main,now);

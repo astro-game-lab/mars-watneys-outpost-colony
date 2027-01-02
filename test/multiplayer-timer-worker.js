@@ -155,6 +155,67 @@ await cases(fixture(frozen,"s.phase='action';s.active=0;s.turn=1;delete s.discov
  assert.equal(result.revision,a.revision+2);clock(result,"roll",10000);
  console.log("Worker: Discovery main expiry completes both phases, no optional actions passed");
 });
+// The Supply Exchange progress card has already been legitimately played in
+// this staged state. Subsequent openings/choices cannot manufacture time.
+await cases(fixture(frozen,grant+"s.active=0;s.phase='action';s.turn=1;s.players[0].supplyPartners=[];grant(0,'P',3);grant(1,'fuel',1);grant(2,'fuel',1);"),async({client,lobby,restart})=>{
+ const cs=Array.from({length:3},client),id=await lobby(cs,{gameType:"ascendancy",rulesetVersion:1});let a=await poll(cs[0],id,0);clock(a,"main",300000);
+ const cmd=async(type,target,now)=>{const legal=a.view.actions.find(x=>x.type===type&&(target===undefined||x.target===target));assert.ok(legal,JSON.stringify({type,target}));a=await command(cs[0],id,now,a,legal);};
+ for(let n=0;n<3;n++){await cmd("supplyExchange",undefined,10000+n*20000);clock(a,"main",290000-n*20000);await cmd("progressChoose","done",20000+n*20000);clock(a,"main",280000-n*20000);}
+ await cmd("supplyExchange",undefined,100000);clock(a,"main",200000);
+ await cmd("progressChoose","1",110000);clock(a,"main",190000);
+ await cmd("progressChoose","P",120000);clock(a,"main",180000,true);
+ let b=await poll(cs[1],id,130000);clock(b,"mandatory",20000);
+ b=await command(cs[1],id,130000,b,b.view.actions.find(x=>x.type==="progressChoose"&&x.target==="fuel"));noClock(b);
+ a=await poll(cs[0],id,130000);clock(a,"main",210000);assert.equal(a.view.players[0].hand.fuel,1);
+ await restart();a=await poll(cs[0],id,140000);clock(a,"main",200000);
+ await cmd("progressChoose","2",145000);clock(a,"main",195000);
+ await cmd("progressChoose","P",150000);clock(a,"main",190000,true);
+ await poll(cs[2],id,179999);a=await poll(cs[0],id,180000);clock(a,"main",220000);
+ assert.equal(a.view.players[0].hand.fuel,2);assert.equal(a.view.players[0].hand.P,1);
+ assert.equal(a.view.phase,"action");
+ console.log("Worker: repeated Supply Exchange open/cancel and selections earn zero; actual human and mandatory automatic returns each earn one bonus, durable restart unchanged");
+});
+// Build the actual Discovery setup and physical holds with legal engine
+// commands, then use that fixture at the real authoritative entrypoint. Only
+// test clocks are substituted; every transfer/swap/receipt is a Worker commit.
+{
+ const {createIsolatedV6,legal,step}=await import("../src/rules/engine.js");
+ const {seeded}=await import("./scenario.js");
+ const config={gameType:"discovery",scenarioId:"grand-discovery",seats:3,mode:"variable",rulesetVersion:1,mapRevision:2027};
+ let s=createIsolatedV6(config,seeded(271));const draw=seeded(618);
+ const apply=(a,actor=s.active)=>{s=step(s,{version:6,actor,revision:s.revision,id:"prepare-cargo-"+s.revision,action:a},draw);};
+ for(let n=0;s.phase!=="roll"&&n<100;n++)apply(legal(s,s.active)[0]);
+ assert.equal(s.phase,"roll");const actor=s.active;
+ s.phase="action";for(const k of ["P","M","O","F","W"]){s.players[actor].hand[k]+=5;s.bank[k]-=5;}
+ for(const type of ["buildCrew","buildCrew","buildDiscoveryRover"]){const a=legal(s,actor).find(a=>a.type===type);assert.ok(a,type);apply(a);}
+ const rover=Object.values(s.discovery.rovers).find(r=>r.owner===actor&&!r.cargo.length);
+ const vertex=Object.keys(s.discovery.depots).find(v=>s.discovery.depots[v].owner===actor&&s.discovery.depots[v].cargo.length===2);
+ assert.ok(rover&&vertex);const [a,b]=s.discovery.depots[vertex].cargo.map(c=>c.id);
+ apply({type:"end"});apply(legal(s,actor).find(a=>a.type==="discoverySelectRover"&&a.rover===rover.id));
+ // Canonical recorded gameplay from here is the Match's own event ledger.
+ s.log=[];const prepared=JSON.stringify(s);
+ await cases(fixture(frozen,"s="+prepared),async({client,lobby,restart})=>{
+   const cs=Array.from({length:3},client),id=await lobby(cs,config),c=cs[actor];
+   let x=await poll(c,id,0);clock(x,"main",300000);const transfer=()=>x.view.actions.find(t=>t.type==="discoveryTransfer"&&t.cargo===a&&t.vertex===vertex),swap=()=>x.view.actions.find(t=>t.type==="discoverySwap"&&t.vertex===vertex);
+   const first=action(x,transfer(),"first-cargo-credit");x=await c.post("command",{id,elapsed:29000,command:first});clock(x,"main",300000);
+   x=await command(c,id,58000,x,transfer());clock(x,"main",271000);
+   await restart();x=await poll(c,id,87000);clock(x,"main",242000);
+   const duplicate=await c.post("command",{id,elapsed:87000,command:first});assert.equal(duplicate.duplicate,true);clock(duplicate,"main",242000);assert.equal(duplicate.revision,x.revision);
+   x=await command(c,id,87000,x,transfer());clock(x,"main",242000);
+   x=await command(c,id,116000,x,swap());clock(x,"main",243000); // only fresh B earns credit
+   const mp=x.view.discovery.rovers[rover.id].remaining;
+   for(let now=145000;now<359000;now+=29000){
+     // Keep other humans present; they do not act or renew this clock.
+     if(now===290000)for(let i=0;i<3;i++)if(i!==actor)await poll(cs[i],id,now);
+     x=await command(c,id,now,x,swap());clock(x,"main",359000-now);
+     assert.equal(x.view.discovery.rovers[rover.id].remaining,mp);
+     assert.ok(!JSON.stringify(x.view).includes("creditedCargo"));
+   }
+   await restart();x=await poll(c,id,358999);clock(x,"main",1);
+   const after=await poll(cs[(actor+1)%3],id,359000);assert.equal(after.view.phase,"roll");assert.notEqual(after.view.active,actor);clock(after,"roll",10000);assert.ok(!JSON.stringify(after).includes("creditedCargo"));
+   console.log("Worker: physical cargo timer credit survives SQLite restart and duplicate replay, new token swap credits once, repeated movement expires exact logical turn");
+ });
+}
 // Bound the test-only automatic processing to one command instead of 64.
 // A malicious/stale client predicts the intermediate revision and tries a
 // legal movement command; it must not interleave with the expired turn.

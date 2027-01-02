@@ -371,3 +371,76 @@ test("actual Survey Expedition Sample-purchased bonus movement cannot refill or 
  [s,t]=timeout(s,t,330000,"main",actor);assert.equal(s.phase,"movement");assert.equal(s.discovery.bonusRovers.length,0);assert.equal(t.main.expired,true);assert.equal(t.key,key);
  [s,t]=timeout(s,t,330000,"main",actor);assert.notEqual(s.active,actor);assert.equal(s.phase,"roll");assert.equal(t.roll.deadline,340000);
 });
+
+test("actual Grand Discovery repeated cargo transfers and swaps earn one bonus per physical item per logical turn",()=>{
+ let [s,t]=open(createIsolatedV6({gameType:"discovery",scenarioId:"grand-discovery",seats:3,mode:"variable",rulesetVersion:1,mapRevision:2027},seeded(271)));
+ const actor=s.active;s.phase="action";fund(s,actor,{P:5,M:5,O:5,F:5,W:5});t=reconcileTimers(null,s,0,human);
+ const build=type=>legal(s,actor).find(a=>a.type===type);
+ [s,t]=run(s,t,build("buildCrew"),0);[s,t]=run(s,t,build("buildCrew"),0);
+ const roverBuild=build("buildDiscoveryRover");assert.ok(roverBuild);
+ [s,t]=run(s,t,roverBuild,0);
+ const rover=Object.values(s.discovery.rovers).find(r=>r.owner===actor&&!r.cargo.length),vertex=roverBuild.vertex;
+ const [a,b]=s.discovery.depots[vertex].cargo.map(c=>c.id);assert.ok(a&&b&&a!==b);
+ [s,t]=run(s,t,{type:"end"},0);[s,t]=run(s,t,legal(s,actor).find(a=>a.type==="discoverySelectRover"&&a.rover===rover.id),0);
+ const transfer=id=>legal(s,actor).find(x=>x.type==="discoveryTransfer"&&x.cargo===id&&x.vertex===vertex);
+ const swap=()=>legal(s,actor).find(x=>x.type==="discoverySwap"&&x.vertex===vertex);
+ // Automatic/invalid commands cannot acquire timer credit. In this separate
+ // branch a swap containing two novel tokens awards only one bonus.
+ {
+  let [auto,at]=run(s,JSON.parse(JSON.stringify(t)),transfer(a),1000,actor,true);
+  assert.equal(at.main.deadline,300000);assert.equal(at.main.creditedCargo,undefined);
+  const illegal={...transfer(a),cargo:"invalid"};assert.throws(()=>step(auto,command(auto,illegal,actor),()=>0));
+  const aSwap=legal(auto,actor).find(x=>x.type==="discoverySwap"&&x.vertex===vertex);
+  [auto,at]=run(auto,at,aSwap,100000);assert.equal(at.main.deadline,330000);assert.deepEqual(new Set(at.main.creditedCargo),new Set([a,b]));
+  const reverse=legal(auto,actor).find(x=>x.type==="discoverySwap"&&x.vertex===vertex);
+  [auto,at]=run(auto,at,reverse,130000);assert.equal(at.main.deadline,330000);
+ }
+ // The first movement at 29s earns its one bonus even on an almost full clock.
+ [s,t]=run(s,t,transfer(a),29000);assert.equal(t.main.deadline,329000);assert.deepEqual(t.main.creditedCargo,[a]);
+ const originalMovement=s.discovery.rovers[rover.id].remaining;assert.ok(originalMovement>0);
+ // Persistence preserves the physical ID and does not allow reverse cargo to refill.
+ t=JSON.parse(JSON.stringify(t));
+ [s,t]=run(s,t,transfer(a),58000);assert.equal(t.main.deadline,329000);
+ [s,t]=run(s,t,transfer(a),87000);assert.equal(t.main.deadline,329000);
+ // A swap with one fresh item awards one 30s bonus, marking both items.
+ [s,t]=run(s,t,swap(),116000);assert.equal(t.main.deadline,359000);assert.deepEqual(new Set(t.main.creditedCargo),new Set([a,b]));
+ for(let now=145000;now<359000;now+=29000){[s,t]=run(s,t,swap(),now);assert.equal(t.main.deadline,359000);assert.equal(s.discovery.rovers[rover.id].remaining,originalMovement);}
+ assert.equal(privateTimer(t,actor,358999).remaining,1);assert.equal(dueTimerAction(t,s,358999,human),null);
+ [s,t]=timeout(s,t,359000,"main",actor);assert.notEqual(s.active,actor);assert.equal(s.phase,"roll");assert.equal(t.main,null);
+ // Complete the other players' real turns, then the same player's next turn.
+ let now=359001;while(s.active!==actor){
+  const type=s.phase==="roll"?"roll":s.phase==="action"?"end":"discoveryEndMovement";
+  [s,t]=run(s,t,legal(s,s.active).find(a=>a.type===type),now++,s.active,true,()=>0);
+ }
+ [s,t]=run(s,t,{type:"roll"},now++,actor,false,()=>0);
+ [s,t]=run(s,t,{type:"end"},now++);
+ [s,t]=run(s,t,legal(s,actor).find(a=>a.type==="discoverySelectRover"&&a.rover===rover.id),now++);
+ assert.equal(t.main.creditedCargo,undefined);const deadline=t.main.deadline;
+ [s,t]=run(s,t,transfer(a),now+30000);assert.equal(t.main.deadline,deadline+30000);assert.deepEqual(t.main.creditedCargo,[a]);
+});
+
+test("actual Supply Exchange open/cancel has no timer bonus; only genuine human or automatic completed exchange earns once",()=>{
+ for(const auto of [false,true]){
+  let s=advanced();fund(s,0,{P:3});fund(s,1,{fuel:1});s=play(s,"supply-exchange");s=choose(s,"done");
+  let t=reconcileTimers(null,s,0,human),now=0;
+  const originalHands=JSON.stringify(s.players.map(p=>p.hand));
+  const open=()=>legal(s,0).find(a=>a.type==="supplyExchange"),choice=(target,actor=0)=>legal(s,actor).find(a=>a.type==="progressChoose"&&a.target===target);
+  for(let n=0;n<8;n++){
+   [s,t]=run(s,t,open(),now+=14500);assert.equal(t.main.deadline,300000);
+   [s,t]=run(s,t,choice("done"),now+=14500);assert.equal(t.main.deadline,300000);
+  }
+  assert.equal(JSON.stringify(s.players.map(p=>p.hand)),originalHands);assert.deepEqual(s.players[0].supplyPartners,[]);
+  [s,t]=run(s,t,open(),240000);assert.equal(t.main.deadline,300000);
+  [s,t]=run(s,t,choice("1"),245000);assert.equal(t.main.deadline,300000);
+  [s,t]=run(s,t,choice("P"),250000);assert.equal(t.main.deadline,null);assert.equal(t.main.remaining,50000);
+  const deadline=t.mandatory[1].deadline;assert.equal(deadline,280000);
+  if(auto)[s,t]=timeout(s,t,deadline,"mandatory",1);else [s,t]=run(s,t,choice("fuel",1),260000,1);
+  const elapsed=auto?deadline:260000;assert.equal(t.main.deadline,elapsed+80000);assert.equal(s.players[0].hand.fuel,1);assert.equal(s.players[1].hand.P,1);
+  // No commodity in the next recipient's hand: no actual transfer, no bonus.
+  if(s.phase==="progress"){
+   const prior=t.main.deadline;
+   [s,t]=run(s,t,choice("2"),elapsed+1000);assert.equal(t.main.deadline,prior);
+   [s,t]=run(s,t,choice("P"),elapsed+2000);assert.equal(t.main.deadline,prior);
+  }
+ }
+});

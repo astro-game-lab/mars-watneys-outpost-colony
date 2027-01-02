@@ -1515,6 +1515,9 @@ body[data-discovery] #info .discovery-card-action:focus-visible {outline:2px sol
   font-size:15px; font-weight:700; font-variant-numeric:tabular-nums;
   text-align:right; color:#fff; line-height:1.4; pointer-events:none;
 }
+/* The shorter roll clock needs less reserved space than the main 5:00 clock. */
+#actions > .turn-clock[data-kind="roll"] {inline-size:2.9em}
+@media(max-width:720px){#actions > .turn-clock[data-kind="roll"]{inline-size:2.7em}}
 .turn-clock.urgent {color:#ff6565}
 :is(#info,#panel) > .turn-clock {margin-inline-start:auto}
 /* Keep the response clock legible on narrow scrolling action panels. */

@@ -42,6 +42,13 @@ export const commodityArt=Object.freeze({
   lifeSupport:Object.freeze({label:"Money",file:"assets/ac-money.svg"}),
   fuel:Object.freeze({label:"Credentials",file:"assets/ac-credentials.svg"}),
 });
+// Drawing order only: never alter the authoritative resource bundle or its
+// quantities. Commodities follow the ordinary P/M/O/F/W hand order.
+const displayResourceOrder=Object.freeze(["P","M","O","F","W",...Object.keys(commodityArt),"credits"]);
+const displayRank=k=>{const n=displayResourceOrder.indexOf(k);return n<0?displayResourceOrder.length:n;};
+export const orderedResourceEntries=bundle=>Object.entries(bundle).sort(([a],[b])=>displayRank(a)-displayRank(b));
+export const orderedResourceKeys=keys=>[...keys].sort((a,b)=>displayRank(a)-displayRank(b));
+export const creditExchangeIcon=()=>'<svg class="credit-exchange-coin" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M15.2 7.6a5.5 5.5 0 1 0 0 8.8M10.8 5v14M13.2 5v14"/></svg>';
 export const label = (k) =>
   (k==="credits"?"Credits":null) || commodityArt[k]?.label || terrains[k]?.[1] || cards[k]?.[0] || "Barren ground";
 export const advancedSprites = [...Object.values(commodityArt).map(a=>a.file),...["ac-base-research","ac-base-commerce","ac-base-security","marauder",...Array.from({length:3},(_,i)=>["guardian-"+(i+1)+"-ready","guardian-"+(i+1)+"-standby"]).flat()].map(k=>"assets/"+k+".webp")];

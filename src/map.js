@@ -234,11 +234,25 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
   const point = (id) => coords(graph.vertices.get(id));
   // Reserve room for the rate, pad and ship, including on the far rim.
   const bounds = { x: 605, y: 560 };
+  // Discovery guide positions belong to the fixed board, not the current
+  // piece bounding box. Keep the separate pan envelope for mobile pieces.
+  const discoveryGuideBounds=p6?{left:Infinity,right:-Infinity}:null;
+  function includeGuide([x],rx=0){
+    if(!discoveryGuideBounds)return;
+    discoveryGuideBounds.left=Math.min(discoveryGuideBounds.left,x-rx);
+    discoveryGuideBounds.right=Math.max(discoveryGuideBounds.right,x+rx);
+  }
   function include([x, y], rx, ry) {
     bounds.x = Math.max(bounds.x, Math.abs(x) + rx + 24);
     bounds.y = Math.max(bounds.y, Math.abs(y) + ry + 68);
   }
-  for (const v of graph.vertices.values()) include(coords(v), 30, 30);
+  for (const v of graph.vertices.values()){
+    const at=coords(v);include(at,30,30);includeGuide(at);
+  }
+  // The parked Pirate remains reachable even while currently on a hex.
+  if(p6?.pirateFrame){
+    const [x,y]=p6.pirateFrame;include(coords({x,y}),24,24);
+  }
   const actions=s.phase==="pirate"&&!s.fleet?pirateMoveActions(s,mode.startsWith("piece-")?mode.slice(6):""):s.actions;
   const targets = new Set(actions.flatMap(a=>{
     if(p6&&a.type==="discoveryMove")return [a.to];
@@ -326,7 +340,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       '<polyline points="'+route.join(" ")+'" stroke="#38292a" stroke-dasharray="2 8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>'+
       '<polyline points="'+route.join(" ")+'" stroke-dasharray="2 8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'+
       route.map((p)=>{
-        include(p,28,28);
+        include(p,28,28);includeGuide(p,28);
         return group(p,'<circle class="raid-stop" r="5" stroke-width="2.5" fill="#ffd2a3"/>');
       }).join("")+
       group([(a[0]+end[0]+b[0])/3,(a[1]+end[1]+b[1])/3],
@@ -465,6 +479,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     const [x,y]=site.center;
     const at=coords({x,y}),corners=[[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]].map(([a,b])=>coords({x:x+a,y:y+b}));
     include(at,78,90);
+    for(const corner of corners)includeGuide(corner);
     fills+='<polygon class="survey-hex" points="'+corners.join(" ")+'" fill="#52605b" fill-opacity=".55" stroke="#4c4c4c" stroke-width="2"/>';
     art+=group(at,stamp("assets/prosperity/survey-site.png",108)+'<circle r="24" fill="#fff1d0" stroke="#362423" stroke-width="2"/><text y="4" font-size="24" fill="'+([6,8].includes(site.number)?'#a82216':'#201a18')+'">'+site.number+'</text>'+Array.from({length:6-Math.abs(7-site.number)},(_,j)=>'<circle cx="'+((j-(5-Math.abs(7-site.number))/2)*7)+'" cy="11" r="2.4" fill="'+([6,8].includes(site.number)?'#a82216':'#201a18')+'"/>').join(""));
     inspectTarget(at,"survey-site","Survey Site · Rolls "+site.number+" produce Samples",45);
@@ -666,7 +681,7 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
     art+=group(at,'<g class="hauler" role="img" aria-label="Hauler · '+crew[h.owner].name+'"><circle r="14.25" fill="#182632" stroke="'+crew[h.owner].color+'" stroke-width="3"/>'+stamp("assets/prosperity/hauler.png",27)+'</g>');
     if(seat===null||h.owner!==seat)inspectTarget(at,"hauler","Hauler · "+crew[h.owner].name+" · Level "+h.level,15);
   }
-  if(p6){const d=discoveryOverlay(s,crew,graph,coords,{seat,selection:s.discovery?.movement?.selected??selection,targets,include,canSelectRover:r=>actions.some(a=>(a.type==="discoverySelectRover"||mode==="samplePay"&&a.type==="sampleRedeem"&&a.reward==="movement")&&a.rover===r.id)||s.discovery.movement?.selected===r.id});art+=d.art;hits+=d.hits;inspections+=d.inspections;}
+  if(p6){const d=discoveryOverlay(s,crew,graph,coords,{seat,guideEnvelope:{left:discoveryGuideBounds.left-42,right:discoveryGuideBounds.right+42},selection:s.discovery?.movement?.selected??selection,targets,include,canSelectRover:r=>actions.some(a=>(a.type==="discoverySelectRover"||mode==="samplePay"&&a.type==="sampleRedeem"&&a.reward==="movement")&&a.rover===r.id)||s.discovery.movement?.selected===r.id});art+=d.art;hits+=d.hits;inspections+=d.inspections;}
   // A neighbouring triangle or its landing animation cannot paint over a rate.
   fills += stationChits;
   if (selection && s.phase !== "pirate" && (graph.vertices.has(selection)||graph.edges.has(selection))) {
@@ -701,7 +716,8 @@ export function renderMap(map, s, crew, selection, landing, seat, mode="", raidA
       tile.onblur = () => paint();
     }
   }
-  if ((raid || s.freight || p6) && map.isConnected) {
+  if(discoveryGuideBounds)bounds.guides=discoveryGuideBounds;
+  else if ((raid || s.freight) && map.isConnected) {
     const route = map.querySelector(".raid-route")?.getBBox();
     // Use the actual visual artwork (including station pads), not a symmetric
     // pan safety rectangle. Keep the same gutter on both sides of the board.

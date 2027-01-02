@@ -1,3 +1,11 @@
+# 1.7.0 RC2 — Discovery
+
+- Use the canonical Power, Materials, Oxygen, Food and Water display order in building costs and action panels, without altering costs.
+- Use the approved outlined Credits coin alone for the exchange-for-Credits action.
+- Anchor Discovery guide cards to static board geometry with consistent gaps, independent of the mobile or parked Space Pirate. Keep outer-edge cargo and transiting Rover chits clear of the fixed guide gutter.
+- Preserve timed public map inspection information across bot and live updates, while retaining explicit action priority.
+- Qualify the repository-owned hosted static dispatcher so the deployed root, modules, styles and images are served correctly alongside the existing API.
+
 # 1.7.0 RC1 — Discovery
 
 - Introduce seven Discovery scenarios for 3–6 players: New Horizons, Pirate Outposts, Meteorite Recovery, Research Partnerships, Grand Discovery, Martian Renaissance and Survey Expedition.

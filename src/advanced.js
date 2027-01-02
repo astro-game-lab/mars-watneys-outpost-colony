@@ -1,7 +1,7 @@
 import {countLabel} from "./count-label.js";
 import {actionArt,progressArt} from "./advanced-art.js";
 // Presentation receives only the current seat's projection.
-import {stack,sprite,label} from "./art.js";
+import {stack,sprite,label,orderedResourceKeys} from "./art.js";
 import {tracks} from "./rules/development.js";
 
 const names={
@@ -60,7 +60,7 @@ export function advancedCosts(){
   const pic=(inner)=>'<svg viewBox="-34 -34 68 68">'+inner+'</svg>';
   const outpost='<circle r="23" fill="#132333" stroke="#eee" stroke-width="3"/><image href="'+sprite("assets/base.webp")+'" x="-26" y="-29" width="52" height="52"/>';
   return [[helmet(1,false,"white"),"Deploy / Promote Guardian","OW"],[helmet(1,true,"white"),"Ready Guardian","F"],[wall("white")+outpost,"Build Perimeter","MM"]]
-    .map(([art,name,price])=>'<div class="costRow">'+pic(art)+'<div>'+name+'</div><div>'+[...price].map(k=>stack(k,1)).join("")+'</div></div>').join("");
+    .map(([art,name,price])=>'<div class="costRow">'+pic(art)+'<div>'+name+'</div><div>'+orderedResourceKeys(price).map(k=>stack(k,1)).join("")+'</div></div>').join("");
 }
 export function baseArt(k,color){
   return '<circle r="26" fill="#142d38" stroke="'+color+'" stroke-width="4"/>'+stamp("ac-base-"+k,50,-25);

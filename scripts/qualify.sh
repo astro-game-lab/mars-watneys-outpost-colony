@@ -88,3 +88,13 @@ done
 node test/discovery-live.js
 DISCOVERY=1 node test/spectator-native.js
 node test/discovery-spectator-load.js
+
+
+# Test the actual hosted entrypoint with Worker-first routing, not the
+# development runtime's static-first behavior.
+node test/hosted-package.js
+for engine in chromium webkit; do node test/hosted-package.js "$engine"; done
+for engine in chromium webkit; do
+  node test/rc2-ui-browser.js "$engine"
+  node test/discovery-guide-geometry-browser.js "$engine"
+done

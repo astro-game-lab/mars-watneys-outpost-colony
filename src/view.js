@@ -29,6 +29,8 @@ import {
   holdingStack,
   resourceHolding,
   retainSprites,
+  orderedResourceEntries,
+  creditExchangeIcon,
 } from "./art.js";
 import {
   boardFor,
@@ -48,7 +50,7 @@ const map = $("#map"),
 let chitTimer;
 const infoDock = $("#info").parentElement;
 function clearChitNote() {
-  clearTimeout(chitTimer);
+  clearTimeout(chitTimer);chitTimer=null;
   infoDock.querySelector(".chit-note")?.remove();
 }
 const crop = camera(map, (el) => {
@@ -63,7 +65,7 @@ const crop = camera(map, (el) => {
   // An absolutely positioned sibling cannot make an empty #info section
   // nonempty or change the board crop.
   infoDock.append(note);
-  chitTimer=setTimeout(()=>note.remove(),5000);
+  chitTimer=setTimeout(()=>{note.remove();chitTimer=null;},5000);
 });
 const names = ["Vega", "Atlas", "Nova", "Luna"];
 let p5Selected=new Set(),p5Reward="",p5From="",p5Obstacle=null;
@@ -99,7 +101,7 @@ const award = { get route(){return s&&frontier(s)?"Longest route":"Longest Road"
 const handoff = () => crew[seat].name;
 const avatar = (id) => playerIcon(crew[id].color);
 const bin = (bundle, hand) =>
-  Object.entries(bundle)
+  orderedResourceEntries(bundle)
     .map(
       ([k, n]) =>
         `<span class="unit" role="img" aria-label="${label(k)} ${n}" title="${label(k)}">${k==="credits"?creditHolding(n):stack(k, n, hand?.[k])}</span>`,
@@ -112,7 +114,6 @@ const glyphs = {
   "Finish Rover":"M5 5l14 14M19 5 5 19",
   "Move Rovers":"M4 12h15m-5-5 5 5-5 5",
   Hauler:"M2 7h12v11H2zM14 10h4l4 4v4h-8M17 10v4h5M6 18a2 2 0 1 0 4 0M16 18a2 2 0 1 0 4 0",
-  "Exchange for Credits":"M3 5h10m-3-3 3 3-3 3M21 19H11m3-3-3 3 3 3M17 8a4 4 0 1 0 0 6",
   Open:"M3 7l9-5 9 5-9 5ZM3 7v10l9 5 9-5V7M12 12v10M5 10l-3-5m17 5 3-5",
   Secure:"M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v3",
   "Move Rover": "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
@@ -133,6 +134,7 @@ const glyphs = {
   cancel: "M5 5l14 14M19 5 5 19",
 };
 function symbol(name) {
+  if(name==="Exchange for Credits")return creditExchangeIcon();
   if (name === "Trade")
     return `<svg class="trade-art" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
       <path d="M7 22H37 M15 14L7 22L15 30 M29 14L37 22L29 30"/>
@@ -165,7 +167,7 @@ function guides() {
   const prices = {...costs,...(frontier(s)?{rover:roverCost}:{}),...(s.bridges?{bridge:RULES5.credits.bridgeCost}:{})};
   const build = discovery(s)?discoveryCosts(s,discoveryUI())+(usesProgress(s)?advancedCosts():""):Object.entries(prices).filter(([k])=>!usesProgress(s)||k!=="buy").map(([type, price]) =>
     `<div class="costRow">${costArt(type)}<div>${caption[type]}<small>${type==="buy"?"?":buildingPoints[type]??0} VP</small></div><div>${
-      Object.entries(price).map(([k,n])=>bin({[k]:1}).repeat(n)).join("")
+      orderedResourceEntries(price).map(([k,n])=>bin({[k]:1}).repeat(n)).join("")
     }</div></div>`).join("") +
     (usesProgress(s)?advancedCosts():'<p>An Outpost replaces a Habitat. Play one development card per turn, starting the turn after purchase. VP cards count automatically.</p>');
   const brief = `<b>Mars: Watney's Outpost - Colony</b><strong>${title}</strong><h3>Objective</h3><b>${objective}</b><p>${discovery(s)?"Habitat 1 VP · Depot 2 VP"+(usesProgress(s)?" · Outpost 2 VP":""):"Habitat 1 VP · Outpost 2 VP"}</p>` +
@@ -250,7 +252,7 @@ crewStrip.addEventListener("click", (e) => {
 });
 document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-key]");
-  if (button && !button.disabled) handlers[button.dataset.key]?.();
+  if (button && !button.disabled){clearChitNote();handlers[button.dataset.key]?.();}
 });
 function put(q, html = "") {
   $(q).innerHTML = html;
@@ -302,6 +304,7 @@ function clear() {
   piratePiece="";
 }
 function choose(next = "") {
+  clearChitNote();
   clear();
   mode = next;
   render();
@@ -475,6 +478,7 @@ function enter() {
   $("header").prepend(gameMenu);
   gameMenu.hidden = false;
   $("#menu").onclick = () => {
+    clearChitNote();
     menu = menu ? "" : "main";
     render();
   };
@@ -493,6 +497,7 @@ function enter() {
   crop(true);
 }
 function leave() {
+  clearChitNote();
   put("#guides");
   controller?.close?.();
   clearTimeout(timer);
@@ -774,6 +779,7 @@ function updateMissionProgress(){
 }
 function inspect(id) {
   if (!s || locked || waiting() || s.phase === "finished") return;
+  clearChitNote();
   if(discovery(s)&&discoveryInspect(id))return;
   if((prosperity(s)||discovery(s)&&s.survey)&&prosperityInspect(id))return;
   if(s.version===4&&s.phase==="effect"){
@@ -1384,7 +1390,7 @@ function add(bundle, k) {
   render();
 }
 function removable(bundle) {
-  return Object.entries(bundle)
+  return orderedResourceEntries(bundle)
     .map(([k, n]) =>
       btn(
         k==="credits"?creditHolding(n):resourceHolding(k,n),
@@ -1704,6 +1710,7 @@ function bottom() {
   }
 }
 function results() {
+  clearChitNote();
   put("#guides");
   $("#results").hidden = false;
   $("header").setAttribute("inert", "");
@@ -1904,7 +1911,8 @@ function renderSpectator(){
 }
 function render() {
   if(controller?.spectator)return renderSpectator();
-  clearChitNote();
+  // Inspection notes own their fixed timer; a bot or committed live redraw
+  // must not dismiss or restart them. Explicit user controls may dismiss.
   document.body.toggleAttribute("data-frontier",frontier(s)||discovery(s));
   document.body.toggleAttribute("data-discovery",discovery(s));
   document.body.toggleAttribute("data-prosperity",prosperity(s));
@@ -2036,7 +2044,7 @@ function prosperityAssets(id){
 }
 function haulerGuide(id){
  const h=s.freight?.haulers[id];if(!h)return "";
- const next=h.nextUpgrade?Object.entries(h.nextUpgrade).map(([k,n])=>bin({[k]:n})).join(""):"Maximum";
+ const next=h.nextUpgrade?orderedResourceEntries(h.nextUpgrade).map(([k,n])=>bin({[k]:n})).join(""):"Maximum";
  return '<div class="hauler-guide">'+prosperityImage("hauler")+'<h3>Level '+h.level+' / 5</h3><p>Movement allowance '+RULES5.freight.movement[h.level-1]+' · Remaining '+h.movement+'</p><p>Delivery reward '+countLabel(h.deliveryReward,'Credit')+' + 1 VP</p><h3>Next upgrade</h3>'+next+'<h3>Current cargo</h3>'+(h.cargo?prosperityImage(h.cargo)+'<p>'+pretty(h.cargo)+' → '+pretty(h.destination)+'</p>':"<p>Empty</p>")+'<p>Delivered: '+h.delivered+'</p></div>';
 }
 function updateHaulerGuide(id){

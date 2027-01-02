@@ -25,6 +25,7 @@ jobs:
           node-version: '24'
       - run: node --test test/*.test.js
       - run: node scripts/package.js
+      - run: node scripts/package-hosted.js
       - run: node test/discovery-legacy-fingerprints.js
   public-vp-browser:
     if: github.event.repository.visibility == 'public' && github.event.repository.private == false && github.repository_id == '1515925111' && github.event_name == 'pull_request'
@@ -40,6 +41,16 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: ./node_modules/.bin/playwright install --with-deps chromium webkit
       - run: npm run package
+      - name: Qualify packaged hosted Worker-first asset dispatch
+        run: |
+          node test/hosted-package.js
+          for engine in chromium webkit; do node test/hosted-package.js "$engine"; done
+      - name: Qualify RC2 display ordering, credit icon and persistent inspection
+        run: |
+          for engine in chromium webkit; do
+            node test/rc2-ui-browser.js "$engine"
+            node test/discovery-guide-geometry-browser.js "$engine"
+          done
       - run: node test/spectator-terminal.js && node test/spectator-native.js
       - run: |
           for engine in chromium webkit; do

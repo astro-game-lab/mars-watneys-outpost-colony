@@ -104,7 +104,11 @@ const corners=Object.freeze([[1,-1],[-1,-1],[1,1],[-1,1]]);
 function clearance(p,r,obstacles){
   return obstacles.reduce((score,o)=>score+Math.max(0,r+o.radius+1-Math.hypot(p[0]-o.at[0],p[1]-o.at[1]))**2,0);
 }
-export function layoutDiscoveryCargo(at,parentRadius,cargo,obstacles=[]){
+// Guide articles have fixed horizontal world-space boundaries. Treat
+// crossing them as higher-priority than the existing circle clearance score;
+// interior cargo retains its original deterministic corner and tie-break.
+const guideOverflow=(at,radius,guideEnvelope)=>guideEnvelope?Math.max(0,guideEnvelope.left-at[0]+radius)+Math.max(0,at[0]+radius-guideEnvelope.right):0;
+export function layoutDiscoveryCargo(at,parentRadius,cargo,obstacles=[],guideEnvelope=null){
   cargo=cargoList(cargo);if(!cargo.length)return [];
   // A projected valid hold contains at most two physical items/two slots.
   if(cargo.length>2)return [];
@@ -120,17 +124,18 @@ export function layoutDiscoveryCargo(at,parentRadius,cargo,obstacles=[]){
     // superscript row would collide with nearby pieces/number discs.
     for(const a of corners)for(const b of corners)if(a!==b)candidates.push([anchor(a),anchor(b)]);
   }
-  let best=candidates[0],score=Infinity;
+  let best=candidates[0],score=Infinity,overflow=Infinity;
   for(const points of candidates){
+    const excess=points.reduce((total,p)=>total+guideOverflow(p,radius+S.cargoStroke/2,guideEnvelope),0);
     let n=points.reduce((total,p)=>total+clearance(p,radius,obstacles),0);
     if(points.length===2&&!same)n+=Math.max(0,radius*2+S.distinctGap-Math.hypot(points[0][0]-points[1][0],points[0][1]-points[1][1]))**2;
     // If tied, preserve candidate ordering exactly (upper-right preference).
-    if(n<score-1e-9){best=points;score=n;}
-    if(n===0)break;
+    if(excess<overflow-1e-9||Math.abs(excess-overflow)<=1e-9&&n<score-1e-9){best=points;score=n;overflow=excess;}
+    if(excess===0&&n===0)break;
   }
   return cargo.map((c,i)=>({at:best[i],radius,kind:c.kind,id:c.id,quantity:same?2:1}));
 }
-export function discoveryRoverPositions(s,graph,coords){
+export function discoveryRoverPositions(s,graph,coords,guideEnvelope=null){
   const groups=new Map();
   for(const [key,rover] of entries(s.discovery?.rovers)){
     const id=String(rover.id??key),edge=value(graph.edges,rover.edge);
@@ -149,12 +154,20 @@ export function discoveryRoverPositions(s,graph,coords){
       const shift=(i-(settled.length-1)/2)*S.roverPairOffset*2;
       placed.push({...r,at:pos(center,shift*dx/d,shift*dy/d),radius:S.roverRadius});
     }
-    for(const r of rovers.filter(r=>r.inTransit||r.transit).sort((a,b)=>compare(a.id,b.id)))placed.push({...r,at:pos(center,-dy/d*32,dx/d*32),radius:S.roverRadius,inTransit:true});
+    for(const r of rovers.filter(r=>r.inTransit||r.transit).sort((a,b)=>compare(a.id,b.id))){
+      const offsetX=-dy/d*32,offsetY=dx/d*32;
+      let at=pos(center,offsetX,offsetY);
+      // Include the transit ring (radius + 4, 2-unit stroke). On the outer
+      // edge choose the opposite inward normal if the old side hits a guide.
+      const other=pos(center,-offsetX,-offsetY),radius=S.roverRadius+5;
+      if(guideOverflow(other,radius,guideEnvelope)<guideOverflow(at,radius,guideEnvelope)-1e-9)at=other;
+      placed.push({...r,at,radius:S.roverRadius,inTransit:true});
+    }
   }
   return placed;
 }
-export function discoveryPieceLayout(s,graph,coords){
-  const rovers=discoveryRoverPositions(s,graph,coords);
+export function discoveryPieceLayout(s,graph,coords,guideEnvelope=null){
+  const rovers=discoveryRoverPositions(s,graph,coords,guideEnvelope);
   const depots=entries(s.discovery?.depots).filter(([key])=>!!value(graph.vertices,key)).map(([vertex,d])=>({...d,vertex,at:coords(value(graph.vertices,vertex)),radius:S.depotRadius}));
   const obstacles=values(graph.vertices).map(v=>({at:coords(v),radius:s.discovery?.depots?.[v.id]?S.depotRadius:s.buildings?.[v.id]?24:s.units?.[v.id]?22:6,vertex:v.id}));
   for(const tile of s.tiles??[]){
@@ -168,7 +181,7 @@ export function discoveryPieceLayout(s,graph,coords){
   const all=[...rovers,...depots];
   for(const holder of all){
     const other=obstacles.filter(o=>holder.vertex?o.vertex!==holder.vertex:o.rover!==holder.id);
-    holder.cargoLayout=layoutDiscoveryCargo(holder.at,holder.radius,holder.cargo,other);
+    holder.cargoLayout=layoutDiscoveryCargo(holder.at,holder.radius,holder.cargo,other,guideEnvelope);
     for(const c of holder.cargoLayout)obstacles.push({at:c.at,radius:c.radius});
   }
   return {rovers,depots};
@@ -176,9 +189,9 @@ export function discoveryPieceLayout(s,graph,coords){
 // Append after the existing board artwork, not as routes: each mobile unit
 // owns an independent hit target by stable piece ID. Cargo is always a
 // question-mark inspection hit, never a player-hand card.
-export function discoveryOverlay(s,crew,graph,coords,{seat=null,selection="",canSelectRover=null,include=null,targets=new Set()}={}){
+export function discoveryOverlay(s,crew,graph,coords,{seat=null,selection="",canSelectRover=null,include=null,targets=new Set(),guideEnvelope=null}={}){
   if(!s.discovery)return {art:"",hits:"",inspections:""};
-  const {rovers,depots}=discoveryPieceLayout(s,graph,coords);
+  const {rovers,depots}=discoveryPieceLayout(s,graph,coords,guideEnvelope);
   let art="",hits="",inspections="";
   const p=s.discovery.pirate;
   if(p){
